@@ -1,0 +1,92 @@
+package api
+
+import (
+	"testing"
+
+	"github.com/OOPQ/reelkeep/internal/dedupe"
+	"github.com/OOPQ/reelkeep/internal/model"
+)
+
+func testBucket(tokens ...string) *tokenBucket {
+	b := &tokenBucket{tokens: map[string]bool{}, kinds: map[dedupe.Kind]bool{}, entries: map[string]dedupe.Entry{}}
+	for _, token := range tokens {
+		b.tokens[token] = true
+	}
+	return b
+}
+
+func TestMergeTokenBucketsKeepsWeakOverlapSeparate(t *testing.T) {
+	a := testBucket("a", "b")
+	b := testBucket("a", "b", "c")
+	c := testBucket("a", "d")
+	groups := mergeTokenBuckets([]*tokenBucket{a, b, c})
+	if len(groups) != 2 {
+		t.Fatalf("期望 2 组（ab 与 abc 合并，ad 单独），实际 %d", len(groups))
+	}
+	var merged bool
+	for _, g := range groups {
+		if len(g.tokens) == 3 {
+			merged = true
+		}
+	}
+	if !merged {
+		t.Fatalf("ab 与 abc 应合并: %+v", groups)
+	}
+}
+
+func TestMakeDedupeGroupSuggestsHigherResolution(t *testing.T) {
+	rows := map[string]*model.Row{
+		"a": {Token: "a", Title: "A", Rating: "5"},
+		"b": {Token: "b", Title: "B", Rating: "1"},
+	}
+	w720, h720 := 1280, 720
+	w1080, h1080 := 1920, 1080
+	b := testBucket("a", "b")
+	b.kinds[dedupe.KindVideo] = true
+	b.entries["a"] = dedupe.Entry{Size: 100, Width: &w720, Height: &h720}
+	b.entries["b"] = dedupe.Entry{Size: 90, Width: &w1080, Height: &h1080}
+	g := (&Server{}).makeDedupeGroup(b, rows)
+	if g.SuggestedToken != "b" || g.Confidence != "high" {
+		t.Fatalf("建议/置信度不对: %+v", g)
+	}
+	if !g.Items[0].Suggested {
+		t.Fatalf("建议项应排在第一位: %+v", g.Items)
+	}
+}
+
+func TestVisibleDedupeGroupsFiltersRecycledAndIgnored(t *testing.T) {
+	s := &Server{
+		rows: []model.Row{
+			{Token: "a", Status: "done"},
+			{Token: "b", Status: "done"},
+			{Token: "c", Status: "recycled"},
+		},
+		dedupeIgnores: map[string]bool{},
+	}
+	g := dedupeGroup{
+		Signature: "sig",
+		Items: []dedupeItem{
+			{Row: model.Row{Token: "a"}},
+			{Row: model.Row{Token: "b"}},
+			{Row: model.Row{Token: "c"}},
+		},
+	}
+	report := &dedupeReport{Groups: []dedupeGroup{g}}
+	out, stats := s.visibleDedupeGroups(report.Groups)
+	if len(out) != 1 || len(out[0].Items) != 2 || stats.Items != 2 {
+		t.Fatalf("回收站条目应被过滤: %+v %+v", out, stats)
+	}
+	s.dedupeIgnores["sig"] = true
+	out, _ = s.visibleDedupeGroups(report.Groups)
+	if len(out) != 0 {
+		t.Fatalf("忽略签名应过滤整组: %+v", out)
+	}
+}
+
+func TestDedupeSignatureStable(t *testing.T) {
+	a := dedupeSignature([]string{"b", "a"})
+	b := dedupeSignature([]string{"a", "b"})
+	if a != b || a == "" {
+		t.Fatalf("签名应不受顺序影响: %q %q", a, b)
+	}
+}

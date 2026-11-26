@@ -89,6 +89,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"playerVolume":        cfg.PlayerVolume,
 			"playerMuted":         cfg.PlayerMuted,
 			"playerPlayMode":      cfg.PlayerPlayMode,
+			"czkawkaPath":         cfg.CzkawkaPath,
 			"sourceIndexUrl":      cfg.SourceIndexURL,
 		},
 		"sources": s.reg.Enabled(),
@@ -818,6 +819,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		PlayerVolume        *float64 `json:"playerVolume"`
 		PlayerMuted         *bool    `json:"playerMuted"`
 		PlayerPlayMode      *string  `json:"playerPlayMode"`
+		CzkawkaPath         *string  `json:"czkawkaPath"`
 		TorrentLimitKB      *int     `json:"torrentLimitKB"`
 		TorrentBackend      *string  `json:"torrentBackend"`
 		QbtURL              *string  `json:"qbtUrl"`
@@ -930,6 +932,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			bad(w, "播放模式只能是 off/one/next/all")
 			return
 		}
+	}
+	if body.CzkawkaPath != nil {
+		cfg.CzkawkaPath = strings.TrimSpace(*body.CzkawkaPath)
 	}
 	if body.TorrentBackend != nil {
 		v := strings.ToLower(strings.TrimSpace(*body.TorrentBackend))

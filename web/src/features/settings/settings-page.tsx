@@ -47,6 +47,7 @@ export function SettingsPage() {
   const [retryCount, setRetryCount] = React.useState('4')
   const [retryDelay, setRetryDelay] = React.useState('1')
   const [httpLimit, setHttpLimit] = React.useState('0')
+  const [czkawka, setCzkawka] = React.useState('')
   const [busy, setBusy] = React.useState<string | null>(null)
   const [checking, setChecking] = React.useState(false)
   const [updateInfo, setUpdateInfo] = React.useState<{ current: string; latest: string; hasUpdate: boolean; url: string } | null>(null)
@@ -96,6 +97,7 @@ export function SettingsPage() {
     setRetryCount(String(data.settings.retryCount || 4))
     setRetryDelay(String(data.settings.retryDelay || 1))
     setHttpLimit(String(data.settings.httpLimitKB || 0))
+    setCzkawka(data.settings.czkawkaPath || '')
   }, [data?.settings])
 
   const after = () => qc.invalidateQueries({ queryKey: ['state'] })
@@ -135,7 +137,7 @@ export function SettingsPage() {
       const r = await post<{ ok: boolean; error?: string; path?: string }>('/api/ffmpeg/install', {})
       if (!r.ok) throw new Error(r.error || 'FFmpeg 下载失败')
       if (r.path) setFfmpeg(r.path)
-      toast.success('FFmpeg 已安装，HLS 下载现在可用')
+      toast.success('FFmpeg + ffprobe 已安装，HLS 下载和视频查重可用')
       after()
     } catch (e) {
       toast.error((e as Error).message, { duration: 8_000 })
@@ -155,6 +157,7 @@ export function SettingsPage() {
         retryCount: Number(retryCount) || 4,
         retryDelay: Number(retryDelay) || 1,
         httpLimitKB: Number(httpLimit) || 0,
+        czkawkaPath: czkawka.trim(),
         sourceIndexUrl: sourceIndex.trim(),
       }
       const r = await post<{ ok: boolean; error?: string }>('/api/config', payload)
@@ -276,11 +279,17 @@ export function SettingsPage() {
           <Field label="FFmpeg 路径">
             <Input value={ffmpeg} onChange={e => setFfmpeg(e.target.value)} placeholder="D:\ffmpeg\bin\ffmpeg.exe（留空 = 自动查找）" />
             <div className="mt-1 flex flex-wrap items-center gap-2 text-[9px] text-[color:var(--subtle)]">
-              <span>留空会依次查找 PATH、程序目录、工具目录和常见安装目录。</span>
+              <span>留空会依次查找 PATH、程序目录、工具目录和常见安装目录。查重的视频相似需要同目录的 ffprobe（完整 FFmpeg）。</span>
               <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" onClick={installFFmpeg} disabled={busy === 'ffmpeg'}>
                 <Download className={cn('size-3', busy === 'ffmpeg' && 'animate-pulse')} />
                 {busy === 'ffmpeg' ? '下载中…' : '自动下载 FFmpeg'}
               </Button>
+            </div>
+          </Field>
+          <Field label="Czkawka CLI 路径">
+            <Input value={czkawka} onChange={e => setCzkawka(e.target.value)} placeholder="D:\tools\czkawka_cli.exe（留空 = 自动查找 PATH）" />
+            <div className="mt-1 text-[9px] text-[color:var(--subtle)]">
+              查重功能使用 Czkawka CLI。可从 <a className="text-[color:var(--primary-2)] underline" href="https://github.com/qarmin/czkawka/releases" target="_blank" rel="noreferrer">GitHub Releases</a> 下载，放到 PATH 或填写完整路径。
             </div>
           </Field>
           <Field label="并发下载数">

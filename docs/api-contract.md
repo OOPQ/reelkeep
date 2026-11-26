@@ -101,6 +101,15 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | GET | `/api/diagnostics/scrape` | 抓取诊断列表 |
 | GET | `/api/diagnostics/scrape/file?run=&name=` | 诊断文件 |
 
+### 查重
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/dedupe` | 引擎状态、任务进度、最近结果分组 |
+| POST | `/api/dedupe/scan` | 启动 Czkawka 查重（完全重复/封面/视频） |
+| POST | `/api/dedupe/cancel` | 取消当前查重 |
+| POST | `/api/dedupe/ignore` | 标记一组「不是重复」 |
+
 ### 项目 / 桌面
 
 | 方法 | 路径 | 说明 |

@@ -153,6 +153,12 @@ type Server struct {
 	jobMu sync.Mutex
 	job   *scrapeJob
 
+	dedupeMu      sync.Mutex
+	dedupeJob     *dedupeJobState
+	dedupeReport  *dedupeReport
+	dedupeIgnores map[string]bool
+	dedupeEngine  dedupeEngineInfo
+
 	snapMu   sync.Mutex
 	snapJobs map[string]*snapshotJob
 
@@ -177,18 +183,19 @@ func (s *Server) SetVersion(v string) {
 func New(paths config.Paths, st *store.Store, reg *source.Registry, mgr SourceManager,
 	dl *download.Manager, settings config.Settings, assets fs.FS) *Server {
 	return &Server{
-		paths:    paths,
-		st:       st,
-		reg:      reg,
-		srcMgr:   mgr,
-		dl:       dl,
-		settings: settings,
-		assets:   assets,
-		started:  time.Now(),
-		logbuf:   &Log{},
-		metrics:  &Metrics{},
-		deleted:  map[string]model.DeletedToken{},
-		snapJobs: map[string]*snapshotJob{},
+		paths:         paths,
+		st:            st,
+		reg:           reg,
+		srcMgr:        mgr,
+		dl:            dl,
+		settings:      settings,
+		assets:        assets,
+		started:       time.Now(),
+		logbuf:        &Log{},
+		metrics:       &Metrics{},
+		deleted:       map[string]model.DeletedToken{},
+		snapJobs:      map[string]*snapshotJob{},
+		dedupeIgnores: map[string]bool{},
 	}
 }
 
@@ -220,6 +227,8 @@ func (s *Server) Boot() error {
 	s.rev++
 	s.rowsRev++
 	s.mu.Unlock()
+
+	s.loadDedupeState()
 
 	if n := s.migrateMediaFiles(); n > 0 {
 		s.logbuf.Add("repair", "migrated media files to stable ids: "+itoa(n))
@@ -589,6 +598,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"playerVolume":        cfg.PlayerVolume,
 		"playerMuted":         cfg.PlayerMuted,
 		"playerPlayMode":      cfg.PlayerPlayMode,
+		"czkawkaPath":         cfg.CzkawkaPath,
 		"sourceIndexUrl":      cfg.SourceIndexURL,
 	}
 }
@@ -651,6 +661,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/delete", s.handleDelete)
 	mux.HandleFunc("POST /api/scan", s.handleScan)
 	mux.HandleFunc("POST /api/config", s.handleConfig)
+	mux.HandleFunc("GET /api/dedupe", s.handleDedupe)
+	mux.HandleFunc("POST /api/dedupe/scan", s.handleDedupeScan)
+	mux.HandleFunc("POST /api/dedupe/cancel", s.handleDedupeCancel)
+	mux.HandleFunc("POST /api/dedupe/ignore", s.handleDedupeIgnore)
 	mux.HandleFunc("POST /api/ffmpeg/install", s.handleFFmpegInstall)
 	mux.HandleFunc("POST /api/collections", s.handleCollectionsWrite)
 	mux.HandleFunc("POST /api/log", s.handleClientLog)

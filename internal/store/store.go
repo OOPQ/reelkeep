@@ -224,11 +224,16 @@ CREATE TABLE IF NOT EXISTS torrent_job_files (
   PRIMARY KEY (job_id, file_index)
 );
 CREATE INDEX IF NOT EXISTS idx_job_files_job ON torrent_job_files(job_id);
+CREATE TABLE IF NOT EXISTS dedupe_ignores (
+  signature  TEXT PRIMARY KEY,
+  tokens     TEXT DEFAULT '',
+  created_at TEXT DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS app_meta (
   key   TEXT PRIMARY KEY,
   value TEXT DEFAULT ''
-);
-CREATE TABLE IF NOT EXISTS fts_meta (
+);CREATE TABLE IF NOT EXISTS fts_meta (
   items      INTEGER DEFAULT 0,
   rebuilt_at TEXT DEFAULT ''
 );
@@ -349,6 +354,38 @@ func (s *Store) MetaGet(key string) (string, bool) {
 // MetaSet writes an application-level migration marker.
 func (s *Store) MetaSet(key, value string) error {
 	_, err := s.db.Exec("INSERT INTO app_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, value)
+	return err
+}
+
+// LoadDedupeIgnores 返回被标记为「不是重复」的分组签名。
+func (s *Store) LoadDedupeIgnores() (map[string]bool, error) {
+	rows, err := s.db.Query("SELECT signature FROM dedupe_ignores")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var sig string
+		if err := rows.Scan(&sig); err != nil {
+			return nil, err
+		}
+		out[sig] = true
+	}
+	return out, rows.Err()
+}
+
+// SaveDedupeIgnore 记录一个「不是重复」的分组。
+func (s *Store) SaveDedupeIgnore(signature, tokens string) error {
+	_, err := s.db.Exec(
+		"INSERT INTO dedupe_ignores(signature,tokens,created_at) VALUES(?,?,?) ON CONFLICT(signature) DO UPDATE SET tokens=excluded.tokens, created_at=excluded.created_at",
+		signature, tokens, time.Now().Format("2006-01-02 15:04:05"))
+	return err
+}
+
+// DeleteDedupeIgnore 恢复一个被忽略的分组。
+func (s *Store) DeleteDedupeIgnore(signature string) error {
+	_, err := s.db.Exec("DELETE FROM dedupe_ignores WHERE signature = ?", signature)
 	return err
 }
 

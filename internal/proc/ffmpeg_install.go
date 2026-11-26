@@ -15,7 +15,10 @@ import (
 	"time"
 )
 
-const ffmpegWindowsURL = "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.0/ffmpeg-win32-x64.gz"
+const (
+	ffmpegWindowsURL  = "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.0/ffmpeg-win32-x64.gz"
+	ffprobeWindowsURL = "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.0/ffprobe-win32-x64.gz"
+)
 
 // FFmpegBinDir 返回应用自己的工具目录。
 func FFmpegBinDir() string {
@@ -31,8 +34,8 @@ func FFmpegBinDir() string {
 	return filepath.Join(base, name, "bin")
 }
 
-// InstallFFmpeg 下载官方/常用 Windows 静态构建，解压出 ffmpeg 到应用工具目录。
-// macOS/Linux 不强行下载第三方二进制，返回可执行的安装提示。
+// InstallFFmpeg 下载 Windows 静态 ffmpeg + ffprobe 到应用工具目录。
+// 视频查重需要 ffprobe，因此两者一起安装；macOS/Linux 返回包管理器提示。
 func InstallFFmpeg(ctx context.Context, proxy string) (string, error) {
 	if runtime.GOOS != "windows" {
 		if runtime.GOOS == "darwin" {
@@ -44,14 +47,6 @@ func InstallFFmpeg(ctx context.Context, proxy string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	target := filepath.Join(dir, "ffmpeg.exe")
-
-	tmp, err := os.CreateTemp("", "reelkeep-ffmpeg-*.zip")
-	if err != nil {
-		return "", err
-	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
 
 	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
 	if p := strings.TrimSpace(proxy); p == "" {
@@ -60,62 +55,82 @@ func InstallFFmpeg(ctx context.Context, proxy string) (string, error) {
 	if p := strings.TrimSpace(proxy); p != "" {
 		u, err := url.Parse(p)
 		if err != nil {
-			_ = tmp.Close()
 			return "", errors.New("代理格式不正确")
 		}
 		transport.Proxy = http.ProxyURL(u)
 	}
 	client := &http.Client{Transport: transport, Timeout: 15 * time.Minute}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ffmpegWindowsURL, nil)
+
+	for _, item := range []struct {
+		url  string
+		name string
+	}{
+		{ffmpegWindowsURL, "ffmpeg.exe"},
+		{ffprobeWindowsURL, "ffprobe.exe"},
+	} {
+		target := filepath.Join(dir, item.name)
+		if err := downloadGunzip(ctx, client, item.url, target); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(dir, "ffmpeg.exe"), nil
+}
+
+func downloadGunzip(ctx context.Context, client *http.Client, rawURL, target string) error {
+	tmp, err := os.CreateTemp("", "reelkeep-ffmpeg-*.gz")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		_ = tmp.Close()
-		return "", err
+		return err
 	}
 	req.Header.Set("User-Agent", "Reelkeep/ffmpeg-installer")
 	resp, err := client.Do(req)
 	if err != nil {
 		_ = tmp.Close()
-		return "", fmt.Errorf("下载 FFmpeg 失败: %w", err)
+		return fmt.Errorf("下载 FFmpeg 组件失败: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_ = tmp.Close()
-		return "", fmt.Errorf("下载 FFmpeg 失败: HTTP %d", resp.StatusCode)
+		return fmt.Errorf("下载 FFmpeg 组件失败: HTTP %d", resp.StatusCode)
 	}
 	if _, err := io.Copy(tmp, io.LimitReader(resp.Body, 256<<20)); err != nil {
 		_ = tmp.Close()
-		return "", fmt.Errorf("写入 FFmpeg 安装包失败: %w", err)
+		return fmt.Errorf("写入 FFmpeg 安装包失败: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return "", err
+		return err
 	}
 
 	in, err := os.Open(tmpPath)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer in.Close()
 	gz, err := gzip.NewReader(in)
 	if err != nil {
-		return "", fmt.Errorf("FFmpeg 安装包损坏: %w", err)
+		return fmt.Errorf("FFmpeg 安装包损坏: %w", err)
 	}
 	defer gz.Close()
 	out, err := os.OpenFile(target+".part", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
 	if err != nil {
-		return "", err
+		return err
 	}
 	_, copyErr := io.Copy(out, io.LimitReader(gz, 256<<20))
 	closeErr := out.Close()
 	if copyErr != nil {
 		_ = os.Remove(target + ".part")
-		return "", copyErr
+		return copyErr
 	}
 	if closeErr != nil {
 		_ = os.Remove(target + ".part")
-		return "", closeErr
+		return closeErr
 	}
-	if err := os.Rename(target+".part", target); err != nil {
-		return "", err
-	}
-	return target, nil
+	return os.Rename(target+".part", target)
 }

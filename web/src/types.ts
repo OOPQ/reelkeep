@@ -100,6 +100,7 @@ export type AppSettings = {
   playerVolume?: number
   playerMuted?: boolean
   playerPlayMode?: string
+  czkawkaPath?: string
   sourceIndexUrl?: string
   torrentBackend?: string
   qbtUrl?: string
@@ -138,6 +139,44 @@ export type Job = {
   elapsed?: number
   rank?: string
   progress?: JobProgress | null
+}
+
+export type DedupeItem = {
+  row: Row
+  size: number
+  width: number
+  height: number
+  duration: number
+  bitrate: number
+  codec: string
+  fps: number
+  suggested: boolean
+}
+
+export type DedupeGroup = {
+  id: string
+  signature: string
+  kinds: string[]
+  confidence: 'exact' | 'high' | 'review'
+  reasons: string[]
+  suggestedToken: string
+  items: DedupeItem[]
+}
+
+export type DedupeResponse = {
+  ok: boolean
+  engine: { path: string; version: string; available: boolean; error: string }
+  job: null | {
+    running: boolean
+    phase: string
+    startedAt: string
+    finishedAt: string
+    error: string
+    warnings: string[] | null
+  }
+  lastScan: string
+  groups: DedupeGroup[]
+  stats: { groups: number; items: number; exact: number; high: number; review: number }
 }
 
 export type AppState = {

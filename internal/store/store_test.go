@@ -82,6 +82,28 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestDedupeIgnores(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SaveDedupeIgnore("sig", `["a","b"]`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.LoadDedupeIgnores()
+	if err != nil || !got["sig"] {
+		t.Fatalf("忽略标记未保存: %v %v", got, err)
+	}
+	if err := st.DeleteDedupeIgnore("sig"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.LoadDedupeIgnores()
+	if err != nil || got["sig"] {
+		t.Fatalf("忽略标记未删除: %v %v", got, err)
+	}
+}
+
 func TestOpenCreatesSchema(t *testing.T) {
 	dir := t.TempDir()
 	st, err := Open(filepath.Join(dir, "data.db"))

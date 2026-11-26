@@ -106,6 +106,7 @@ type Settings struct {
 	PlayerMuted     bool    `json:"playerMuted"`
 	PlayerPlayMode  string  `json:"playerPlayMode"`
 	PlayerVolumeSet bool    `json:"playerVolumeSet"`
+	CzkawkaPath     string  `json:"czkawkaPath"`
 	TorrentBackend  string  `json:"torrentBackend"`
 	QbtURL          string  `json:"qbtUrl"`
 	QbtUser         string  `json:"qbtUser"`
@@ -189,6 +190,7 @@ func SaveSettings(p Paths, s Settings) error {
 		"playerMuted":         s.PlayerMuted,
 		"playerPlayMode":      s.PlayerPlayMode,
 		"playerVolumeSet":     s.PlayerVolumeSet,
+		"czkawkaPath":         s.CzkawkaPath,
 	}
 	if s.FFmpegPath != "" {
 		out["ffmpegPath"] = s.FFmpegPath

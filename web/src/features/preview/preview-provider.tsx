@@ -1,7 +1,7 @@
 import * as React from 'react'
 import type { Row } from '@/types'
 
-export type PreviewSource = 'library' | 'gacha' | 'queue' | 'history' | 'overview' | 'collection' | 'tag' | 'torrent' | 'other'
+export type PreviewSource = 'library' | 'gacha' | 'queue' | 'history' | 'overview' | 'collection' | 'tag' | 'torrent' | 'dedupe' | 'other'
 
 export type PreviewSession = {
   rows: Row[]

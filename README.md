@@ -4,7 +4,7 @@
 
 **Reelkeep 是 Pektino 的 Go 重写版。** 同一套 React 前端、同一份 SQLite 数据、同一套 `/api/*` 契约；后端从 PowerShell 5.1 换成单二进制 Go，为多端（Windows / macOS / Linux，后续 Android）留出同源代码。
 
-当前状态：**P0–P6 已完成**。可以打开任意文件夹作为项目、切换最近项目、桌面新窗口/浏览器新实例、导入媒体、浏览台账、封面/缩略图、时间轴快照、播放、榜单/链接抓取、刷新地址、下载（多连接分片 / HTTP 续传 / HLS）、扫盘自动绑定；Windows 安装器、macOS dmg、Linux deb 与五平台 CI 可用，Windows 自动更新已接入，代码签名仍为 TODO。
+当前状态：**P0–P6 已完成**。可以打开任意文件夹作为项目、切换最近项目、桌面新窗口/浏览器新实例、导入媒体、浏览台账、封面/缩略图、时间轴快照、播放、榜单/链接抓取、刷新地址、下载（多连接分片 / HTTP 续传 / HLS）、扫盘自动绑定、查重（可选 Czkawka CLI）；Windows 安装器、macOS dmg、Linux deb 与五平台 CI 可用，Windows 自动更新已接入，代码签名仍为 TODO。
 
 ![源管理：导入、测试、启用/禁用外部源](docs/sources-page.png)
 
@@ -171,6 +171,20 @@ qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账
 
 > 下载内容来自第三方站点，是否可下载/保存请自行确认合规性；本程序只复用你账号已有权限，不绕过会员墙或 DRM。
 
+## 查重（可选 Czkawka CLI）
+
+「查重」页用 [Czkawka](https://github.com/qarmin/czkawka) CLI 查找重复/相似媒体，Reelkeep 只负责路径映射、分组和删除选择：
+
+- **完全重复**：Czkawka `dup`（BLAKE3，按大小分桶）
+- **相似封面**：Czkawka `image`（感知哈希）
+- **相似视频**：Czkawka `video`（视觉指纹；需要完整 FFmpeg，即 `ffmpeg` + `ffprobe`；设置里的「自动下载 FFmpeg」会同时安装两者）
+- 扫描结果只作建议，删除统一走回收站；支持「不是重复」忽略，忽略记录存 SQLite
+- 首次扫描会计算文件指纹，302 GB 级媒体库可能较慢；Czkawka 自带缓存，后续扫描会快很多
+
+安装 Czkawka CLI：从 [Releases](https://github.com/qarmin/czkawka/releases) 下载 `czkawka_cli`，放到 PATH，或到「设置 → Czkawka CLI 路径」填写完整路径。项目不内置该二进制；Czkawka 为 MIT 协议。
+
+结果保存在 `data/dedupe.json`，忽略记录在 `data.db` 的 `dedupe_ignores` 表。
+
 ## 链接抓取与刷新地址
 
 - 粘贴任意视频页面或直链：「链接抓取」默认用 `web` 源；支持一次粘贴多条（每行一条，最多 50 条），会自动按站点匹配对应源
@@ -213,6 +227,7 @@ internal/boot            共用启动器：项目 → 数据库 → 源 → API 
 internal/api            HTTP 契约（/api/* 与旧版一致）+ SSE + 静态资源
 internal/store          SQLite：items / collections / deleted_tokens / audit_log / download_tasks
 internal/scan           媒体目录 → 台账回填（与旧版判定逐条对齐）
+internal/dedupe         Czkawka CLI 封装：完全重复 / 相似封面 / 相似视频
 internal/source         源注册表（sources.json 控制启用/顺序/榜单）
 internal/rule           外部源包：加载/校验、安全抓取、HTML/JSON 提取、RuleSource
 internal/download       下载器：多连接分片、队列、HTTP 续传、HLS、暂停/取消

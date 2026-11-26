@@ -1195,8 +1195,12 @@ onPlay={e => {
               </div>
             ) : null}
             <div className="flex justify-between gap-3">
-              <span className="text-[color:var(--subtle)]">入库</span>
+              <span className="text-[color:var(--subtle)]">发现</span>
               <span className="text-right text-[color:var(--muted)]">{formatDate(row.first_seen)}</span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[color:var(--subtle)]">文件入库</span>
+              <span className="text-right text-[color:var(--muted)]">{row.file_added_at ? formatDate(row.file_added_at) : '—'}</span>
             </div>
             <div className="flex justify-between gap-3">
               <span className="text-[color:var(--subtle)]">播放</span>

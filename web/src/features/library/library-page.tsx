@@ -36,6 +36,7 @@ import { confirmAction } from '@/store/confirm'
 import { useLibraryActions } from './use-library-actions'
 import { useUiStore } from '@/store/ui'
 import { usePreview } from '@/features/preview/preview-provider'
+import { scrollViewTop } from '@/lib/scroll'
 import { TABLE_COL_LABELS, type TableColKey } from '@/store/ui'
 import { cn, formatCount } from '@/lib/utils'
 import { post } from '@/lib/api'
@@ -255,6 +256,9 @@ const [per, setPer] = React.useState(Number(searchParams.get('per')) || 50)
   const displayTotal = serverMode ? (serverQuery.data?.total || 0) : sorted.length
   const displayPages = serverMode ? Math.max(1, Math.ceil(displayTotal / per)) : pages
   const displayPage = Math.min(page, displayPages)
+  React.useEffect(() => {
+    scrollViewTop()
+  }, [displayPage])
   // 预览的上下翻页要在「整个筛选结果」里走，不能只走当前页。
   const rowTokensQuery = useRowTokens({
     q: deferredQuery,

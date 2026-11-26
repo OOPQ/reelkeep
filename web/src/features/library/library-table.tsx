@@ -308,7 +308,7 @@ export function LibraryTable({
   }
 
   return (
-    <div ref={scrollRef} className="h-full min-h-0 overflow-auto rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)]">
+    <div ref={scrollRef} data-view-scroll className="h-full min-h-0 overflow-auto rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)]">
       <table className="w-full table-fixed border-collapse text-[11.5px]" style={{ minWidth }}>
         <colgroup>
           {multi ? <col style={{ width: 40 }} /> : null}

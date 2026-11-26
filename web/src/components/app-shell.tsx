@@ -412,7 +412,7 @@ export function AppShell() {
           <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
           <div className="flex min-w-0 flex-1 flex-col">
             <Topbar onHelp={() => setHelpOpen(true)} onCommand={() => setCommandOpen(true)} />
-            <main className="min-h-0 flex-1 overflow-auto">
+            <main data-scroll-root className="min-h-0 flex-1 overflow-auto">
               <Outlet />
             </main>
           </div>

@@ -121,7 +121,8 @@ const schema = `CREATE TABLE IF NOT EXISTS items (
   last_play  TEXT DEFAULT '',
   rating     TEXT DEFAULT '',
   recycled_at TEXT DEFAULT '',
-  recycled_from TEXT DEFAULT ''
+  recycled_from TEXT DEFAULT '',
+  file_added_at TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_items_status ON items(status);
 CREATE INDEX IF NOT EXISTS idx_items_fav ON items(fav);
@@ -329,6 +330,32 @@ func (s *Store) ensureSchema() error {
 		if _, err := s.db.Exec("ALTER TABLE download_tasks ADD COLUMN name TEXT DEFAULT ''"); err != nil {
 			return err
 		}
+	}
+	// 老库补列：items.file_added_at（文件首次入库时间）。
+	has = map[string]bool{}
+	rows, err = s.db.Query("PRAGMA table_info(items)")
+	if err == nil {
+		for rows.Next() {
+			var cid int
+			var name, typ string
+			var notnull, pk int
+			var dflt sql.NullString
+			if rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk) == nil {
+				has[name] = true
+			}
+		}
+		rows.Close()
+	}
+	if !has["file_added_at"] {
+		if _, err := s.db.Exec("ALTER TABLE items ADD COLUMN file_added_at TEXT DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	// 历史数据没有真实入库时间：用文件修改时间近似，再退回首次抓取时间；
+	// 已手动/新链路写入的值不会被覆盖。
+	if _, err := s.db.Exec(`UPDATE items SET file_added_at = COALESCE(NULLIF(file_date,''), first_seen, '')
+		WHERE COALESCE(file_added_at,'') = '' AND (COALESCE(file_name,'') <> '' OR COALESCE(file_path,'') <> '')`); err != nil {
+		return err
 	}
 	// 合并旧版无前缀 token 与新版 source@id token，修复历史脏数据。
 	if err := s.ensureUIDColumns(); err != nil {

@@ -82,6 +82,25 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSetDownloadedFileKeepsFileAddedAt(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	row := model.Row{Token: "t", Status: "new", FileAddedAt: "2026-01-01 00:00:00"}
+	if err := st.UpsertRows([]model.Row{row}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetDownloadedFile("t", "t.mp4", "/media/t.mp4", "100", "2026-02-02 00:00:00", "", "2026-02-02 00:00:00"); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := st.GetRow("t")
+	if err != nil || !ok || got.FileAddedAt != "2026-01-01 00:00:00" || got.FileSize != "100" {
+		t.Fatalf("重复下载不应重置入库时间: %+v %v", got, err)
+	}
+}
+
 func TestDedupeIgnores(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
 	if err != nil {

@@ -192,9 +192,10 @@ func (s *Server) importProjectFiles() (int, int, error) {
 			Token: stem, Status: "done", Source: srcKey, SourceID: native,
 			Site: "local", Title: stem, Note: "scan:init",
 			FileName: filepath.Base(f), FilePath: f,
-			FileSize:  strconv.FormatInt(st.Size(), 10),
-			FileDate:  st.ModTime().Format("2006-01-02 15:04:05"),
-			FirstSeen: now, LastSeen: now, DownloadKind: "http",
+			FileSize:    strconv.FormatInt(st.Size(), 10),
+			FileDate:    st.ModTime().Format("2006-01-02 15:04:05"),
+			FileAddedAt: now,
+			FirstSeen:   now, LastSeen: now, DownloadKind: "http",
 		})
 		known[key] = true
 	}

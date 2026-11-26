@@ -7,7 +7,8 @@ import (
 )
 
 // Row 是台账的一行。字段顺序与 data.db 的 items 表、ledger.csv 表头完全一致，
-// 34 列一个不多一个不少 —— 这是旧版（PowerShell）和前端共同依赖的硬契约。
+// 新增列只追加在末尾（兼容旧 34 列数据）。
+// 前 34 列与旧版（PowerShell）和前端共同依赖的硬契约一致；新列只追加在末尾。
 type Row struct {
 	Token           string   `json:"token"`
 	Status          string   `json:"status"`
@@ -43,6 +44,7 @@ type Row struct {
 	Rating          string   `json:"rating"`
 	RecycledAt      string   `json:"recycled_at"`
 	RecycledFrom    string   `json:"recycled_from"`
+	FileAddedAt     string   `json:"file_added_at"`
 	Tags            []TagRef `json:"tags,omitempty"`
 }
 
@@ -73,13 +75,13 @@ var Columns = []string{
 	"source_id", "title", "cover_url", "download_kind", "download_headers",
 	"extra", "first_seen", "last_seen", "sent_at", "note",
 	"file_name", "file_path", "file_size", "file_date", "play_count",
-	"last_play", "rating", "recycled_at", "recycled_from",
+	"last_play", "rating", "recycled_at", "recycled_from", "file_added_at",
 }
 
 // Header 是 ledger.csv 的表头（与旧版逐字段一致）。
 var Header = Columns
 
-// Ptrs 返回 34 个字段的扫描目标，供 database/sql 按列顺序 Scan。
+// Ptrs 返回 35 个字段的扫描目标，供 database/sql 按列顺序 Scan。
 func (r *Row) Ptrs() []any {
 	return []any{
 		&r.Token, &r.Status, &r.Fav, &r.Rank, &r.Page,
@@ -88,11 +90,11 @@ func (r *Row) Ptrs() []any {
 		&r.SourceID, &r.Title, &r.CoverURL, &r.DownloadKind, &r.DownloadHeaders,
 		&r.Extra, &r.FirstSeen, &r.LastSeen, &r.SentAt, &r.Note,
 		&r.FileName, &r.FilePath, &r.FileSize, &r.FileDate, &r.PlayCount,
-		&r.LastPlay, &r.Rating, &r.RecycledAt, &r.RecycledFrom,
+		&r.LastPlay, &r.Rating, &r.RecycledAt, &r.RecycledFrom, &r.FileAddedAt,
 	}
 }
 
-// Values 返回 34 个字段的值，供 INSERT/UPDATE 使用。
+// Values 返回 35 个字段的值，供 INSERT/UPDATE 使用。
 func (r *Row) Values() []any {
 	return []any{
 		r.Token, r.Status, r.Fav, r.Rank, r.Page,
@@ -101,7 +103,7 @@ func (r *Row) Values() []any {
 		r.SourceID, r.Title, r.CoverURL, r.DownloadKind, r.DownloadHeaders,
 		r.Extra, r.FirstSeen, r.LastSeen, r.SentAt, r.Note,
 		r.FileName, r.FilePath, r.FileSize, r.FileDate, r.PlayCount,
-		r.LastPlay, r.Rating, r.RecycledAt, r.RecycledFrom,
+		r.LastPlay, r.Rating, r.RecycledAt, r.RecycledFrom, r.FileAddedAt,
 	}
 }
 

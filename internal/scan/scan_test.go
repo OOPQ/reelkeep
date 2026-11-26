@@ -64,18 +64,18 @@ func TestApply(t *testing.T) {
 	idx := Build(dir)
 	rows := []model.Row{
 		{Token: "a", Status: "new", Title: "A"},
-		{Token: "c", Status: "done", Note: "auto:file", FileName: "c.mp4", FilePath: filepath.Join(dir, "c.mp4")},
+		{Token: "c", Status: "done", Note: "auto:file", FileName: "c.mp4", FilePath: filepath.Join(dir, "c.mp4"), FileAddedAt: "2026-01-01 00:00:00"},
 	}
 	dirty, found, orphans := idx.Apply(rows, false)
 
 	if found != 1 {
 		t.Fatalf("命中文件数应为 1，实际 %d", found)
 	}
-	if rows[0].Status != "done" || rows[0].FileName != "a.mp4" || rows[0].FileSize != "1" {
-		t.Fatalf("有文件的行应标 done 并回填文件名/大小：%+v", rows[0])
+	if rows[0].Status != "done" || rows[0].FileName != "a.mp4" || rows[0].FileSize != "1" || rows[0].FileAddedAt == "" {
+		t.Fatalf("有文件的行应标 done 并回填文件名/大小/入库时间：%+v", rows[0])
 	}
-	if rows[1].FileName != "" || rows[1].Status != "new" {
-		t.Fatalf("文件消失的自动 done 行应回退 new：%+v", rows[1])
+	if rows[1].FileName != "" || rows[1].Status != "new" || rows[1].FileAddedAt != "" {
+		t.Fatalf("文件消失的自动 done 行应回退 new 并清空入库时间：%+v", rows[1])
 	}
 	if len(orphans) != 1 || orphans[0].Name != "b.mp4" {
 		t.Fatalf("应报告孤立文件 b.mp4，实际 %+v", orphans)
@@ -142,8 +142,8 @@ func TestApplyMatchesExistingFilePath(t *testing.T) {
 	mustWrite(t, file)
 	rows := []model.Row{{Token: "different-token", FileName: "custom-name.mp4", FilePath: file, Status: "done"}}
 	_, found, _ := Build(dir).Apply(rows, false)
-	if found != 1 || rows[0].FileSize != "1" || rows[0].FileName != "custom-name.mp4" {
-		t.Fatalf("已有 file_path 应按路径回填大小: %+v found=%d", rows[0], found)
+	if found != 1 || rows[0].FileSize != "1" || rows[0].FileName != "custom-name.mp4" || rows[0].FileAddedAt == "" {
+		t.Fatalf("已有 file_path 应按路径回填大小/入库时间: %+v found=%d", rows[0], found)
 	}
 }
 

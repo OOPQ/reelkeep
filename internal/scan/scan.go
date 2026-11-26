@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/OOPQ/reelkeep/internal/model"
 )
@@ -179,6 +180,7 @@ func (idx Index) Apply(rows []model.Row, keepStatus bool) (dirty []model.Row, fo
 	if !idx.Exists {
 		return nil, 0, nil
 	}
+	now := time.Now().Format("2006-01-02 15:04:05")
 	ledger := make(map[string]bool, len(rows)*4)
 	sidCount := make(map[string]int, len(rows))
 	urlCount := make(map[string]int, len(rows))
@@ -237,8 +239,9 @@ func (idx Index) Apply(rows []model.Row, keepStatus bool) (dirty []model.Row, fo
 			continue // 同一文件已绑定给更明确的条目，不重复占用
 		}
 		if !ok {
-			if r.FileName != "" {
+			if r.FileName != "" || r.FilePath != "" {
 				r.FileName, r.FilePath, r.FileSize, r.FileDate = "", "", "", ""
+				r.FileAddedAt = ""
 				dirty = append(dirty, *r)
 			}
 			if !keepStatus && r.Status == "done" && (r.Note == "auto:file" || r.Note == "scan:init") {
@@ -249,10 +252,22 @@ func (idx Index) Apply(rows []model.Row, keepStatus bool) (dirty []model.Row, fo
 			continue
 		}
 		used[f.File] = true
+		samePath := r.FilePath != "" && pathKey(r.FilePath) == pathKey(f.File)
 		changed := r.FilePath != f.File || r.FileName != f.Name || r.FileSize != itoa(f.Size) || r.FileDate != f.Date
 		r.FilePath, r.FileName = f.File, f.Name
 		r.FileSize, r.FileDate = itoa(f.Size), f.Date
-		if changed {
+		addedAtChanged := false
+		if r.FileAddedAt == "" {
+			// 已有同一路径的旧文件：用文件修改时间做历史回填；
+			// 新绑定/换了文件：以这次扫描发现的时间作为入库时间。
+			if samePath && f.Date != "" {
+				r.FileAddedAt = f.Date
+			} else {
+				r.FileAddedAt = now
+			}
+			addedAtChanged = true
+		}
+		if changed || addedAtChanged {
 			dirty = append(dirty, *r)
 		}
 		found++

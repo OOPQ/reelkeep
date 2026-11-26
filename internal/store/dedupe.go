@@ -207,6 +207,7 @@ func mergeDuplicate(base, dup model.Row) model.Row {
 	base.FileSize = pick(base.FileSize, dup.FileSize)
 	base.FileDate = pick(base.FileDate, dup.FileDate)
 	base.FilePath = pick(base.FilePath, dup.FilePath)
+	base.FileAddedAt = pick(base.FileAddedAt, dup.FileAddedAt)
 	base.PlayCount = pick(base.PlayCount, dup.PlayCount)
 	base.LastPlay = pick(base.LastPlay, dup.LastPlay)
 	base.Rating = pick(base.Rating, dup.Rating)

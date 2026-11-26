@@ -4,15 +4,18 @@ package store
 // 不能整行 upsert，否则会和并发的其它修改互相覆盖。
 
 // SetDownloadedFile 写回下载完成后的文件字段（token 不存在时无操作）。
-func (s *Store) SetDownloadedFile(token, name, path, size, date, title string) error {
+// file_added_at 只在首次写入时设置，重复下载/覆盖文件不重置入库时间。
+func (s *Store) SetDownloadedFile(token, name, path, size, date, title, addedAt string) error {
 	if title != "" {
 		_, err := s.db.Exec(`UPDATE items SET file_name=?, file_path=?, file_size=?, file_date=?,
+			file_added_at=CASE WHEN COALESCE(file_added_at,'')='' THEN ? ELSE file_added_at END,
 			status='done', note='auto:download', title=? WHERE token=?`,
-			name, path, size, date, title, token)
+			name, path, size, date, addedAt, title, token)
 		return err
 	}
 	_, err := s.db.Exec(`UPDATE items SET file_name=?, file_path=?, file_size=?, file_date=?,
-		status='done', note='auto:download' WHERE token=?`, name, path, size, date, token)
+		file_added_at=CASE WHEN COALESCE(file_added_at,'')='' THEN ? ELSE file_added_at END,
+		status='done', note='auto:download' WHERE token=?`, name, path, size, date, addedAt, token)
 	return err
 }
 

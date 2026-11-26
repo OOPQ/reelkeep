@@ -4,7 +4,7 @@ import { persist } from 'zustand/middleware'
 export type ViewMode = 'table' | 'gallery'
 export type Theme = 'dark' | 'light'
 export type Density = 'compact' | 'cozy' | 'large'
-export type TableColKey = 'cover' | 'title' | 'tags' | 'rank' | 'duration' | 'res' | 'size' | 'views' | 'likes' | 'rating' | 'first_seen' | 'status'
+export type TableColKey = 'cover' | 'title' | 'tags' | 'rank' | 'duration' | 'res' | 'size' | 'views' | 'likes' | 'rating' | 'first_seen' | 'file_added_at' | 'status'
 
 export const TABLE_COL_LABELS: Record<TableColKey, string> = {
   cover: '封面',
@@ -17,7 +17,8 @@ export const TABLE_COL_LABELS: Record<TableColKey, string> = {
   views: '观看',
   likes: '点赞',
   rating: '评分',
-  first_seen: '入库',
+  first_seen: '发现',
+  file_added_at: '文件入库',
   status: '状态',
 }
 
@@ -35,6 +36,7 @@ const DEFAULT_TABLE_COLS: Record<TableColKey, TableColSetting> = {
   likes: { visible: true, width: 76 },
   rating: { visible: true, width: 92 },
   first_seen: { visible: true, width: 108 },
+  file_added_at: { visible: true, width: 118 },
   status: { visible: true, width: 74 },
 }
 

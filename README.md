@@ -73,7 +73,7 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
   cache\thumbs\         缩略图缓存（可删）
 ```
 
-- `data.db` 是事实来源（SQLite WAL），`ledger.csv` 是导出快照，34 列与原版逐字段一致
+- `data.db` 是事实来源（SQLite WAL），`ledger.csv` 是导出快照；前 34 列与原版逐字段一致，`file_added_at` 追加在末尾
 - 升级程序不动数据；换项目 = 换一个目录
 - 路径支持中文和空格；不要把项目放在 OneDrive / 坚果云 / 网络盘（SQLite WAL 可能损坏，启动时会警告）
 - 首次运行会读取旧版 `%APPDATA%\pektino\projects.json`，自动打开你原来的项目
@@ -252,8 +252,8 @@ skills/reelkeep-source  指导 LLM 生成/校验/安装源包的 skill
 
 迁移的第一原则是**逐字段兼容**：
 
-- `items` 表 34 列名称/类型/默认值不变，只允许新增列
-- `ledger.csv` 表头、列顺序、导出编码（UTF-8 BOM + CRLF）不变
+- `items` 表前 34 列名称/类型/默认值不变，只允许新增列；`file_added_at` 是新增的「文件入库时间」（下载完成/导入/扫盘首次匹配时写入，文件消失时清空；老数据用文件修改时间回填）
+- `ledger.csv` 原有表头、列顺序、导出编码（UTF-8 BOM + CRLF）不变，新列追加在末尾
 - `deleted.json` / `deleted_tokens` 双向保留；彻底删除在扫盘路径上必须过滤
 - token 语义不变：默认源裸 token，其他源 `<source>@<id>`
 - 媒体索引规则不变：递归 4 层、去掉 ` (1)` 重名后缀、大小写不敏感

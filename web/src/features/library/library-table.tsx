@@ -37,7 +37,7 @@ type Props = {
   menu: RowMenuActions
 }
 
-const COL_ORDER: TableColKey[] = ['cover', 'title', 'tags', 'rank', 'duration', 'res', 'size', 'views', 'likes', 'rating', 'first_seen', 'status']
+const COL_ORDER: TableColKey[] = ['cover', 'title', 'tags', 'rank', 'duration', 'res', 'size', 'views', 'likes', 'rating', 'first_seen', 'file_added_at', 'status']
 const SORTABLE: Partial<Record<TableColKey, SortKey>> = {
   title: 'title',
   rank: 'rank',
@@ -47,15 +47,22 @@ const SORTABLE: Partial<Record<TableColKey, SortKey>> = {
   likes: 'likes',
   rating: 'rating',
   first_seen: 'first_seen',
+  file_added_at: 'file_added_at',
 }
 const COL_LABEL: Record<TableColKey, string> = {
   cover: '封面', title: '标题', tags: '标签', rank: '排名', duration: '时长', res: '分辨率', size: '文件大小',
-  views: '观看', likes: '点赞', rating: '评分', first_seen: '入库', status: '状态',
+  views: '观看', likes: '点赞', rating: '评分', first_seen: '发现', file_added_at: '文件入库', status: '状态',
+}
+
+function defaultColWidth(key: TableColKey) {
+  if (key === 'size') return 86
+  if (key === 'file_added_at') return 118
+  return 80
 }
 
 function ResizeHandle({ col }: { col: TableColKey }) {
   const setTableCol = useUiStore(s => s.setTableCol)
-  const width = useUiStore(s => s.tableCols[col]?.width || 80)
+  const width = useUiStore(s => s.tableCols[col]?.width || defaultColWidth(col))
   return (
     <span
       role="separator"
@@ -161,7 +168,7 @@ export function LibraryTable({
   }, [])
 
   const visible = COL_ORDER.filter(key => tableCols[key]?.visible !== false)
-  const minWidth = (multi ? 40 : 0) + visible.reduce((sum, key) => sum + (tableCols[key]?.width || 80), 0) + 104
+  const minWidth = (multi ? 40 : 0) + visible.reduce((sum, key) => sum + (tableCols[key]?.width || defaultColWidth(key)), 0) + 104
   const colSpan = visible.length + (multi ? 1 : 0) + 1
   const virtual = rows.length > 80
   const rowHeight = 112
@@ -276,6 +283,7 @@ export function LibraryTable({
           {visible.includes('likes') ? <td className="px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{formatCount(row.likes)}</td> : null}
           {visible.includes('rating') ? <td className="overflow-hidden px-2 py-2.5" data-row-action><RatingInput compact value={row.rating} onChange={value => onRate(row, value)} /></td> : null}
           {visible.includes('first_seen') ? <td className="whitespace-nowrap px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{formatDate(row.first_seen)}</td> : null}
+          {visible.includes('file_added_at') ? <td className="whitespace-nowrap px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{row.file_added_at ? formatDate(row.file_added_at) : '—'}</td> : null}
           {visible.includes('status') ? <td className="px-2 py-2.5"><StatusBadge status={row.status} /></td> : null}
           <td className="sticky right-0 border-l border-[color:var(--border)] bg-[color:var(--surface)] px-2 py-2.5 group-hover:bg-[color:color-mix(in_srgb,var(--primary)_4%,var(--surface))]" data-row-action>
             <div className="flex items-center justify-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100">
@@ -314,7 +322,7 @@ export function LibraryTable({
       <table className="w-full table-fixed border-collapse text-[11.5px]" style={{ minWidth }}>
         <colgroup>
           {multi ? <col style={{ width: 40 }} /> : null}
-          {visible.map(key => <col key={key} style={{ width: tableCols[key]?.width || 80 }} />)}
+          {visible.map(key => <col key={key} style={{ width: tableCols[key]?.width || defaultColWidth(key) }} />)}
           <col style={{ width: 104 }} />
         </colgroup>
         <thead ref={headerRef} className="sticky top-0 z-10 bg-[color:var(--surface-2)]">

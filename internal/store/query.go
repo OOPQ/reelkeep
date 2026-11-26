@@ -128,6 +128,8 @@ func (q RowQuery) order() string {
 		return "first_seen " + dir + ", rowid"
 	case "file_size":
 		return "CAST(NULLIF(file_size,'') AS INTEGER) " + dir + ", rowid"
+	case "file_added_at":
+		return "file_added_at " + dir + ", rowid"
 	case "rank":
 		return "CAST(NULLIF(rank,'') AS INTEGER) " + dir + ", rowid"
 	default:

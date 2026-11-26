@@ -1,7 +1,7 @@
 import type { Row } from '@/types'
 import { resQuality, rowTitle } from '@/lib/utils'
 
-export type SortKey = 'rank' | 'title' | 'duration' | 'views' | 'likes' | 'first_seen' | 'file_size' | 'rating'
+export type SortKey = 'rank' | 'title' | 'duration' | 'views' | 'likes' | 'first_seen' | 'file_size' | 'file_added_at' | 'rating'
 export type SortDir = 'asc' | 'desc'
 
 export type LibraryFilters = {
@@ -111,6 +111,10 @@ export function sortRows(rows: Row[], key: SortKey, dir: SortDir) {
       case 'file_size':
         av = Number(a.file_size) || 0
         bv = Number(b.file_size) || 0
+        break
+      case 'file_added_at':
+        av = a.file_added_at || ''
+        bv = b.file_added_at || ''
         break
       case 'first_seen':
         av = a.first_seen || ''

@@ -101,8 +101,8 @@ func TestHTTPResume(t *testing.T) {
 		t.Fatal(".part 应已改名")
 	}
 	saved, ok, err := st.GetRow("t1")
-	if err != nil || !ok || saved.FileSize != fmt.Sprint(len(content)) {
-		t.Fatalf("下载完成应回填文件大小 %d，实际 %+v %v", len(content), saved, err)
+	if err != nil || !ok || saved.FileSize != fmt.Sprint(len(content)) || saved.FileAddedAt == "" {
+		t.Fatalf("下载完成应回填文件大小/入库时间 %d，实际 %+v %v", len(content), saved, err)
 	}
 	sawRange := false
 	for _, r := range ranges {

@@ -92,7 +92,8 @@ const SORT_OPTIONS = [
   { value: 'likes:desc', label: '点赞最多' },
   { value: 'rating:desc', label: '评分最高' },
   { value: 'duration:desc', label: '时长最长' },
-  { value: 'first_seen:desc', label: '最新入库' },
+  { value: 'first_seen:desc', label: '最新抓取' },
+  { value: 'file_added_at:desc', label: '文件入库最新' },
   { value: 'file_size:desc', label: '文件最大' },
 ]
 

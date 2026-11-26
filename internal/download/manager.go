@@ -385,7 +385,7 @@ func (m *Manager) updateLedger(t *Task) {
 	}
 	// 只写下载相关列：整行 upsert 会把同时发生的播放计数/评分覆盖回去。
 	if err := m.st.SetDownloadedFile(t.M.Token, filepath.Base(final), final,
-		fmt.Sprintf("%d", st.Size()), st.ModTime().Format("2006-01-02 15:04:05"), title); err != nil {
+		fmt.Sprintf("%d", st.Size()), st.ModTime().Format("2006-01-02 15:04:05"), title, now()); err != nil {
 		m.logf("download", "回填台账失败: "+err.Error())
 		return
 	}

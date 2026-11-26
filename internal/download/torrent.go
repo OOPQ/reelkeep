@@ -364,7 +364,7 @@ func (m *Manager) registerJobItem(token string, job model.TorrentJob, f model.To
 		Title: title, URL: file, PageURL: filepath.Dir(file), DownloadKind: "local",
 		FileName: filepath.Base(file), FilePath: file,
 		FileSize: fmt.Sprintf("%d", st.Size()), FileDate: st.ModTime().Format("2006-01-02 15:04:05"),
-		FirstSeen: now, LastSeen: now, Note: "auto:torrent",
+		FileAddedAt: now, FirstSeen: now, LastSeen: now, Note: "auto:torrent",
 	}
 	if err := m.st.UpsertRows([]model.Row{row}); err != nil {
 		m.logf("torrent", "写入媒体条目失败: "+err.Error())

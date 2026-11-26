@@ -43,6 +43,7 @@ export type Row = {
   file_path: string
   file_size: string
   file_date: string
+  file_added_at?: string
   play_count: string
   last_play: string
   rating: string

@@ -71,8 +71,8 @@ func TestApply(t *testing.T) {
 	if found != 1 {
 		t.Fatalf("命中文件数应为 1，实际 %d", found)
 	}
-	if rows[0].Status != "done" || rows[0].FileName != "a.mp4" {
-		t.Fatalf("有文件的行应标 done 并回填文件名：%+v", rows[0])
+	if rows[0].Status != "done" || rows[0].FileName != "a.mp4" || rows[0].FileSize != "1" {
+		t.Fatalf("有文件的行应标 done 并回填文件名/大小：%+v", rows[0])
 	}
 	if rows[1].FileName != "" || rows[1].Status != "new" {
 		t.Fatalf("文件消失的自动 done 行应回退 new：%+v", rows[1])
@@ -133,6 +133,17 @@ func TestSourceKeys(t *testing.T) {
 		if keys[i] != want[i] {
 			t.Fatalf("keys=%v，期望 %v", keys, want)
 		}
+	}
+}
+
+func TestApplyMatchesExistingFilePath(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "custom-name.mp4")
+	mustWrite(t, file)
+	rows := []model.Row{{Token: "different-token", FileName: "custom-name.mp4", FilePath: file, Status: "done"}}
+	_, found, _ := Build(dir).Apply(rows, false)
+	if found != 1 || rows[0].FileSize != "1" || rows[0].FileName != "custom-name.mp4" {
+		t.Fatalf("已有 file_path 应按路径回填大小: %+v found=%d", rows[0], found)
 	}
 }
 

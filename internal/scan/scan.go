@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -44,12 +45,28 @@ type Index struct {
 	Dir     string
 	Exists  bool
 	Files   map[string]Entry // key: 小写 token
+	Paths   map[string]Entry // key: 规范化绝对路径，用于修复已有 file_path 但文件名不再匹配 token 的旧行
 	Partial []Partial
+}
+
+func pathKey(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	p = filepath.Clean(p)
+	if runtime.GOOS == "windows" {
+		p = strings.ToLower(p)
+	}
+	return p
 }
 
 // Build 扫描目录（PS 的 Get-DownloadIndex 等价物）。
 func Build(dir string) Index {
-	idx := Index{Dir: dir, Files: map[string]Entry{}}
+	idx := Index{Dir: dir, Files: map[string]Entry{}, Paths: map[string]Entry{}}
 	st, err := os.Stat(dir)
 	if err != nil || !st.IsDir() {
 		return idx
@@ -102,6 +119,7 @@ func Build(dir string) Index {
 			Date:       info.ModTime().Format("2006-01-02 15:04:05"),
 			SourceHint: hint,
 		}
+		idx.Paths[pathKey(path)] = entry
 		if prev, ok := idx.Files[key]; ok {
 			// 同时存在 "a.mp4" 和 "a (1).mp4" 时优先正名，别让副本抢走条目
 			if dupSuffix.MatchString(strings.TrimSuffix(prev.Name, filepath.Ext(prev.Name))) && stem == plain {
@@ -184,8 +202,17 @@ func (idx Index) Apply(rows []model.Row, keepStatus bool) (dirty []model.Row, fo
 		uidKey := strings.ToLower(model.MediaUID(r.Source, r.SourceID, r.Token))
 		var f Entry
 		var ok bool
-		if f, ok = idx.Files[uidKey]; !ok {
-			f, ok = idx.Files[tokenKey]
+		// 已有 file_path 的行优先按路径直接命中：即使文件名是迅雷/自定义名称，
+		// 或 token 改过，也能回填/刷新文件大小，避免把有效文件误清空。
+		if r.FilePath != "" {
+			if e, exists := idx.Paths[pathKey(r.FilePath)]; exists {
+				f, ok = e, true
+			}
+		}
+		if !ok {
+			if f, ok = idx.Files[uidKey]; !ok {
+				f, ok = idx.Files[tokenKey]
+			}
 		}
 		// 迅雷等外部工具常把文件存成 source_id 或链接文件名，不带 source@ 前缀。
 		if !ok {

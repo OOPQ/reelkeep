@@ -226,6 +226,10 @@ func TestImportLocalMovesFiles(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(s.paths.Content, "local", "b.mp4")); err != nil {
 		t.Fatalf("文件没有移动到 media/local: %v", err)
 	}
+	row, ok, err := s.st.GetRow("b")
+	if err != nil || !ok || row.FileSize != "10" {
+		t.Fatalf("导入后应回填文件大小 10，实际 %+v %v", row, err)
+	}
 	if _, err := os.Stat(filepath.Join(ext, "b.mp4")); !os.IsNotExist(err) {
 		t.Fatal("源文件应已移走")
 	}

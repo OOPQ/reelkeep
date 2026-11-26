@@ -10,7 +10,7 @@ import {
   Star,
 } from 'lucide-react'
 import type { DownloadItem, Row } from '@/types'
-import { cn, formatCount, formatDate, rowTitle } from '@/lib/utils'
+import { cn, formatBytes, formatCount, formatDate, rowTitle } from '@/lib/utils'
 import { downloadButtonLabel, isDownloadBusy } from './download-status'
 import { Checkbox } from '@/components/ui/checkbox'
 import { IconButton } from '@/components/ui/icon-button'
@@ -37,18 +37,19 @@ type Props = {
   menu: RowMenuActions
 }
 
-const COL_ORDER: TableColKey[] = ['cover', 'title', 'tags', 'rank', 'duration', 'res', 'views', 'likes', 'rating', 'first_seen', 'status']
+const COL_ORDER: TableColKey[] = ['cover', 'title', 'tags', 'rank', 'duration', 'res', 'size', 'views', 'likes', 'rating', 'first_seen', 'status']
 const SORTABLE: Partial<Record<TableColKey, SortKey>> = {
   title: 'title',
   rank: 'rank',
   duration: 'duration',
+  size: 'file_size',
   views: 'views',
   likes: 'likes',
   rating: 'rating',
   first_seen: 'first_seen',
 }
 const COL_LABEL: Record<TableColKey, string> = {
-  cover: '封面', title: '标题', tags: '标签', rank: '排名', duration: '时长', res: '分辨率',
+  cover: '封面', title: '标题', tags: '标签', rank: '排名', duration: '时长', res: '分辨率', size: '文件大小',
   views: '观看', likes: '点赞', rating: '评分', first_seen: '入库', status: '状态',
 }
 
@@ -270,6 +271,7 @@ export function LibraryTable({
           {visible.includes('rank') ? <td className="px-2 py-2.5 text-[color:var(--muted)]">{row.rank || '—'}</td> : null}
           {visible.includes('duration') ? <td className="px-2 py-2.5 text-[color:var(--muted)]">{row.duration || '—'}</td> : null}
           {visible.includes('res') ? <td className="px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{row.res || '—'}</td> : null}
+          {visible.includes('size') ? <td className="whitespace-nowrap px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{Number(row.file_size) > 0 ? formatBytes(Number(row.file_size)) : '—'}</td> : null}
           {visible.includes('views') ? <td className="px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{formatCount(row.views)}</td> : null}
           {visible.includes('likes') ? <td className="px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{formatCount(row.likes)}</td> : null}
           {visible.includes('rating') ? <td className="overflow-hidden px-2 py-2.5" data-row-action><RatingInput compact value={row.rating} onChange={value => onRate(row, value)} /></td> : null}

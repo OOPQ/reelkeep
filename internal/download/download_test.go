@@ -3,6 +3,7 @@ package download
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -70,7 +71,7 @@ func TestHTTPResume(t *testing.T) {
 	defer srv.Close()
 
 	row := model.Row{Token: "t1", Status: "new", Source: "demo", URL: srv.URL + "/a.mp4"}
-	m, _, paths := newTestManager(t, source.EmptyRegistry(), row)
+	m, st, paths := newTestManager(t, source.EmptyRegistry(), row)
 
 	// 预置半个文件，验证续传
 	part := filepath.Join(paths.Content, "demo", "t1.mp4.part")
@@ -98,6 +99,10 @@ func TestHTTPResume(t *testing.T) {
 	}
 	if _, err := os.Stat(part); !os.IsNotExist(err) {
 		t.Fatal(".part 应已改名")
+	}
+	saved, ok, err := st.GetRow("t1")
+	if err != nil || !ok || saved.FileSize != fmt.Sprint(len(content)) {
+		t.Fatalf("下载完成应回填文件大小 %d，实际 %+v %v", len(content), saved, err)
 	}
 	sawRange := false
 	for _, r := range ranges {

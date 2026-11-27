@@ -102,6 +102,8 @@ export type AppSettings = {
   playerMuted?: boolean
   playerPlayMode?: string
   czkawkaPath?: string
+  dedupeKeepPolicy?: string
+  dedupeProtectedDirs?: string[]
   sourceIndexUrl?: string
   torrentBackend?: string
   qbtUrl?: string
@@ -152,6 +154,7 @@ export type DedupeItem = {
   codec: string
   fps: number
   suggested: boolean
+  protected?: boolean
 }
 
 export type DedupeGroup = {
@@ -162,6 +165,26 @@ export type DedupeGroup = {
   reasons: string[]
   suggestedToken: string
   items: DedupeItem[]
+}
+
+export type HealthIssue = {
+  token: string
+  title: string
+  source: string
+  filePath: string
+  fileName: string
+  issue: 'missing' | 'unreadable' | 'zero' | 'extension' | 'size_mismatch' | 'unplayable'
+  detail: string
+  dbSize: number
+  actualSize: number
+}
+
+export type HealthReport = {
+  scannedAt: string
+  deep: boolean
+  checked: number
+  issues: HealthIssue[]
+  warnings: string[]
 }
 
 export type DedupeResponse = {
@@ -176,6 +199,8 @@ export type DedupeResponse = {
     warnings: string[] | null
   }
   lastScan: string
+  keepPolicy: string
+  protectedDirs: string[]
   warnings?: string[]
   groups: DedupeGroup[]
   stats: { groups: number; items: number; exact: number; high: number; review: number }

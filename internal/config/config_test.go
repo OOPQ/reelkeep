@@ -24,6 +24,27 @@ func TestLoadSettingsWithBOM(t *testing.T) {
 	}
 }
 
+func TestDedupePreferencesPersist(t *testing.T) {
+	p := ForRoot(t.TempDir())
+	if err := p.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "keep")
+	if err := SaveSettings(p, Settings{Concurrent: 3, DedupeKeepPolicy: "largest", DedupeProtectedDirs: []string{dir}}); err != nil {
+		t.Fatal(err)
+	}
+	s := LoadSettings(p)
+	if s.DedupeKeepPolicy != "largest" || len(s.DedupeProtectedDirs) != 1 {
+		t.Fatalf("查重保留策略/保护目录未持久化: %+v", s)
+	}
+	if err := SaveSettings(p, Settings{Concurrent: 3, DedupeKeepPolicy: "bogus"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := LoadSettings(p); s.DedupeKeepPolicy != "resolution" {
+		t.Fatalf("非法保留策略应回退最高清: %+v", s)
+	}
+}
+
 func TestPlayerPrefsPersist(t *testing.T) {
 	p := ForRoot(t.TempDir())
 	if err := p.Ensure(); err != nil {

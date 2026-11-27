@@ -518,6 +518,130 @@ func (s *Server) resolveLinkTargets(urls []string, explicit string) ([]linkTarge
 	return targets, common, nil
 }
 
+// linkPreviewItem 是链接抓取前的候选；预览阶段不写台账。
+type linkPreviewItem struct {
+	URL            string     `json:"url"`
+	OK             bool       `json:"ok"`
+	Error          string     `json:"error,omitempty"`
+	Source         string     `json:"source"`
+	Row            *model.Row `json:"row,omitempty"`
+	Playlist       bool       `json:"playlist,omitempty"`
+	PlaylistCount  int        `json:"playlistCount,omitempty"`
+	Duplicate      bool       `json:"duplicate"`
+	DuplicateToken string     `json:"duplicateToken,omitempty"`
+}
+
+func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		URL    string   `json:"url"`
+		URLs   []string `json:"urls"`
+		Source string   `json:"source"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		bad(w, "invalid json")
+		return
+	}
+	urls := normalizeLinkURLs(body.URL, body.URLs)
+	if len(urls) == 0 {
+		bad(w, "链接为空")
+		return
+	}
+	if len(urls) > 50 {
+		bad(w, "一次最多预览 50 个链接")
+		return
+	}
+	targets, _, err := s.resolveLinkTargets(urls, body.Source)
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+
+	// 去重索引只在预览开始时快照一次；预览不持有写锁。
+	s.mu.RLock()
+	byToken := make(map[string]string, len(s.rows))
+	byUID := make(map[string]string, len(s.rows))
+	byURL := make(map[string]string, len(s.rows)*2)
+	for i := range s.rows {
+		row := &s.rows[i]
+		if row.Status == "recycled" {
+			continue
+		}
+		if row.Token != "" {
+			byToken[strings.ToLower(row.Token)] = row.Token
+		}
+		if uid := model.MediaUID(row.Source, row.SourceID, row.Token); uid != "" {
+			byUID[strings.ToLower(uid)] = row.Token
+		}
+		for _, u := range []string{row.URL, row.PageURL} {
+			if u = strings.TrimSpace(strings.ToLower(u)); u != "" {
+				byURL[u] = row.Token
+			}
+		}
+	}
+	s.mu.RUnlock()
+
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	items := make([]linkPreviewItem, len(targets))
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for i, target := range targets {
+		wg.Add(1)
+		go func(i int, target linkTarget) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				items[i] = linkPreviewItem{URL: target.URL, Source: target.Source, Error: "预览超时"}
+				return
+			}
+			item := linkPreviewItem{URL: target.URL, Source: target.Source}
+			var row model.Row
+			var err error
+			if usePlaylistScraper(target.Scraper) {
+				var rows []model.Row
+				rows, _, err = target.Scraper.(source.PlaylistScraper).ScrapePlaylist(ctx, target.URL)
+				item.Playlist = true
+				item.PlaylistCount = len(rows)
+				if len(rows) > 0 {
+					row = rows[0]
+				}
+			} else {
+				row, err = target.Scraper.ScrapeURL(ctx, target.URL)
+			}
+			if err != nil {
+				item.Error = err.Error()
+				items[i] = item
+				return
+			}
+			item.OK = true
+			item.Row = &row
+			// 只以第一条做重复判断；清单由后续 /api/scrape 统一入库。
+			if tk, ok := byToken[strings.ToLower(row.Token)]; ok {
+				item.Duplicate, item.DuplicateToken = true, tk
+			} else if uid := model.MediaUID(row.Source, row.SourceID, row.Token); uid != "" {
+				if tk, ok := byUID[strings.ToLower(uid)]; ok {
+					item.Duplicate, item.DuplicateToken = true, tk
+				}
+			}
+			if !item.Duplicate {
+				for _, u := range []string{row.URL, row.PageURL} {
+					if u = strings.TrimSpace(strings.ToLower(u)); u != "" {
+						if tk, ok := byURL[u]; ok {
+							item.Duplicate, item.DuplicateToken = true, tk
+							break
+						}
+					}
+				}
+			}
+			items[i] = item
+		}(i, target)
+	}
+	wg.Wait()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
+}
+
 // runScrapeURLs 处理「链接抓取」：逐个链接抓取，最后一次性入库。
 func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []linkTarget, skipDeleted bool) {
 	runID := time.Now().Format("20060102-150405") + "-" + sanitizeName(j.Source) + "-url"

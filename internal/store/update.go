@@ -19,6 +19,12 @@ func (s *Store) SetDownloadedFile(token, name, path, size, date, title, addedAt 
 	return err
 }
 
+// UpdateFileStat 刷新文件大小/修改时间；不动状态和入库时间。
+func (s *Store) UpdateFileStat(token, size, date string) error {
+	_, err := s.db.Exec(`UPDATE items SET file_size=?, file_date=? WHERE token=?`, size, date, token)
+	return err
+}
+
 // BumpPlayCount 原子累加播放次数并记录最近播放时间，返回新的次数。
 func (s *Store) BumpPlayCount(token, at string) (string, error) {
 	if _, err := s.db.Exec(`UPDATE items SET

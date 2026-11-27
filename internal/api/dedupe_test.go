@@ -1,6 +1,7 @@
 package api
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -55,6 +56,27 @@ func TestMakeDedupeGroupSuggestsHigherResolution(t *testing.T) {
 	}
 }
 
+func TestApplyDedupeKeepPolicyAndProtected(t *testing.T) {
+	keep := filepath.Join(t.TempDir(), "keep")
+	items := []dedupeItem{
+		{Row: model.Row{Token: "a", FilePath: filepath.Join(keep, "a.mp4"), FileAddedAt: "2026-01-01 00:00:00", Rating: "5"}, Size: 100, Width: 10, Height: 10},
+		{Row: model.Row{Token: "b", FilePath: filepath.Join(t.TempDir(), "b.mp4"), FileAddedAt: "2026-02-01 00:00:00", Rating: "1"}, Size: 200, Width: 20, Height: 20},
+	}
+	groups := []dedupeGroup{{Items: items}}
+	applyDedupePolicy(groups, "largest", []string{keep})
+	if groups[0].SuggestedToken != "b" || groups[0].Items[1].Protected || !groups[0].Items[0].Protected {
+		t.Fatalf("最大文件策略/保护标记不对: %+v", groups[0])
+	}
+	applyDedupePolicy(groups, "newest", nil)
+	if groups[0].SuggestedToken != "b" {
+		t.Fatalf("最新入库应优先 b: %+v", groups[0])
+	}
+	applyDedupePolicy(groups, "oldest", nil)
+	if groups[0].SuggestedToken != "a" {
+		t.Fatalf("最早入库应优先 a: %+v", groups[0])
+	}
+}
+
 func TestVisibleDedupeGroupsFiltersRecycledAndIgnored(t *testing.T) {
 	s := &Server{
 		rows: []model.Row{
@@ -73,12 +95,12 @@ func TestVisibleDedupeGroupsFiltersRecycledAndIgnored(t *testing.T) {
 		},
 	}
 	report := &dedupeReport{Groups: []dedupeGroup{g}}
-	out, stats := s.visibleDedupeGroups(report.Groups)
+	out, stats := s.visibleDedupeGroups(report.Groups, "", nil)
 	if len(out) != 1 || len(out[0].Items) != 2 || stats.Items != 2 {
 		t.Fatalf("回收站条目应被过滤: %+v %+v", out, stats)
 	}
 	s.dedupeIgnores["sig"] = true
-	out, _ = s.visibleDedupeGroups(report.Groups)
+	out, _ = s.visibleDedupeGroups(report.Groups, "", nil)
 	if len(out) != 0 {
 		t.Fatalf("忽略签名应过滤整组: %+v", out)
 	}

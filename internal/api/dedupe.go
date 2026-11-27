@@ -47,6 +47,7 @@ type dedupeItem struct {
 	Codec     string    `json:"codec"`
 	FPS       float64   `json:"fps"`
 	Suggested bool      `json:"suggested"`
+	Protected bool      `json:"protected"`
 }
 
 type dedupeGroup struct {
@@ -474,7 +475,86 @@ func (s *Server) makeDedupeGroup(b *tokenBucket, rows map[string]*model.Row) ded
 	return group
 }
 
-func (s *Server) visibleDedupeGroups(groups []dedupeGroup) ([]dedupeGroup, dedupeStats) {
+func dedupeBetter(a, b dedupeItem, policy string) bool {
+	area := func(it dedupeItem) int { return it.Width * it.Height }
+	timeOf := func(it dedupeItem) string {
+		if it.Row.FileAddedAt != "" {
+			return it.Row.FileAddedAt
+		}
+		return it.Row.FirstSeen
+	}
+	switch policy {
+	case "largest":
+		if a.Size != b.Size {
+			return a.Size > b.Size
+		}
+	case "newest":
+		if at, bt := timeOf(a), timeOf(b); at != bt {
+			return at > bt
+		}
+	case "oldest":
+		if at, bt := timeOf(a), timeOf(b); at != bt {
+			return at < bt
+		}
+	case "rating":
+		ar, _ := strconv.ParseFloat(a.Row.Rating, 64)
+		br, _ := strconv.ParseFloat(b.Row.Rating, 64)
+		if ar != br {
+			return ar > br
+		}
+	default:
+		if area(a) != area(b) {
+			return area(a) > area(b)
+		}
+	}
+	if a.Size != b.Size {
+		return a.Size > b.Size
+	}
+	ar, _ := strconv.ParseFloat(a.Row.Rating, 64)
+	br, _ := strconv.ParseFloat(b.Row.Rating, 64)
+	return ar > br
+}
+
+func pathUnderDedupeDir(path, dir string) bool {
+	p, d := normalizeDedupePath(path), normalizeDedupePath(dir)
+	if p == "" || d == "" {
+		return false
+	}
+	rel, err := filepath.Rel(d, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func applyDedupePolicy(groups []dedupeGroup, policy string, protectedDirs []string) {
+	if policy == "" {
+		policy = "resolution"
+	}
+	for gi := range groups {
+		items := groups[gi].Items
+		if len(items) == 0 {
+			continue
+		}
+		best := 0
+		for i := 1; i < len(items); i++ {
+			if dedupeBetter(items[i], items[best], policy) {
+				best = i
+			}
+		}
+		groups[gi].SuggestedToken = items[best].Row.Token
+		for i := range items {
+			items[i].Suggested = i == best
+			items[i].Protected = false
+			for _, dir := range protectedDirs {
+				if pathUnderDedupeDir(items[i].Row.FilePath, dir) {
+					items[i].Protected = true
+					break
+				}
+			}
+		}
+		groups[gi].Items = items
+	}
+}
+
+func (s *Server) visibleDedupeGroups(groups []dedupeGroup, keepPolicy string, protectedDirs []string) ([]dedupeGroup, dedupeStats) {
 	stats := dedupeStats{}
 	if len(groups) == 0 {
 		return []dedupeGroup{}, stats
@@ -517,19 +597,6 @@ func (s *Server) visibleDedupeGroups(groups []dedupeGroup) ([]dedupeGroup, dedup
 		if ignores[g.Signature] {
 			continue
 		}
-		hasSuggested := false
-		for _, item := range items {
-			if item.Row.Token == g.SuggestedToken {
-				hasSuggested = true
-				break
-			}
-		}
-		if !hasSuggested {
-			g.SuggestedToken = items[0].Row.Token
-			for i := range items {
-				items[i].Suggested = items[i].Row.Token == g.SuggestedToken
-			}
-		}
 		g.Items = items
 		out = append(out, g)
 		stats.Groups++
@@ -543,6 +610,7 @@ func (s *Server) visibleDedupeGroups(groups []dedupeGroup) ([]dedupeGroup, dedup
 			stats.Review++
 		}
 	}
+	applyDedupePolicy(out, keepPolicy, protectedDirs)
 	return out, stats
 }
 
@@ -568,15 +636,21 @@ func (s *Server) handleDedupe(w http.ResponseWriter, r *http.Request) {
 	}
 	s.dedupeMu.Unlock()
 
-	filtered, stats := s.visibleDedupeGroups(groups)
+	s.cfgMu.Lock()
+	keepPolicy := s.settings.DedupeKeepPolicy
+	protectedDirs := append([]string(nil), s.settings.DedupeProtectedDirs...)
+	s.cfgMu.Unlock()
+	filtered, stats := s.visibleDedupeGroups(groups, keepPolicy, protectedDirs)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":       true,
-		"engine":   engine,
-		"job":      jobInfo,
-		"lastScan": lastScan,
-		"warnings": warnings,
-		"groups":   filtered,
-		"stats":    stats,
+		"ok":            true,
+		"engine":        engine,
+		"job":           jobInfo,
+		"lastScan":      lastScan,
+		"warnings":      warnings,
+		"keepPolicy":    keepPolicy,
+		"protectedDirs": protectedDirs,
+		"groups":        filtered,
+		"stats":         stats,
 	})
 }
 

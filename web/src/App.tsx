@@ -8,6 +8,7 @@ import { AppShell, PlaceholderPage } from '@/components/app-shell'
 import { LibraryPage } from '@/features/library/library-page'
 import { HistoryPage } from '@/features/history/history-page'
 import { DedupePage } from '@/features/dedupe/dedupe-page'
+import { HealthPage } from '@/features/health/health-page'
 import { QueuePage } from '@/features/queue/queue-page'
 import { CollectionsPage } from '@/features/collections/collections-page'
 import { TagsPage } from '@/features/collections/tags-page'
@@ -43,6 +44,7 @@ export default function App() {
               <Route path="collections/:id" element={<CollectionsPage />} />
               <Route path="tags" element={<TagsPage />} />
               <Route path="dedupe" element={<DedupePage />} />
+        <Route path="health" element={<HealthPage />} />
               <Route path="bin" element={<BinPage />} />
               <Route path="sources" element={<SourcesPage />} />
               <Route path="settings" element={<SettingsPage />} />

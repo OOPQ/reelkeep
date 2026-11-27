@@ -3,9 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Download, FileVideo, Link2, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
-import type { Source } from '@/types'
+import type { Row, Source } from '@/types'
 import { post } from '@/lib/api'
-import { formatBytes } from '@/lib/utils'
+import { cn, formatBytes, formatTime } from '@/lib/utils'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -169,6 +169,18 @@ export function ScrapeDialog({
   )
 }
 
+type LinkPreviewItem = {
+  url: string
+  ok: boolean
+  error?: string
+  source: string
+  row?: Row
+  playlist?: boolean
+  playlistCount?: number
+  duplicate: boolean
+  duplicateToken?: string
+}
+
 export function LinkScrapeDialog({
   open,
   onOpenChange,
@@ -184,6 +196,9 @@ export function LinkScrapeDialog({
   const [step, setStep] = React.useState<'input' | 'files'>('input')
   const [files, setFiles] = React.useState<{ index: number; path: string; length: number }[]>([])
   const [selected, setSelected] = React.useState<number[]>([])
+  const [previewing, setPreviewing] = React.useState(false)
+  const [previewItems, setPreviewItems] = React.useState<LinkPreviewItem[]>([])
+  const [previewSelected, setPreviewSelected] = React.useState<Set<string>>(new Set())
 
   const reset = () => {
     setUrl('')
@@ -191,24 +206,49 @@ export function LinkScrapeDialog({
     setStep('input')
     setFiles([])
     setSelected([])
+    setPreviewing(false)
+    setPreviewItems([])
+    setPreviewSelected(new Set())
   }
   const close = () => { reset(); onOpenChange(false) }
 
-  const start = async () => {
-    if (!links.length) return
-    if (links.length > MAX_SCRAPE_LINKS) {
-      toast.error(`一次最多抓取 ${MAX_SCRAPE_LINKS} 个链接`)
+  const validateLinks = (items: string[]) => {
+    if (!items.length) return '请先粘贴链接'
+    if (items.length > MAX_SCRAPE_LINKS) return `一次最多抓取 ${MAX_SCRAPE_LINKS} 个链接`
+    if (items.some(link => link.toLowerCase().startsWith('magnet:'))) return '暂不支持磁力链接'
+    return ''
+  }
+
+  const previewLinks = async () => {
+    const err = validateLinks(links)
+    if (err) {
+      toast.error(err)
       return
     }
-    if (links.some(link => link.toLowerCase().startsWith('magnet:'))) {
-      toast.error('暂不支持磁力链接')
+    setPreviewing(true)
+    try {
+      const r = await post<{ ok: boolean; items?: LinkPreviewItem[]; error?: string }>('/api/linkgrabber/preview', { urls: links })
+      if (!r.ok || !r.items) throw new Error(r.error || '预览失败')
+      setPreviewItems(r.items)
+      setPreviewSelected(new Set(r.items.filter(item => item.ok && !item.duplicate).map(item => item.url)))
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setPreviewing(false)
+    }
+  }
+
+  const start = async (urls: string[]) => {
+    const err = validateLinks(urls)
+    if (err) {
+      toast.error(err)
       return
     }
     setBusy(true)
     try {
-      const r = await post<{ ok: boolean; error?: string }>('/api/scrape', { urls: links })
+      const r = await post<{ ok: boolean; error?: string }>('/api/scrape', { urls })
       if (!r.ok) throw new Error(r.error || '抓取失败')
-      toast.success(links.length > 1 ? `已提交 ${links.length} 个链接` : '已开始抓取链接')
+      toast.success(urls.length > 1 ? `已提交 ${urls.length} 个链接` : '已开始抓取链接')
       try { sessionStorage.setItem('pektino.scrapePending', '1'); sessionStorage.setItem('pektino.scrapePendingAt', String(Date.now())) } catch { }
       qc.invalidateQueries({ queryKey: ['state'] })
       close()
@@ -254,30 +294,27 @@ export function LinkScrapeDialog({
               <Button size="sm" onClick={() => void confirm()} disabled={busy || !selected.length}>
                 <Download className="size-3.5" /> {busy ? '加入中…' : `下载 ${selected.length} 个文件`}
               </Button>
+            ) : previewItems.length > 0 ? (
+              <>
+                <Button size="sm" variant="ghost" onClick={() => { setPreviewItems([]); setPreviewSelected(new Set()) }} disabled={busy}>
+                  返回修改
+                </Button>
+                <Button size="sm" onClick={() => void start([...previewSelected])} disabled={busy || !previewSelected.size}>
+                  {busy ? <RefreshCw className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+                  入库选中 {previewSelected.size} 条
+                </Button>
+              </>
             ) : (
-              <Button size="sm" onClick={start} disabled={busy || !links.length}>
-                {busy ? <RefreshCw className="size-3.5 animate-spin" /> : <Link2 className="size-3.5" />}
-                {links.length > 1 ? `抓取 ${links.length} 条` : '确认链接'}
+              <Button size="sm" onClick={() => void previewLinks()} disabled={busy || previewing || !links.length}>
+                {previewing ? <RefreshCw className="size-3.5 animate-spin" /> : <Link2 className="size-3.5" />}
+                {previewing ? '预览中…' : links.length > 1 ? `预览 ${links.length} 条` : '预览链接'}
               </Button>
             )}
           </div>
         }
       >
         <div className="space-y-3 p-4">
-          {step === 'input' ? (
-            <>
-              <Textarea
-                value={url}
-                onChange={e => setUrl(e.target.value)}
-                rows={5}
-                placeholder={'每行一个链接，可一次粘贴多条\nhttps://example.com/v/1\nhttps://example.com/v/2'}
-                autoFocus
-              />
-              <div className="text-[10px] leading-5 text-[color:var(--subtle)]">
-                支持一次粘贴多条链接，每行一条（也支持空格/逗号分隔）；已识别 {links.length} 条，最多 {MAX_SCRAPE_LINKS} 条。磁力链接暂不支持。
-              </div>
-            </>
-          ) : (
+          {step === 'files' ? (
             <>
               <div className="text-[10px] leading-5 text-[color:var(--subtle)]">
                 已读取磁力元数据，勾选要下载的文件。取消会放弃本次磁力任务。
@@ -295,6 +332,68 @@ export function LinkScrapeDialog({
                     </label>
                   )
                 })}
+              </div>
+            </>
+          ) : previewItems.length > 0 ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[color:var(--subtle)]">
+                <span>预览不会写台账；勾选后再入库。已存在的链接默认不勾选，勾选会按新抓取更新。</span>
+                <div className="flex gap-1.5">
+                  <button type="button" className="text-[9px] text-[color:var(--primary-2)] hover:underline" onClick={() => setPreviewSelected(new Set(previewItems.filter(i => i.ok).map(i => i.url)))}>全选可用</button>
+                  <button type="button" className="text-[9px] text-[color:var(--subtle)] hover:underline" onClick={() => setPreviewSelected(new Set())}>清空</button>
+                </div>
+              </div>
+              <div className="max-h-[45vh] overflow-auto rounded-lg border border-[color:var(--border)]">
+                {previewItems.map(item => {
+                  const checked = previewSelected.has(item.url)
+                  const title = item.row?.title || item.row?.token || item.url
+                  return (
+                    <label key={item.url} className={cn('flex gap-2 border-b border-[color:var(--border)] px-2.5 py-2 last:border-0', item.ok ? 'cursor-pointer hover:bg-[color:var(--surface-2)]' : 'opacity-70')}>
+                      <Checkbox
+                        className="mt-0.5"
+                        checked={checked}
+                        disabled={!item.ok}
+                        onCheckedChange={v => {
+                          setPreviewSelected(prev => {
+                            const next = new Set(prev)
+                            if (v === true) next.add(item.url)
+                            else next.delete(item.url)
+                            return next
+                          })
+                        }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="min-w-0 truncate text-[10.5px] font-medium" title={title}>{title}</span>
+                          {item.duplicate ? <span className="shrink-0 rounded bg-[color:color-mix(in_srgb,var(--warning)_12%,transparent)] px-1.5 py-0.5 text-[8px] text-[color:var(--warning)]">已存在</span> : null}
+                          {item.playlist ? <span className="shrink-0 rounded border border-[color:var(--border)] px-1.5 py-0.5 text-[8px] text-[color:var(--subtle)]">清单 {item.playlistCount || 0} 条</span> : null}
+                        </div>
+                        <div className="mt-0.5 truncate text-[9px] text-[color:var(--subtle)]" title={item.url}>{item.url}</div>
+                        <div className="mt-0.5 flex flex-wrap gap-x-2 text-[9px] text-[color:var(--subtle)]">
+                          <span>{item.row?.source || item.source || '—'}</span>
+                          {item.row?.res ? <span>{item.row.res}</span> : null}
+                          {item.row?.seconds ? <span>{formatTime(Number(item.row.seconds))}</span> : null}
+                          {item.row?.file_size && Number(item.row.file_size) > 0 ? <span>{formatBytes(Number(item.row.file_size))}</span> : null}
+                          {item.duplicateToken ? <span>现有 {item.duplicateToken}</span> : null}
+                          {item.error ? <span className="text-[color:var(--danger)]">{item.error}</span> : null}
+                        </div>
+                      </div>
+                    </label>
+                  )
+                })}
+              </div>
+            </>
+          ) : (
+            <>
+              <Textarea
+                value={url}
+                onChange={e => { setUrl(e.target.value); setPreviewItems([]); setPreviewSelected(new Set()) }}
+                rows={5}
+                placeholder={'每行一个链接，可一次粘贴多条\nhttps://example.com/v/1\nhttps://example.com/v/2'}
+                autoFocus
+              />
+              <div className="text-[10px] leading-5 text-[color:var(--subtle)]">
+                支持一次粘贴多条链接，每行一条（也支持空格/逗号分隔）；已识别 {links.length} 条，最多 {MAX_SCRAPE_LINKS} 条。磁力链接暂不支持。
               </div>
             </>
           )}

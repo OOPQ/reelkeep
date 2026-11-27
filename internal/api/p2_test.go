@@ -91,6 +91,46 @@ func waitJob(t *testing.T, s *Server) {
 	t.Fatal("抓取任务超时")
 }
 
+func TestLinkPreviewDoesNotWriteAndMarksDuplicate(t *testing.T) {
+	fs := &fakeURLSource{
+		newURL: "https://cdn.example.com/v.mp4",
+		tokenFor: func(raw string) string {
+			return "fake@" + strings.TrimPrefix(raw, "https://example.com/v/")
+		},
+	}
+	s, st, ts := newP2Server(t, fs, []model.Row{{
+		Token: "fake@1", Source: "fake", Status: "done", PageURL: "https://example.com/v/1",
+	}})
+	b, _ := json.Marshal(map[string]any{
+		"source": "fake",
+		"urls":   []string{"https://example.com/v/1", "https://example.com/v/2"},
+	})
+	resp, err := http.Post(ts.URL+"/api/linkgrabber/preview", "application/json", bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		OK    bool              `json:"ok"`
+		Items []linkPreviewItem `json:"items"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	_ = resp.Body.Close()
+	if !out.OK || len(out.Items) != 2 {
+		t.Fatalf("预览返回不对: %+v", out)
+	}
+	if !out.Items[0].Duplicate || out.Items[0].DuplicateToken != "fake@1" {
+		t.Fatalf("已有链接应标重复: %+v", out.Items[0])
+	}
+	if out.Items[1].Duplicate {
+		t.Fatalf("新链接不应标重复: %+v", out.Items[1])
+	}
+	rows, err := st.LoadRows()
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("预览不应写台账: rows=%d err=%v", len(rows), err)
+	}
+	_ = s
+}
+
 func TestScrapeByURL(t *testing.T) {
 	fs := &fakeURLSource{token: "fake@9", newURL: "https://cdn.example.com/v.mp4"}
 	s, st, ts := newP2Server(t, fs, nil)

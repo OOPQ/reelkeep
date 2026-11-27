@@ -90,6 +90,8 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"playerMuted":         cfg.PlayerMuted,
 			"playerPlayMode":      cfg.PlayerPlayMode,
 			"czkawkaPath":         cfg.CzkawkaPath,
+			"dedupeKeepPolicy":    cfg.DedupeKeepPolicy,
+			"dedupeProtectedDirs": cfg.DedupeProtectedDirs,
 			"sourceIndexUrl":      cfg.SourceIndexURL,
 		},
 		"sources": s.reg.Enabled(),
@@ -808,24 +810,26 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	s.cfgMu.Lock()
 	defer s.cfgMu.Unlock()
 	var body struct {
-		Proxy               *string  `json:"proxy"`
-		Concurrent          *int     `json:"concurrent"`
-		FFmpegPath          *string  `json:"ffmpegPath"`
-		RetryCount          *int     `json:"retryCount"`
-		RetryDelay          *int     `json:"retryDelay"`
-		HTTPLimitKB         *int     `json:"httpLimitKB"`
-		HTTPConnections     *int     `json:"httpConnections"`
-		PerSourceConcurrent *int     `json:"perSourceConcurrent"`
-		PlayerVolume        *float64 `json:"playerVolume"`
-		PlayerMuted         *bool    `json:"playerMuted"`
-		PlayerPlayMode      *string  `json:"playerPlayMode"`
-		CzkawkaPath         *string  `json:"czkawkaPath"`
-		TorrentLimitKB      *int     `json:"torrentLimitKB"`
-		TorrentBackend      *string  `json:"torrentBackend"`
-		QbtURL              *string  `json:"qbtUrl"`
-		QbtUser             *string  `json:"qbtUser"`
-		QbtPass             *string  `json:"qbtPass"`
-		SourceIndexURL      *string  `json:"sourceIndexUrl"`
+		Proxy               *string   `json:"proxy"`
+		Concurrent          *int      `json:"concurrent"`
+		FFmpegPath          *string   `json:"ffmpegPath"`
+		RetryCount          *int      `json:"retryCount"`
+		RetryDelay          *int      `json:"retryDelay"`
+		HTTPLimitKB         *int      `json:"httpLimitKB"`
+		HTTPConnections     *int      `json:"httpConnections"`
+		PerSourceConcurrent *int      `json:"perSourceConcurrent"`
+		PlayerVolume        *float64  `json:"playerVolume"`
+		PlayerMuted         *bool     `json:"playerMuted"`
+		PlayerPlayMode      *string   `json:"playerPlayMode"`
+		CzkawkaPath         *string   `json:"czkawkaPath"`
+		DedupeKeepPolicy    *string   `json:"dedupeKeepPolicy"`
+		DedupeProtectedDirs *[]string `json:"dedupeProtectedDirs"`
+		TorrentLimitKB      *int      `json:"torrentLimitKB"`
+		TorrentBackend      *string   `json:"torrentBackend"`
+		QbtURL              *string   `json:"qbtUrl"`
+		QbtUser             *string   `json:"qbtUser"`
+		QbtPass             *string   `json:"qbtPass"`
+		SourceIndexURL      *string   `json:"sourceIndexUrl"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
@@ -935,6 +939,28 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.CzkawkaPath != nil {
 		cfg.CzkawkaPath = strings.TrimSpace(*body.CzkawkaPath)
+	}
+	if body.DedupeKeepPolicy != nil {
+		v := strings.ToLower(strings.TrimSpace(*body.DedupeKeepPolicy))
+		switch v {
+		case "resolution", "largest", "newest", "oldest", "rating":
+			cfg.DedupeKeepPolicy = v
+		default:
+			bad(w, "查重保留策略不合法")
+			return
+		}
+	}
+	if body.DedupeProtectedDirs != nil {
+		dirs := *body.DedupeProtectedDirs
+		if len(dirs) > 50 {
+			dirs = dirs[:50]
+		}
+		cfg.DedupeProtectedDirs = cfg.DedupeProtectedDirs[:0]
+		for _, d := range dirs {
+			if d = strings.TrimSpace(d); d != "" {
+				cfg.DedupeProtectedDirs = append(cfg.DedupeProtectedDirs, filepath.Clean(d))
+			}
+		}
 	}
 	if body.TorrentBackend != nil {
 		v := strings.ToLower(strings.TrimSpace(*body.TorrentBackend))

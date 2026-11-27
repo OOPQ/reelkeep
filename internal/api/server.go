@@ -599,6 +599,8 @@ func (s *Server) settingsPayload() map[string]any {
 		"playerMuted":         cfg.PlayerMuted,
 		"playerPlayMode":      cfg.PlayerPlayMode,
 		"czkawkaPath":         cfg.CzkawkaPath,
+		"dedupeKeepPolicy":    cfg.DedupeKeepPolicy,
+		"dedupeProtectedDirs": cfg.DedupeProtectedDirs,
 		"sourceIndexUrl":      cfg.SourceIndexURL,
 	}
 }
@@ -687,6 +689,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/sources/auth/clear", s.handleSourceAuthClear)
 	mux.HandleFunc("POST /api/sources/auth/test", s.handleSourceAuthTest)
 	mux.HandleFunc("POST /api/scrape", s.handleScrape)
+	mux.HandleFunc("POST /api/linkgrabber/preview", s.handleLinkPreview)
 	mux.HandleFunc("POST /api/job/cancel", s.handleJobCancel)
 
 	// 下载队列
@@ -712,6 +715,8 @@ func (s *Server) Handler() http.Handler {
 
 	// 健康检查（比 /api/state 轻，探活与监控用）
 	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("POST /api/health/scan", s.handleHealthScan)
+	mux.HandleFunc("POST /api/health/refresh", s.handleHealthRefresh)
 	mux.HandleFunc("GET /", s.handleSPA)
 
 	return s.withGuard(s.withMetrics(mux))

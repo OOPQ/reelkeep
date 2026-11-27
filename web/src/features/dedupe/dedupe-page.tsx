@@ -22,6 +22,8 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { CoverImage } from '@/components/cover-image'
 import { Card } from '@/components/ui/card'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Select } from '@/components/ui/select'
 
 const confidenceLabel = {
   exact: '完全相同',
@@ -44,6 +46,9 @@ export function DedupePage() {
   const preview = usePreview()
   const [selected, setSelected] = React.useState<Set<string>>(new Set())
   const [busy, setBusy] = React.useState('')
+  const [keepPolicy, setKeepPolicy] = React.useState('resolution')
+  const [protectOpen, setProtectOpen] = React.useState(false)
+  const [protectedText, setProtectedText] = React.useState('')
 
   const query = useQuery<DedupeResponse>({
     queryKey: ['dedupe'],
@@ -60,13 +65,19 @@ export function DedupePage() {
   const job = data?.job
   const running = Boolean(job?.running)
   const scanWarnings = (job?.warnings?.length ? job.warnings : data?.warnings) || []
+  const protectedKey = (data?.protectedDirs || []).join('\n')
+
+  React.useEffect(() => {
+    if (data?.keepPolicy) setKeepPolicy(data.keepPolicy)
+    setProtectedText(protectedKey)
+  }, [data?.keepPolicy, protectedKey])
 
   React.useEffect(() => {
     if (!groups.length) {
       setSelected(new Set())
       return
     }
-    const valid = new Set(groups.flatMap(g => g.items.map(i => i.row.token)))
+    const valid = new Set(groups.flatMap(g => g.items.filter(i => !i.protected).map(i => i.row.token)))
     setSelected(prev => new Set([...prev].filter(token => valid.has(token))))
   }, [groups])
 
@@ -83,6 +94,7 @@ export function DedupePage() {
     setSelected(prev => {
       const next = new Set(prev)
       for (const item of group.items) {
+        if (item.protected) continue
         if (checked) next.add(item.row.token)
         else next.delete(item.row.token)
       }
@@ -94,11 +106,39 @@ export function DedupePage() {
     setSelected(prev => {
       const next = new Set(prev)
       for (const item of group.items) {
+        if (item.protected) {
+          next.delete(item.row.token)
+          continue
+        }
         if (!item.suggested && item.row.token !== group.suggestedToken) next.add(item.row.token)
         else next.delete(item.row.token)
       }
       return next
     })
+  }
+
+  const changeKeepPolicy = async (value: string) => {
+    setKeepPolicy(value)
+    try {
+      await post('/api/config', { dedupeKeepPolicy: value })
+      toast.success('保留策略已更新')
+      await qc.invalidateQueries({ queryKey: ['dedupe'] })
+    } catch (e) {
+      toast.error((e as Error).message)
+      await qc.invalidateQueries({ queryKey: ['dedupe'] })
+    }
+  }
+
+  const saveProtectedDirs = async () => {
+    const dirs = protectedText.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+    try {
+      await post('/api/config', { dedupeProtectedDirs: dirs })
+      setProtectOpen(false)
+      toast.success(dirs.length ? `已保护 ${dirs.length} 个目录` : '已清空保护目录')
+      await qc.invalidateQueries({ queryKey: ['dedupe'] })
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
   }
 
   const startScan = async () => {
@@ -131,6 +171,10 @@ export function DedupePage() {
     if (!selected.size) return
     for (const group of groups) {
       const picked = group.items.filter(item => selected.has(item.row.token))
+      if (picked.some(item => item.protected)) {
+        toast.error('选中的项目包含受保护目录中的文件，已阻止删除')
+        return
+      }
       if (picked.length > 0 && picked.length === group.items.length) {
         toast.error(`「${group.items[0].row.title || group.items[0].row.token}」不能全部删除，至少保留一项`)
         return
@@ -232,6 +276,28 @@ export function DedupePage() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-[9.5px] text-[color:var(--subtle)]">
+        <span>保留策略</span>
+        <Select
+          value={keepPolicy}
+          onValueChange={value => void changeKeepPolicy(value)}
+          options={[
+            { value: 'resolution', label: '最高清' },
+            { value: 'largest', label: '最大文件' },
+            { value: 'newest', label: '最新入库' },
+            { value: 'oldest', label: '最早入库' },
+            { value: 'rating', label: '评分最高' },
+          ]}
+          className="h-7 w-[98px] px-2 text-[10px]"
+          aria-label="查重保留策略"
+          disabled={running}
+        />
+        <Button size="sm" variant="outline" className="h-7 text-[10px]" onClick={() => setProtectOpen(true)} disabled={running}>
+          <ShieldCheck className="size-3" /> 保护目录 {data?.protectedDirs?.length || 0}
+        </Button>
+        <span className="text-[9px] text-[color:var(--subtle)]">保护目录中的文件不会被勾选删除；策略立即影响建议保留项。</span>
+      </div>
+
       {data && !engine?.available ? (
         <div className="rounded-[var(--radius-card)] border border-[color:color-mix(in_srgb,var(--warning)_40%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] px-3.5 py-3 text-[10px] leading-5 text-[color:var(--muted)]">
           <div className="font-medium text-[color:var(--warning)]">未找到 Czkawka CLI</div>
@@ -317,12 +383,14 @@ export function DedupePage() {
         <div className="space-y-3">
           {groups.map(group => {
             const picked = group.items.filter(item => selected.has(item.row.token))
-            const allPicked = picked.length === group.items.length
+            const selectable = group.items.filter(item => !item.protected)
+            const allPicked = selectable.length > 0 && picked.length === selectable.length
             return (
               <Card key={group.id} className="overflow-hidden">
                 <div className="flex flex-wrap items-center gap-2 border-b border-[color:var(--border)] px-3 py-2.5">
                   <Checkbox
                     checked={allPicked}
+                    disabled={selectable.length === 0}
                     onCheckedChange={v => toggleGroup(group, v === true)}
                     aria-label="选择整组"
                   />
@@ -347,7 +415,7 @@ export function DedupePage() {
                     return (
                       <div key={row.token} className={cn('flex min-w-0 gap-2.5 px-3 py-2.5 transition-colors', checked && 'bg-[color:color-mix(in_srgb,var(--primary)_6%,transparent)]')}>
                         <div className="pt-0.5">
-                          <Checkbox checked={checked} onCheckedChange={v => toggle(row.token, v === true)} aria-label={`选择 ${row.title || row.token}`} />
+                          <Checkbox checked={checked} disabled={item.protected} onCheckedChange={v => toggle(row.token, v === true)} aria-label={`选择 ${row.title || row.token}`} />
                         </div>
                         <button type="button" onClick={() => openGroupItem(group, row.token)} className="shrink-0" aria-label="预览">
                           <CoverImage token={row.token} full alt={row.title || row.token} className="h-[74px] w-[55px] rounded-md" />
@@ -358,6 +426,7 @@ export function DedupePage() {
                               {row.title || row.token}
                             </button>
                             {item.suggested ? <span className="shrink-0 rounded bg-[color:color-mix(in_srgb,var(--success)_12%,transparent)] px-1.5 py-0.5 text-[8px] text-[color:var(--success)]">建议保留</span> : null}
+                            {item.protected ? <span className="shrink-0 rounded bg-[color:color-mix(in_srgb,var(--warning)_12%,transparent)] px-1.5 py-0.5 text-[8px] text-[color:var(--warning)]">受保护</span> : null}
                           </div>
                           <div className="mt-1 truncate text-[9px] text-[color:var(--subtle)]">{row.source || row.site || '—'} · {row.token}</div>
                           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[9px] text-[color:var(--muted)]">
@@ -387,6 +456,37 @@ export function DedupePage() {
           })}
         </div>
       )}
+
+      <Dialog open={protectOpen} onOpenChange={setProtectOpen}>
+        <DialogContent
+          title="查重保护目录"
+          description="保护目录中的文件不会被勾选删除"
+          className="max-w-[520px]"
+          footer={(
+            <>
+              <span />
+              <div className="flex gap-2">
+                <Button size="sm" variant="ghost" onClick={() => setProtectOpen(false)}>取消</Button>
+                <Button size="sm" onClick={() => void saveProtectedDirs()}>保存</Button>
+              </div>
+            </>
+          )}
+        >
+          <div className="p-4">
+            <p className="text-[10px] leading-5 text-[color:var(--subtle)]">
+              每行一个绝对路径。适合标记主库、收藏区或唯一副本目录。
+            </p>
+            <textarea
+              value={protectedText}
+              onChange={e => setProtectedText(e.target.value)}
+              rows={7}
+              spellCheck={false}
+              placeholder={'D:\\project\\pektino-project\\media\\keep\nD:\\backup\\favorites'}
+              className="mt-2 w-full resize-y rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-2 font-mono text-[10px] leading-5 text-[color:var(--foreground)] outline-none focus:border-[color:var(--border-strong)]"
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

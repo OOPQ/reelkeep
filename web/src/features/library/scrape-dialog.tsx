@@ -374,8 +374,8 @@ export function LinkScrapeDialog({
                           <span className="min-w-0 truncate text-[10.5px] font-medium" title={title}>{title}</span>
                           {item.duplicate ? <span className="shrink-0 rounded bg-[color:color-mix(in_srgb,var(--warning)_12%,transparent)] px-1.5 py-0.5 text-[8px] text-[color:var(--warning)]">已存在</span> : null}
                           {item.probed ? (
-                            <span className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] ${item.online ? 'bg-[color:color-mix(in_srgb,var(--success)_12%,transparent)] text-[color:var(--success)]' : 'bg-[color:color-mix(in_srgb,var(--danger)_12%,transparent)] text-[color:var(--danger)]'}`}>
-                              {item.online ? '在线' : '不可用'}
+                            <span className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] ${item.online ? 'bg-[color:color-mix(in_srgb,var(--success)_12%,transparent)] text-[color:var(--success)]' : item.probeError ? 'bg-[color:color-mix(in_srgb,var(--warning)_12%,transparent)] text-[color:var(--warning)]' : 'bg-[color:color-mix(in_srgb,var(--danger)_12%,transparent)] text-[color:var(--danger)]'}`}>
+                              {item.online ? '在线' : item.probeError ? '探测失败' : '不可用'}
                             </span>
                           ) : null}
                           {item.mode === 'hls' ? <span className="shrink-0 rounded border border-[color:var(--border)] px-1.5 py-0.5 text-[8px] text-[color:var(--subtle)]">HLS</span> : null}

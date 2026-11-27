@@ -83,6 +83,27 @@ func TestVisibleDedupeGroupsFiltersRecycledAndIgnored(t *testing.T) {
 	}
 }
 
+func TestMakeDedupeGroupMarksPossibleSubclip(t *testing.T) {
+	rows := map[string]*model.Row{
+		"a": {Token: "a"},
+		"b": {Token: "b"},
+	}
+	b := testBucket("a", "b")
+	b.kinds[dedupe.KindVideo] = true
+	b.entries["a"] = dedupe.Entry{Duration: 100}
+	b.entries["b"] = dedupe.Entry{Duration: 40}
+	g := (&Server{}).makeDedupeGroup(b, rows)
+	found := false
+	for _, reason := range g.Reasons {
+		if reason == "可能片段包含" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("时长差很大时应提示可能片段包含: %+v", g.Reasons)
+	}
+}
+
 func TestDedupeSignatureStable(t *testing.T) {
 	a := dedupeSignature([]string{"b", "a"})
 	b := dedupeSignature([]string{"a", "b"})

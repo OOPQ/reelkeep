@@ -377,6 +377,22 @@ func (s *Server) makeDedupeGroup(b *tokenBucket, rows map[string]*model.Row) ded
 	}
 	if b.kinds[dedupe.KindVideo] {
 		group.Reasons = append(group.Reasons, "视频内容相似")
+		minDur, maxDur := 0.0, 0.0
+		for _, token := range tokens {
+			e := b.entries[token]
+			if e.Duration <= 0 {
+				continue
+			}
+			if minDur == 0 || e.Duration < minDur {
+				minDur = e.Duration
+			}
+			if e.Duration > maxDur {
+				maxDur = e.Duration
+			}
+		}
+		if minDur > 0 && maxDur > 0 && minDur/maxDur < 0.8 {
+			group.Reasons = append(group.Reasons, "可能片段包含")
+		}
 	}
 	if b.kinds[dedupe.KindImage] {
 		group.Reasons = append(group.Reasons, "封面相似")
@@ -523,13 +539,17 @@ func (s *Server) handleDedupe(w http.ResponseWriter, r *http.Request) {
 	s.dedupeMu.Unlock()
 
 	filtered, stats := s.visibleDedupeGroups(groups)
+	s.cfgMu.Lock()
+	sensitivity := s.settings.DedupeSensitivity
+	s.cfgMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":       true,
-		"engine":   engine,
-		"job":      jobInfo,
-		"lastScan": lastScan,
-		"groups":   filtered,
-		"stats":    stats,
+		"ok":          true,
+		"engine":      engine,
+		"job":         jobInfo,
+		"lastScan":    lastScan,
+		"sensitivity": sensitivity,
+		"groups":      filtered,
+		"stats":       stats,
 	})
 }
 
@@ -551,7 +571,8 @@ func (s *Server) handleDedupeScan(w http.ResponseWriter, r *http.Request) {
 	}
 	runner := dedupe.Runner{
 		Path: path, FFmpegDir: ffmpegDir, Threads: 2,
-		WorkDir: filepath.Join(s.paths.DataDir, "dedupe"),
+		Sensitivity: cfg.DedupeSensitivity,
+		WorkDir:     filepath.Join(s.paths.DataDir, "dedupe"),
 	}
 	s.dedupeMu.Lock()
 	if s.dedupeJob != nil && s.dedupeJob.Running {

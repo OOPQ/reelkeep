@@ -599,6 +599,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"playerMuted":         cfg.PlayerMuted,
 		"playerPlayMode":      cfg.PlayerPlayMode,
 		"czkawkaPath":         cfg.CzkawkaPath,
+		"dedupeSensitivity":   cfg.DedupeSensitivity,
 		"sourceIndexUrl":      cfg.SourceIndexURL,
 	}
 }

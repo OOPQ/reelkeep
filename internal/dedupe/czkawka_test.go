@@ -13,6 +13,18 @@ func TestParseDuplicateBySize(t *testing.T) {
 	}
 }
 
+func TestSensitivityFor(t *testing.T) {
+	if p := sensitivityFor(""); p.imageDifference != "5" || p.subclipMatch != "0.5" {
+		t.Fatalf("默认应为 standard: %+v", p)
+	}
+	if p := sensitivityFor("strict"); p.imageDifference != "2" || p.subclipMatch != "0.7" {
+		t.Fatalf("strict 参数不对: %+v", p)
+	}
+	if p := sensitivityFor("loose"); p.imageDifference != "10" || p.subclipMatch != "0.35" {
+		t.Fatalf("loose 参数不对: %+v", p)
+	}
+}
+
 func TestParse(t *testing.T) {
 	data := []byte(`[
 		[

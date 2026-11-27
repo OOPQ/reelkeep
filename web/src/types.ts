@@ -102,6 +102,7 @@ export type AppSettings = {
   playerMuted?: boolean
   playerPlayMode?: string
   czkawkaPath?: string
+  dedupeSensitivity?: string
   sourceIndexUrl?: string
   torrentBackend?: string
   qbtUrl?: string
@@ -176,6 +177,7 @@ export type DedupeResponse = {
     warnings: string[] | null
   }
   lastScan: string
+  sensitivity: string
   groups: DedupeGroup[]
   stats: { groups: number; items: number; exact: number; high: number; review: number }
 }

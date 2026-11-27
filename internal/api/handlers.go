@@ -90,6 +90,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"playerMuted":         cfg.PlayerMuted,
 			"playerPlayMode":      cfg.PlayerPlayMode,
 			"czkawkaPath":         cfg.CzkawkaPath,
+			"dedupeSensitivity":   cfg.DedupeSensitivity,
 			"sourceIndexUrl":      cfg.SourceIndexURL,
 		},
 		"sources": s.reg.Enabled(),
@@ -820,6 +821,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		PlayerMuted         *bool    `json:"playerMuted"`
 		PlayerPlayMode      *string  `json:"playerPlayMode"`
 		CzkawkaPath         *string  `json:"czkawkaPath"`
+		DedupeSensitivity   *string  `json:"dedupeSensitivity"`
 		TorrentLimitKB      *int     `json:"torrentLimitKB"`
 		TorrentBackend      *string  `json:"torrentBackend"`
 		QbtURL              *string  `json:"qbtUrl"`
@@ -935,6 +937,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.CzkawkaPath != nil {
 		cfg.CzkawkaPath = strings.TrimSpace(*body.CzkawkaPath)
+	}
+	if body.DedupeSensitivity != nil {
+		v := strings.ToLower(strings.TrimSpace(*body.DedupeSensitivity))
+		if v != "strict" && v != "standard" && v != "loose" {
+			bad(w, "查重灵敏度只能是 strict/standard/loose")
+			return
+		}
+		cfg.DedupeSensitivity = v
 	}
 	if body.TorrentBackend != nil {
 		v := strings.ToLower(strings.TrimSpace(*body.TorrentBackend))

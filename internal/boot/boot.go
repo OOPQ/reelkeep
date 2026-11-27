@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/OOPQ/reelkeep/internal/api"
+	"github.com/OOPQ/reelkeep/internal/backup"
 	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/download"
 	"github.com/OOPQ/reelkeep/internal/proc"
@@ -129,6 +130,11 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 		return nil, fmt.Errorf("打开数据库失败: %w", err)
 	}
 	cleanup := func() { _ = st.Close() }
+	if info, made, err := backup.Auto(paths, st); err != nil {
+		logf("自动备份数据库失败: %v", err)
+	} else if made {
+		logf("已创建数据库备份: %s", info.Name)
+	}
 
 	settings := config.LoadSettings(paths)
 	if strings.TrimSpace(settings.FFmpegPath) == "" {

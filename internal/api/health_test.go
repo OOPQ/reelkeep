@@ -11,6 +11,42 @@ import (
 	"github.com/OOPQ/reelkeep/internal/model"
 )
 
+func TestBackupEndpoints(t *testing.T) {
+	fs := &fakeURLSource{token: "fake@1", newURL: ""}
+	_, _, ts := newP2Server(t, fs, nil)
+	resp, err := http.Post(ts.URL+"/api/backup", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		OK   bool `json:"ok"`
+		Item struct {
+			Name string `json:"name"`
+			Size int64  `json:"size"`
+		} `json:"item"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	_ = resp.Body.Close()
+	if !out.OK || out.Item.Name == "" || out.Item.Size == 0 {
+		t.Fatalf("手动备份失败: %+v", out)
+	}
+	resp, err = http.Get(ts.URL + "/api/backups")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		OK    bool `json:"ok"`
+		Items []struct {
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&list)
+	_ = resp.Body.Close()
+	if !list.OK || len(list.Items) == 0 {
+		t.Fatalf("备份列表为空: %+v", list)
+	}
+}
+
 func TestHealthScanAndRefresh(t *testing.T) {
 	fs := &fakeURLSource{token: "fake@1", newURL: "https://cdn.example.com/v.mp4"}
 	s, st, ts := newP2Server(t, fs, nil)

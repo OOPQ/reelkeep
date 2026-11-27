@@ -82,6 +82,30 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestBackupTo(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.UpsertRows([]model.Row{{Token: "b", Title: "backup"}}); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "backup.db")
+	if err := st.BackupTo(dst); err != nil {
+		t.Fatal(err)
+	}
+	bak, err := Open(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bak.Close()
+	row, ok, err := bak.GetRow("b")
+	if err != nil || !ok || row.Title != "backup" {
+		t.Fatalf("备份内容不对: %+v %v", row, err)
+	}
+}
+
 func TestSetDownloadedFileKeepsFileAddedAt(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
 	if err != nil {

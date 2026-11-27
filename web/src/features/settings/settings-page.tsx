@@ -49,6 +49,8 @@ export function SettingsPage() {
   const [httpLimit, setHttpLimit] = React.useState('0')
   const [czkawka, setCzkawka] = React.useState('')
   const [busy, setBusy] = React.useState<string | null>(null)
+  const [backups, setBackups] = React.useState<{ name: string; path: string; size: number; modifiedAt: string }[]>([])
+  const [backupBusy, setBackupBusy] = React.useState(false)
   const [checking, setChecking] = React.useState(false)
   const [updateInfo, setUpdateInfo] = React.useState<{ current: string; latest: string; hasUpdate: boolean; url: string } | null>(null)
   const [updateErr, setUpdateErr] = React.useState('')
@@ -101,6 +103,31 @@ export function SettingsPage() {
   }, [data?.settings])
 
   const after = () => qc.invalidateQueries({ queryKey: ['state'] })
+
+  const loadBackups = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/backups', { cache: 'no-store' })
+      if (!res.ok) return
+      const data = await res.json() as { items?: typeof backups }
+      setBackups(data.items || [])
+    } catch { }
+  }, [])
+
+  React.useEffect(() => { void loadBackups() }, [loadBackups])
+
+  const createBackup = async () => {
+    setBackupBusy(true)
+    try {
+      const r = await post<{ ok: boolean; items?: typeof backups; error?: string }>('/api/backup', {})
+      if (!r.ok) throw new Error(r.error || '备份失败')
+      setBackups(r.items || [])
+      toast.success('数据库备份已创建')
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBackupBusy(false)
+    }
+  }
 
   const checkUpdate = async () => {
     setChecking(true)
@@ -263,6 +290,33 @@ export function SettingsPage() {
           <Button size="sm" variant="outline" onClick={openProject} disabled={busy === 'open'}><ExternalLink className="size-3.5" /> 打开项目文件夹</Button>
           <Button size="sm" variant="ghost" onClick={importFiles} disabled={busy === 'import'}><ScanLine className="size-3.5" /> 识别已有文件</Button>
           <Button size="sm" variant="ghost" onClick={scan} disabled={busy === 'scan'}><RefreshCw className={cn('size-3.5', busy === 'scan' && 'animate-spin')} /> 重新扫描</Button>
+        </div>
+      </Card>
+
+      <Card className="p-4">
+        <SectionTitle icon={Database} title="数据备份" sub="启动时每天自动备份，最多保留 10 份" />
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <div className="text-[9.5px] leading-5 text-[color:var(--subtle)]">
+            SQLite 一致性快照，包含台账、合集、标签、忽略记录；不含媒体文件。
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void createBackup()} disabled={backupBusy}>
+            {backupBusy ? <RefreshCw className="size-3.5 animate-spin" /> : <Database className="size-3.5" />}
+            {backupBusy ? '备份中…' : '立即备份'}
+          </Button>
+        </div>
+        <div className="mt-2 max-h-[168px] overflow-auto rounded-lg border border-[color:var(--border)]">
+          {backups.length === 0 ? (
+            <div className="px-2.5 py-4 text-center text-[9px] text-[color:var(--subtle)]">还没有备份</div>
+          ) : backups.map(item => (
+            <div key={item.name} className="flex items-center gap-2 border-b border-[color:var(--border)] px-2.5 py-2 last:border-0">
+              <Database className="size-3.5 shrink-0 text-[color:var(--subtle)]" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[10px] text-[color:var(--foreground)]" title={item.name}>{item.name}</div>
+                <div className="mt-0.5 text-[8.5px] text-[color:var(--subtle)]">{item.modifiedAt}</div>
+              </div>
+              <span className="shrink-0 text-[9px] text-[color:var(--muted)]">{formatBytes(item.size)}</span>
+            </div>
+          ))}
         </div>
       </Card>
 

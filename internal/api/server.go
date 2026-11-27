@@ -717,6 +717,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("POST /api/health/scan", s.handleHealthScan)
 	mux.HandleFunc("POST /api/health/refresh", s.handleHealthRefresh)
+	mux.HandleFunc("GET /api/backups", s.handleBackupList)
+	mux.HandleFunc("POST /api/backup", s.handleBackupCreate)
 	mux.HandleFunc("GET /", s.handleSPA)
 
 	return s.withGuard(s.withMetrics(mux))

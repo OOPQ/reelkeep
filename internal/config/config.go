@@ -102,17 +102,18 @@ type Settings struct {
 	// PerSourceConcurrent 是同一来源同时下载的文件数。
 	PerSourceConcurrent int `json:"perSourceConcurrent"`
 	// PlayerVolume / PlayerMuted 是预览播放器的音量偏好，随项目持久化。
-	PlayerVolume        float64  `json:"playerVolume"`
-	PlayerMuted         bool     `json:"playerMuted"`
-	PlayerPlayMode      string   `json:"playerPlayMode"`
-	PlayerVolumeSet     bool     `json:"playerVolumeSet"`
-	CzkawkaPath         string   `json:"czkawkaPath"`
-	DedupeKeepPolicy    string   `json:"dedupeKeepPolicy"`
-	DedupeProtectedDirs []string `json:"dedupeProtectedDirs"`
-	TorrentBackend      string   `json:"torrentBackend"`
-	QbtURL              string   `json:"qbtUrl"`
-	QbtUser             string   `json:"qbtUser"`
-	QbtPass             string   `json:"qbtPass"`
+	PlayerVolume        float64           `json:"playerVolume"`
+	PlayerMuted         bool              `json:"playerMuted"`
+	PlayerPlayMode      string            `json:"playerPlayMode"`
+	PlayerVolumeSet     bool              `json:"playerVolumeSet"`
+	CzkawkaPath         string            `json:"czkawkaPath"`
+	DedupeKeepPolicy    string            `json:"dedupeKeepPolicy"`
+	DedupeProtectedDirs []string          `json:"dedupeProtectedDirs"`
+	UIPrefs             map[string]string `json:"uiPrefs,omitempty"`
+	TorrentBackend      string            `json:"torrentBackend"`
+	QbtURL              string            `json:"qbtUrl"`
+	QbtUser             string            `json:"qbtUser"`
+	QbtPass             string            `json:"qbtPass"`
 	// SourceIndexURL 是「可用源」索引地址（JSON）；空表示用内置默认。
 	SourceIndexURL string `json:"sourceIndexUrl"`
 }
@@ -207,6 +208,7 @@ func SaveSettings(p Paths, s Settings) error {
 		"czkawkaPath":         s.CzkawkaPath,
 		"dedupeKeepPolicy":    s.DedupeKeepPolicy,
 		"dedupeProtectedDirs": s.DedupeProtectedDirs,
+		"uiPrefs":             s.UIPrefs,
 	}
 	if s.FFmpegPath != "" {
 		out["ffmpegPath"] = s.FFmpegPath

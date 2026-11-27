@@ -719,6 +719,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/health/refresh", s.handleHealthRefresh)
 	mux.HandleFunc("GET /api/backups", s.handleBackupList)
 	mux.HandleFunc("POST /api/backup", s.handleBackupCreate)
+	mux.HandleFunc("POST /api/backup/restore", s.handleBackupRestore)
+	mux.HandleFunc("DELETE /api/backup/restore", s.handleBackupCancel)
+	mux.HandleFunc("POST /api/app/quit", s.handleAppQuit)
+	mux.HandleFunc("GET /api/ui-prefs", s.handleUIPrefsGet)
+	mux.HandleFunc("POST /api/ui-prefs", s.handleUIPrefsSet)
 	mux.HandleFunc("GET /", s.handleSPA)
 
 	return s.withGuard(s.withMetrics(mux))

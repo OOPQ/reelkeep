@@ -50,7 +50,9 @@ export function SettingsPage() {
   const [czkawka, setCzkawka] = React.useState('')
   const [busy, setBusy] = React.useState<string | null>(null)
   const [backups, setBackups] = React.useState<{ name: string; path: string; size: number; modifiedAt: string }[]>([])
+  const [backupPending, setBackupPending] = React.useState<{ name: string; requestedAt: string } | null>(null)
   const [backupBusy, setBackupBusy] = React.useState(false)
+  const [restoreBusy, setRestoreBusy] = React.useState('')
   const [checking, setChecking] = React.useState(false)
   const [updateInfo, setUpdateInfo] = React.useState<{ current: string; latest: string; hasUpdate: boolean; url: string } | null>(null)
   const [updateErr, setUpdateErr] = React.useState('')
@@ -108,12 +110,46 @@ export function SettingsPage() {
     try {
       const res = await fetch('/api/backups', { cache: 'no-store' })
       if (!res.ok) return
-      const data = await res.json() as { items?: typeof backups }
+      const data = await res.json() as { items?: typeof backups; pending?: { name: string; requestedAt: string } }
       setBackups(data.items || [])
+      setBackupPending(data.pending || null)
     } catch { }
   }, [])
 
   React.useEffect(() => { void loadBackups() }, [loadBackups])
+
+  const restoreBackup = async (name: string) => {
+    const ok = await confirmAction({
+      title: '恢复数据库备份',
+      description: `将用「${name}」替换当前数据库。当前数据库会先另存一份 pre-restore 备份；恢复后应用会退出，请重新打开。`,
+      confirmText: '准备恢复',
+    })
+    if (!ok) return
+    setRestoreBusy(name)
+    try {
+      const r = await post<{ ok: boolean; error?: string }>('/api/backup/restore', { name })
+      if (!r.ok) throw new Error(r.error || '准备恢复失败')
+      setBackupPending({ name, requestedAt: new Date().toISOString() })
+      toast.success('已准备恢复；应用退出后重新打开即可完成')
+      if (desktop) {
+        try { await post('/api/app/quit', {}) } catch { }
+      }
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setRestoreBusy('')
+    }
+  }
+
+  const cancelRestore = async () => {
+    try {
+      const res = await fetch('/api/backup/restore', { method: 'DELETE' })
+      const r = await res.json() as { ok: boolean; error?: string }
+      if (!r.ok) throw new Error(r.error || '取消失败')
+    } catch { }
+    setBackupPending(null)
+    toast.success('已取消待恢复状态')
+  }
 
   const createBackup = async () => {
     setBackupBusy(true)
@@ -304,6 +340,12 @@ export function SettingsPage() {
             {backupBusy ? '备份中…' : '立即备份'}
           </Button>
         </div>
+        {backupPending ? (
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] px-2.5 py-2 text-[9px] text-[color:var(--muted)]">
+            <span>已准备恢复 <b className="text-[color:var(--warning)]">{backupPending.name}</b>；关闭并重新打开应用后生效。</span>
+            <button type="button" className="shrink-0 text-[color:var(--subtle)] hover:underline" onClick={() => void cancelRestore()}>取消恢复</button>
+          </div>
+        ) : null}
         <div className="mt-2 max-h-[168px] overflow-auto rounded-lg border border-[color:var(--border)]">
           {backups.length === 0 ? (
             <div className="px-2.5 py-4 text-center text-[9px] text-[color:var(--subtle)]">还没有备份</div>
@@ -315,6 +357,9 @@ export function SettingsPage() {
                 <div className="mt-0.5 text-[8.5px] text-[color:var(--subtle)]">{item.modifiedAt}</div>
               </div>
               <span className="shrink-0 text-[9px] text-[color:var(--muted)]">{formatBytes(item.size)}</span>
+              <Button size="sm" variant="ghost" className="h-6 shrink-0 px-1.5 text-[8.5px]" onClick={() => void restoreBackup(item.name)} disabled={restoreBusy === item.name}>
+                <RotateCcw className={cn('size-3', restoreBusy === item.name && 'animate-spin')} /> 恢复
+              </Button>
             </div>
           ))}
         </div>

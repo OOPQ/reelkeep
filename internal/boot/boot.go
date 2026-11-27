@@ -125,6 +125,12 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 		}
 	}()
 
+	if p, err := backup.ApplyPending(paths); err != nil {
+		logf("恢复数据库备份失败: %v", err)
+	} else if p.Name != "" {
+		logf("已恢复数据库备份: %s", p.Name)
+	}
+
 	st, err := store.Open(paths.Database)
 	if err != nil {
 		return nil, fmt.Errorf("打开数据库失败: %w", err)

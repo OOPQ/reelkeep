@@ -11,6 +11,45 @@ import (
 	"github.com/OOPQ/reelkeep/internal/model"
 )
 
+func TestBackupRestorePrepareAndCancel(t *testing.T) {
+	fs := &fakeURLSource{token: "fake@1", newURL: ""}
+	_, _, ts := newP2Server(t, fs, nil)
+	resp, err := http.Post(ts.URL+"/api/backup", "application/json", bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created struct {
+		Item struct {
+			Name string `json:"name"`
+		} `json:"item"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&created)
+	_ = resp.Body.Close()
+	name := created.Item.Name
+	body, _ := json.Marshal(map[string]any{"name": name})
+	resp, err = http.Post(ts.URL+"/api/backup/restore", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prepared struct {
+		OK bool `json:"ok"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&prepared)
+	_ = resp.Body.Close()
+	if !prepared.OK {
+		t.Fatalf("准备恢复失败: %+v", prepared)
+	}
+	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/backup/restore", nil)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("取消恢复失败: %d", resp.StatusCode)
+	}
+}
+
 func TestBackupEndpoints(t *testing.T) {
 	fs := &fakeURLSource{token: "fake@1", newURL: ""}
 	_, _, ts := newP2Server(t, fs, nil)

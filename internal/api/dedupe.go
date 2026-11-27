@@ -569,18 +569,14 @@ func (s *Server) handleDedupe(w http.ResponseWriter, r *http.Request) {
 	s.dedupeMu.Unlock()
 
 	filtered, stats := s.visibleDedupeGroups(groups)
-	s.cfgMu.Lock()
-	sensitivity := s.settings.DedupeSensitivity
-	s.cfgMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":          true,
-		"engine":      engine,
-		"job":         jobInfo,
-		"lastScan":    lastScan,
-		"sensitivity": sensitivity,
-		"warnings":    warnings,
-		"groups":      filtered,
-		"stats":       stats,
+		"ok":       true,
+		"engine":   engine,
+		"job":      jobInfo,
+		"lastScan": lastScan,
+		"warnings": warnings,
+		"groups":   filtered,
+		"stats":    stats,
 	})
 }
 
@@ -602,8 +598,7 @@ func (s *Server) handleDedupeScan(w http.ResponseWriter, r *http.Request) {
 	}
 	runner := dedupe.Runner{
 		Path: path, FFmpegDir: ffmpegDir, Threads: 2,
-		Sensitivity: cfg.DedupeSensitivity,
-		WorkDir:     filepath.Join(s.paths.DataDir, "dedupe"),
+		WorkDir: filepath.Join(s.paths.DataDir, "dedupe"),
 	}
 	s.dedupeMu.Lock()
 	if s.dedupeJob != nil && s.dedupeJob.Running {

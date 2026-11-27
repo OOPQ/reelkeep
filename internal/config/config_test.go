@@ -24,25 +24,6 @@ func TestLoadSettingsWithBOM(t *testing.T) {
 	}
 }
 
-func TestDedupeSensitivityPersist(t *testing.T) {
-	p := ForRoot(t.TempDir())
-	if err := p.Ensure(); err != nil {
-		t.Fatal(err)
-	}
-	if err := SaveSettings(p, Settings{Concurrent: 3, DedupeSensitivity: "strict"}); err != nil {
-		t.Fatal(err)
-	}
-	if s := LoadSettings(p); s.DedupeSensitivity != "strict" {
-		t.Fatalf("查重灵敏度未持久化: %+v", s)
-	}
-	if err := SaveSettings(p, Settings{Concurrent: 3, DedupeSensitivity: "bogus"}); err != nil {
-		t.Fatal(err)
-	}
-	if s := LoadSettings(p); s.DedupeSensitivity != "standard" {
-		t.Fatalf("非法灵敏度应回退 standard: %+v", s)
-	}
-}
-
 func TestPlayerPrefsPersist(t *testing.T) {
 	p := ForRoot(t.TempDir())
 	if err := p.Ensure(); err != nil {

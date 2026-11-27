@@ -22,7 +22,6 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { CoverImage } from '@/components/cover-image'
 import { Card } from '@/components/ui/card'
-import { Select } from '@/components/ui/select'
 
 const confidenceLabel = {
   exact: '完全相同',
@@ -44,7 +43,6 @@ export function DedupePage() {
   const qc = useQueryClient()
   const preview = usePreview()
   const [selected, setSelected] = React.useState<Set<string>>(new Set())
-  const [sensitivity, setSensitivity] = React.useState('standard')
   const [busy, setBusy] = React.useState('')
 
   const query = useQuery<DedupeResponse>({
@@ -62,10 +60,6 @@ export function DedupePage() {
   const job = data?.job
   const running = Boolean(job?.running)
   const scanWarnings = (job?.warnings?.length ? job.warnings : data?.warnings) || []
-
-  React.useEffect(() => {
-    if (data?.sensitivity) setSensitivity(data.sensitivity)
-  }, [data?.sensitivity])
 
   React.useEffect(() => {
     if (!groups.length) {
@@ -107,15 +101,9 @@ export function DedupePage() {
     })
   }
 
-  const changeSensitivity = (value: string) => {
-    setSensitivity(value)
-    void post('/api/config', { dedupeSensitivity: value }).catch(e => toast.error((e as Error).message))
-  }
-
   const startScan = async () => {
     setBusy('scan')
     try {
-      await post('/api/config', { dedupeSensitivity: sensitivity })
       await post('/api/dedupe/scan', {})
       toast.success('查重任务已开始')
       await qc.invalidateQueries({ queryKey: ['dedupe'] })
@@ -229,19 +217,6 @@ export function DedupePage() {
           </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <span className="text-[9px] text-[color:var(--subtle)]">灵敏度</span>
-          <Select
-            value={sensitivity}
-            onValueChange={changeSensitivity}
-            options={[
-              { value: 'strict', label: '严格' },
-              { value: 'standard', label: '标准' },
-              { value: 'loose', label: '宽松' },
-            ]}
-            className="h-7 w-[86px] px-2 text-[10px]"
-            aria-label="查重灵敏度"
-            disabled={running}
-          />
           {running ? (
             <Button size="sm" variant="outline" onClick={() => void cancelScan()} disabled={busy === 'cancel'}>
               <RefreshCw className="size-3.5 animate-spin" /> 取消扫描

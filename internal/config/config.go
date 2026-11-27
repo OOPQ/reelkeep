@@ -102,16 +102,15 @@ type Settings struct {
 	// PerSourceConcurrent 是同一来源同时下载的文件数。
 	PerSourceConcurrent int `json:"perSourceConcurrent"`
 	// PlayerVolume / PlayerMuted 是预览播放器的音量偏好，随项目持久化。
-	PlayerVolume      float64 `json:"playerVolume"`
-	PlayerMuted       bool    `json:"playerMuted"`
-	PlayerPlayMode    string  `json:"playerPlayMode"`
-	PlayerVolumeSet   bool    `json:"playerVolumeSet"`
-	CzkawkaPath       string  `json:"czkawkaPath"`
-	DedupeSensitivity string  `json:"dedupeSensitivity"`
-	TorrentBackend    string  `json:"torrentBackend"`
-	QbtURL            string  `json:"qbtUrl"`
-	QbtUser           string  `json:"qbtUser"`
-	QbtPass           string  `json:"qbtPass"`
+	PlayerVolume    float64 `json:"playerVolume"`
+	PlayerMuted     bool    `json:"playerMuted"`
+	PlayerPlayMode  string  `json:"playerPlayMode"`
+	PlayerVolumeSet bool    `json:"playerVolumeSet"`
+	CzkawkaPath     string  `json:"czkawkaPath"`
+	TorrentBackend  string  `json:"torrentBackend"`
+	QbtURL          string  `json:"qbtUrl"`
+	QbtUser         string  `json:"qbtUser"`
+	QbtPass         string  `json:"qbtPass"`
 	// SourceIndexURL 是「可用源」索引地址（JSON）；空表示用内置默认。
 	SourceIndexURL string `json:"sourceIndexUrl"`
 }
@@ -166,12 +165,6 @@ func LoadSettings(p Paths) Settings {
 	default:
 		s.PlayerPlayMode = "off"
 	}
-	switch strings.ToLower(strings.TrimSpace(s.DedupeSensitivity)) {
-	case "strict", "loose":
-		s.DedupeSensitivity = strings.ToLower(strings.TrimSpace(s.DedupeSensitivity))
-	default:
-		s.DedupeSensitivity = "standard"
-	}
 	if s.TorrentBackend == "" {
 		s.TorrentBackend = "builtin"
 	}
@@ -198,7 +191,6 @@ func SaveSettings(p Paths, s Settings) error {
 		"playerPlayMode":      s.PlayerPlayMode,
 		"playerVolumeSet":     s.PlayerVolumeSet,
 		"czkawkaPath":         s.CzkawkaPath,
-		"dedupeSensitivity":   s.DedupeSensitivity,
 	}
 	if s.FFmpegPath != "" {
 		out["ffmpegPath"] = s.FFmpegPath

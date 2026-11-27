@@ -47,27 +47,6 @@ type Runner struct {
 	FFmpegDir string
 	Threads   int
 	WorkDir   string
-	// Sensitivity: strict / standard / loose；空值按 standard。
-	Sensitivity string
-}
-
-type sensitivityParams struct {
-	imageDifference   string
-	videoTolerance    string
-	durationTolerance string
-	minWindows        string
-	subclipMatch      string
-}
-
-func sensitivityFor(value string) sensitivityParams {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "strict":
-		return sensitivityParams{"2", "5", "5", "0.8", "0.7"}
-	case "loose":
-		return sensitivityParams{"10", "15", "35", "0.45", "0.35"}
-	default:
-		return sensitivityParams{"5", "10", "20", "0.6", "0.5"}
-	}
 }
 
 func Detect(explicit string) (string, string, error) {
@@ -148,23 +127,22 @@ func (r Runner) Scan(ctx context.Context, kind Kind, dir string) ([]RawGroup, er
 		threads = 2
 	}
 	args = append(args, "-T", fmt.Sprint(threads))
-	params := sensitivityFor(r.Sensitivity)
 	switch kind {
 	case KindExact:
 		args = append(args, "-x", "VIDEO")
 	case KindImage:
-		args = append(args, "-x", "IMAGE", "-s", params.imageDifference, "-c", "16")
+		args = append(args, "-x", "IMAGE", "-s", "5", "-c", "16")
 	case KindVideo:
 		args = append(args,
 			"-x", "VIDEO",
-			"-t", params.videoTolerance,
+			"-t", "10",
 			"-A", "10",
 			"-U", "15",
 			"--window-count", "5",
-			"--duration-tolerance-pct", params.durationTolerance,
-			"--min-matching-windows", params.minWindows,
-			// 片段包含默认开启；阈值随灵敏度变化。
-			"--subclip-min-match", params.subclipMatch,
+			"--duration-tolerance-pct", "20",
+			"--min-matching-windows", "0.6",
+			// 片段包含始终开启，使用标准阈值。
+			"--subclip-min-match", "0.5",
 		)
 	default:
 		return nil, fmt.Errorf("未知查重类型: %s", kind)

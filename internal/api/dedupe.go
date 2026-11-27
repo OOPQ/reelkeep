@@ -524,6 +524,36 @@ func pathUnderDedupeDir(path, dir string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// protectedTokens 返回落在查重保护目录里的 token；删除入口据此做最后一道拦截。
+func (s *Server) protectedTokens(tokens []string) []string {
+	s.cfgMu.Lock()
+	dirs := append([]string(nil), s.settings.DedupeProtectedDirs...)
+	s.cfgMu.Unlock()
+	if len(dirs) == 0 || len(tokens) == 0 {
+		return nil
+	}
+	want := make(map[string]bool, len(tokens))
+	for _, tk := range tokens {
+		want[tk] = true
+	}
+	var out []string
+	s.mu.RLock()
+	for i := range s.rows {
+		row := &s.rows[i]
+		if !want[row.Token] || row.FilePath == "" {
+			continue
+		}
+		for _, dir := range dirs {
+			if pathUnderDedupeDir(row.FilePath, dir) {
+				out = append(out, row.Token)
+				break
+			}
+		}
+	}
+	s.mu.RUnlock()
+	return out
+}
+
 func applyDedupePolicy(groups []dedupeGroup, policy string, protectedDirs []string) {
 	if policy == "" {
 		policy = "resolution"

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/dedupe"
 	"github.com/OOPQ/reelkeep/internal/model"
 )
@@ -113,6 +114,21 @@ func TestCoverCandidatesIncludeNativeName(t *testing.T) {
 	}
 	if !strings.HasSuffix(paths[0], "pektino@abc.jpg") || !strings.HasSuffix(paths[1], "abc.jpg") {
 		t.Fatalf("封面候选路径不对: %v", paths)
+	}
+}
+
+func TestProtectedTokens(t *testing.T) {
+	dir := t.TempDir()
+	s := &Server{
+		rows: []model.Row{
+			{Token: "a", FilePath: filepath.Join(dir, "keep", "a.mp4")},
+			{Token: "b", FilePath: filepath.Join(t.TempDir(), "b.mp4")},
+		},
+		settings: config.Settings{DedupeProtectedDirs: []string{filepath.Join(dir, "keep")}},
+	}
+	got := s.protectedTokens([]string{"a", "b"})
+	if len(got) != 1 || got[0] != "a" {
+		t.Fatalf("保护目录删除拦截不对: %v", got)
 	}
 }
 

@@ -109,10 +109,25 @@ export function HealthPage() {
   }
 
   const issues = report?.issues || []
+  const orphans = report?.orphans || []
   const counts = issues.reduce<Record<string, number>>((acc, i) => {
     acc[i.issue] = (acc[i.issue] || 0) + 1
     return acc
   }, {})
+
+  const importOrphans = async () => {
+    setBusy('orphans')
+    try {
+      const r = await post<{ ok: boolean; added?: number; skipped?: number; error?: string }>('/api/project/import', {})
+      if (!r.ok) throw new Error(r.error || '导入失败')
+      toast.success(`已导入 ${r.added || 0} 个孤立文件到台账`)
+      await scan()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy('')
+    }
+  }
 
   return (
     <div className="space-y-3 p-4">
@@ -146,11 +161,12 @@ export function HealthPage() {
       ) : null}
 
       {report ? (
-        <div className="grid grid-cols-2 gap-2 min-[760px]:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 min-[760px]:grid-cols-5">
           <Stat label="已检查" value={report.checked} />
           <Stat label="发现问题" value={issues.length} tone={issues.length ? 'warning' : 'success'} />
           <Stat label="缺失" value={counts.missing || 0} tone={counts.missing ? 'danger' : undefined} />
           <Stat label="无法播放" value={counts.unplayable || 0} tone={counts.unplayable ? 'danger' : undefined} />
+          <Stat label="孤立文件" value={orphans.length} tone={orphans.length ? 'warning' : undefined} />
         </div>
       ) : null}
 
@@ -163,8 +179,10 @@ export function HealthPage() {
       ) : issues.length === 0 ? (
         <Card className="p-10 text-center">
           <HeartPulse className="mx-auto size-7 text-[color:var(--success)]" />
-          <div className="mt-2 text-[12px] font-medium">没有发现问题</div>
-          <div className="mt-1 text-[10px] text-[color:var(--subtle)]">检查了 {report.checked} 个文件。</div>
+          <div className="mt-2 text-[12px] font-medium">{orphans.length ? '台账内文件正常' : '没有发现问题'}</div>
+          <div className="mt-1 text-[10px] text-[color:var(--subtle)]">
+            检查了 {report.checked} 个文件{orphans.length ? `，另有 ${orphans.length} 个未入台账文件` : ''}。
+          </div>
         </Card>
       ) : (
         <div className="space-y-2">
@@ -201,6 +219,34 @@ export function HealthPage() {
           ))}
         </div>
       )}
+
+      {report && orphans.length > 0 ? (
+        <Card className="p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-medium">未入台账文件 {orphans.length} 个</div>
+              <div className="mt-0.5 text-[9px] leading-5 text-[color:var(--subtle)]">
+                这些文件在媒体目录里，但台账没有对应行；导入后可正常预览、打标签和移入回收站。
+              </div>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => void importOrphans()} disabled={busy === 'orphans'}>
+              {busy === 'orphans' ? <RefreshCw className="size-3.5 animate-spin" /> : <FolderOpen className="size-3.5" />}
+              导入全部到台账
+            </Button>
+          </div>
+          <div className="mt-2 max-h-[240px] overflow-auto rounded-lg border border-[color:var(--border)]">
+            {orphans.map(item => (
+              <div key={item.path} className="flex items-center gap-2 border-b border-[color:var(--border)] px-2.5 py-2 text-[9px] last:border-0">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[10px] text-[color:var(--foreground)]" title={item.name}>{item.name}</div>
+                  <div className="mt-0.5 truncate font-mono text-[8.5px] text-[color:var(--subtle)]" title={item.path}>{item.path}</div>
+                </div>
+                <span className="shrink-0 text-[color:var(--muted)]">{formatBytes(item.size)}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
     </div>
   )
 }

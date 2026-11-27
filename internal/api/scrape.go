@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -529,6 +530,87 @@ type linkPreviewItem struct {
 	PlaylistCount  int        `json:"playlistCount,omitempty"`
 	Duplicate      bool       `json:"duplicate"`
 	DuplicateToken string     `json:"duplicateToken,omitempty"`
+	Probed         bool       `json:"probed"`
+	Online         bool       `json:"online"`
+	Size           int64      `json:"size,omitempty"`
+	ContentType    string     `json:"contentType,omitempty"`
+	Mode           string     `json:"mode,omitempty"`
+	Range          bool       `json:"range,omitempty"`
+	ProbeError     string     `json:"probeError,omitempty"`
+}
+
+func (s *Server) probeLinkMedia(ctx context.Context, target linkTarget, row model.Row) (probed, online bool, size int64, contentType, mode string, ranges bool, errText string) {
+	spec := source.DownloadSpec{URL: row.URL, Mode: "http"}
+	if src, ok := s.reg.Get(target.Source); ok {
+		if dr, ok := src.(source.DownloadResolver); ok {
+			if got, err := dr.Resolve(ctx, row); err == nil {
+				spec = got
+			} else {
+				errText = "解析地址失败: " + err.Error()
+			}
+		}
+	}
+	probed = true
+	if spec.Mode == "" {
+		spec.Mode = "http"
+	}
+	mode = spec.Mode
+	if strings.TrimSpace(spec.URL) == "" {
+		if errText == "" {
+			errText = "没有可探测的媒体地址"
+		}
+		return
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	client := &http.Client{Timeout: 12 * time.Second}
+	do := func(method string) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(probeCtx, method, spec.URL, nil)
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range spec.Headers {
+			req.Header.Set(k, v)
+		}
+		if spec.UseAuth && s.srcMgr != nil {
+			if c := s.srcMgr.Cookie(target.Source); c != "" && req.Header.Get("Cookie") == "" {
+				req.Header.Set("Cookie", c)
+			}
+		}
+		req.Header.Set("Range", "bytes=0-0")
+		return client.Do(req)
+	}
+	resp, err := do(http.MethodHead)
+	if err != nil || resp.StatusCode >= 400 {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		resp, err = do(http.MethodGet)
+	}
+	if err != nil {
+		errText = err.Error()
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+		online = true
+	}
+	contentType = resp.Header.Get("Content-Type")
+	ranges = strings.Contains(strings.ToLower(resp.Header.Get("Accept-Ranges")), "bytes") || resp.Header.Get("Content-Range") != ""
+	if resp.ContentLength > 0 {
+		size = resp.ContentLength
+	}
+	if cr := resp.Header.Get("Content-Range"); cr != "" {
+		if i := strings.LastIndex(cr, "/"); i >= 0 {
+			if n, e := strconv.ParseInt(strings.TrimSpace(cr[i+1:]), 10, 64); e == nil {
+				size = n
+			}
+		}
+	}
+	if !online && errText == "" {
+		errText = fmt.Sprintf("HTTP %d", resp.StatusCode)
+	}
+	return
 }
 
 func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
@@ -635,6 +717,7 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+			item.Probed, item.Online, item.Size, item.ContentType, item.Mode, item.Range, item.ProbeError = s.probeLinkMedia(ctx, target, row)
 			items[i] = item
 		}(i, target)
 	}

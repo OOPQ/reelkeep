@@ -179,11 +179,19 @@ export type HealthIssue = {
   actualSize: number
 }
 
+export type HealthOrphan = {
+  path: string
+  name: string
+  size: number
+  date: string
+}
+
 export type HealthReport = {
   scannedAt: string
   deep: boolean
   checked: number
   issues: HealthIssue[]
+  orphans: HealthOrphan[]
   warnings: string[]
 }
 

@@ -91,9 +91,25 @@ func waitJob(t *testing.T, s *Server) {
 	t.Fatal("抓取任务超时")
 }
 
+func TestProbeLinkMedia(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1234")
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	s := &Server{reg: source.EmptyRegistry()}
+	target := linkTarget{URL: upstream.URL, Source: "fake"}
+	probed, online, size, contentType, mode, ranges, errText := s.probeLinkMedia(context.Background(), target, model.Row{URL: upstream.URL})
+	if !probed || !online || size != 1234 || contentType != "video/mp4" || mode != "http" || !ranges || errText != "" {
+		t.Fatalf("预检结果不对: probed=%v online=%v size=%d type=%q mode=%q ranges=%v err=%q", probed, online, size, contentType, mode, ranges, errText)
+	}
+}
+
 func TestLinkPreviewDoesNotWriteAndMarksDuplicate(t *testing.T) {
 	fs := &fakeURLSource{
-		newURL: "https://cdn.example.com/v.mp4",
+		newURL: "",
 		tokenFor: func(raw string) string {
 			return "fake@" + strings.TrimPrefix(raw, "https://example.com/v/")
 		},

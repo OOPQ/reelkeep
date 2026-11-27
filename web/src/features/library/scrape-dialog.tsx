@@ -179,6 +179,13 @@ type LinkPreviewItem = {
   playlistCount?: number
   duplicate: boolean
   duplicateToken?: string
+  probed?: boolean
+  online?: boolean
+  size?: number
+  contentType?: string
+  mode?: string
+  range?: boolean
+  probeError?: string
 }
 
 export function LinkScrapeDialog({
@@ -366,6 +373,12 @@ export function LinkScrapeDialog({
                         <div className="flex min-w-0 items-center gap-1.5">
                           <span className="min-w-0 truncate text-[10.5px] font-medium" title={title}>{title}</span>
                           {item.duplicate ? <span className="shrink-0 rounded bg-[color:color-mix(in_srgb,var(--warning)_12%,transparent)] px-1.5 py-0.5 text-[8px] text-[color:var(--warning)]">已存在</span> : null}
+                          {item.probed ? (
+                            <span className={`shrink-0 rounded px-1.5 py-0.5 text-[8px] ${item.online ? 'bg-[color:color-mix(in_srgb,var(--success)_12%,transparent)] text-[color:var(--success)]' : 'bg-[color:color-mix(in_srgb,var(--danger)_12%,transparent)] text-[color:var(--danger)]'}`}>
+                              {item.online ? '在线' : '不可用'}
+                            </span>
+                          ) : null}
+                          {item.mode === 'hls' ? <span className="shrink-0 rounded border border-[color:var(--border)] px-1.5 py-0.5 text-[8px] text-[color:var(--subtle)]">HLS</span> : null}
                           {item.playlist ? <span className="shrink-0 rounded border border-[color:var(--border)] px-1.5 py-0.5 text-[8px] text-[color:var(--subtle)]">清单 {item.playlistCount || 0} 条</span> : null}
                         </div>
                         <div className="mt-0.5 truncate text-[9px] text-[color:var(--subtle)]" title={item.url}>{item.url}</div>
@@ -373,8 +386,11 @@ export function LinkScrapeDialog({
                           <span>{item.row?.source || item.source || '—'}</span>
                           {item.row?.res ? <span>{item.row.res}</span> : null}
                           {item.row?.seconds ? <span>{formatTime(Number(item.row.seconds))}</span> : null}
-                          {item.row?.file_size && Number(item.row.file_size) > 0 ? <span>{formatBytes(Number(item.row.file_size))}</span> : null}
+                          {item.size && item.size > 0 ? <span>{formatBytes(item.size)}</span> : (item.row?.file_size && Number(item.row.file_size) > 0 ? <span>{formatBytes(Number(item.row.file_size))}</span> : null)}
+                          {item.contentType ? <span>{item.contentType.split(';')[0]}</span> : null}
+                          {item.range ? <span>支持 Range</span> : null}
                           {item.duplicateToken ? <span>现有 {item.duplicateToken}</span> : null}
+                          {item.probeError ? <span className="text-[color:var(--danger)]">{item.probeError}</span> : null}
                           {item.error ? <span className="text-[color:var(--danger)]">{item.error}</span> : null}
                         </div>
                       </div>

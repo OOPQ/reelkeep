@@ -28,12 +28,20 @@ type healthIssue struct {
 	ActualSize int64  `json:"actualSize"`
 }
 
+type healthOrphan struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	Date string `json:"date"`
+}
+
 type healthReport struct {
-	ScannedAt string        `json:"scannedAt"`
-	Deep      bool          `json:"deep"`
-	Checked   int           `json:"checked"`
-	Issues    []healthIssue `json:"issues"`
-	Warnings  []string      `json:"warnings"`
+	ScannedAt string         `json:"scannedAt"`
+	Deep      bool           `json:"deep"`
+	Checked   int            `json:"checked"`
+	Issues    []healthIssue  `json:"issues"`
+	Orphans   []healthOrphan `json:"orphans"`
+	Warnings  []string       `json:"warnings"`
 }
 
 var healthVideoExts = map[string]bool{
@@ -75,14 +83,32 @@ func (s *Server) handleHealthScan(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.RLock()
 	rows := make([]model.Row, 0, len(s.rows))
+	known := make(map[string]bool, len(s.rows))
 	for _, row := range s.rows {
+		if strings.TrimSpace(row.FilePath) != "" {
+			known[normalizeDedupePath(row.FilePath)] = true
+		}
 		if row.Status != "recycled" && strings.TrimSpace(row.FilePath) != "" {
 			rows = append(rows, row)
 		}
 	}
+	contentDir := s.paths.Content
 	s.mu.RUnlock()
 
-	report := healthReport{ScannedAt: time.Now().Format("2006-01-02 15:04:05"), Deep: body.Deep, Issues: []healthIssue{}}
+	report := healthReport{ScannedAt: time.Now().Format("2006-01-02 15:04:05"), Deep: body.Deep, Issues: []healthIssue{}, Orphans: []healthOrphan{}}
+	for _, f := range walkMP4(contentDir, 4) {
+		if known[normalizeDedupePath(f)] {
+			continue
+		}
+		st, err := os.Stat(f)
+		if err != nil || st.IsDir() || st.Size() == 0 {
+			continue
+		}
+		report.Orphans = append(report.Orphans, healthOrphan{
+			Path: f, Name: filepath.Base(f), Size: st.Size(),
+			Date: st.ModTime().Format("2006-01-02 15:04:05"),
+		})
+	}
 	var probeCandidates []model.Row
 	for _, row := range rows {
 		report.Checked++

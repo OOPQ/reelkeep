@@ -30,6 +30,10 @@ func TestHealthScanAndRefresh(t *testing.T) {
 	if err := os.WriteFile(badExt, []byte("not a video"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	orphan := filepath.Join(content, "orphan.mp4")
+	if err := os.WriteFile(orphan, []byte("orphan"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	rows := []model.Row{
 		{Token: "good", Status: "done", FilePath: good, FileName: "good.mp4", FileSize: "10"},
 		{Token: "missing", Status: "done", FilePath: filepath.Join(content, "gone.mp4"), FileName: "gone.mp4"},
@@ -64,6 +68,9 @@ func TestHealthScanAndRefresh(t *testing.T) {
 		if !got[kind] {
 			t.Fatalf("缺少 %s 问题: %+v", kind, out.Report.Issues)
 		}
+	}
+	if len(out.Report.Orphans) != 1 || out.Report.Orphans[0].Path != orphan {
+		t.Fatalf("应识别孤立文件: %+v", out.Report.Orphans)
 	}
 
 	body, _ := json.Marshal(map[string]any{"tokens": []string{"stale"}})

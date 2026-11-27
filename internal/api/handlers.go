@@ -680,6 +680,10 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		bad(w, "tokens 为空")
 		return
 	}
+	if locked := s.protectedTokens(body.Tokens); len(locked) > 0 {
+		bad(w, "以下条目在查重保护目录中，已阻止删除："+strings.Join(locked, ", "))
+		return
+	}
 	if !body.Purge && !body.Permanent {
 		// 未显式要求彻底删除时，只移入回收站，避免误删文件
 		if err := s.st.Trash(body.Tokens); err != nil {

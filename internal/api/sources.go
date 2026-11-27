@@ -25,6 +25,7 @@ type SourceManager interface {
 	NewFetcher(p *rule.Package) (rule.Fetcher, error)
 	SetAuth(id, cookie string) error
 	ClearAuth(id string) error
+	Cookie(id string) string
 	TestAuth(ctx context.Context, id string) (bool, string, error)
 	Proxy() string
 	SetProxy(string)

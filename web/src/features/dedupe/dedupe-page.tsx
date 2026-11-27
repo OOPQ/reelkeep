@@ -47,6 +47,7 @@ export function DedupePage() {
   const [selected, setSelected] = React.useState<Set<string>>(new Set())
   const [busy, setBusy] = React.useState('')
   const [keepPolicy, setKeepPolicy] = React.useState('resolution')
+  const [referenceOnly, setReferenceOnly] = React.useState(false)
   const [protectOpen, setProtectOpen] = React.useState(false)
   const [protectedText, setProtectedText] = React.useState('')
 
@@ -69,8 +70,9 @@ export function DedupePage() {
 
   React.useEffect(() => {
     if (data?.keepPolicy) setKeepPolicy(data.keepPolicy)
+    setReferenceOnly(Boolean(data?.referenceOnly))
     setProtectedText(protectedKey)
-  }, [data?.keepPolicy, protectedKey])
+  }, [data?.keepPolicy, data?.referenceOnly, protectedKey])
 
   React.useEffect(() => {
     if (!groups.length) {
@@ -122,6 +124,17 @@ export function DedupePage() {
     try {
       await post('/api/config', { dedupeKeepPolicy: value })
       toast.success('保留策略已更新')
+      await qc.invalidateQueries({ queryKey: ['dedupe'] })
+    } catch (e) {
+      toast.error((e as Error).message)
+      await qc.invalidateQueries({ queryKey: ['dedupe'] })
+    }
+  }
+
+  const changeReferenceOnly = async (value: boolean) => {
+    setReferenceOnly(value)
+    try {
+      await post('/api/config', { dedupeReferenceOnly: value })
       await qc.invalidateQueries({ queryKey: ['dedupe'] })
     } catch (e) {
       toast.error((e as Error).message)
@@ -284,17 +297,23 @@ export function DedupePage() {
           options={[
             { value: 'resolution', label: '最高清' },
             { value: 'largest', label: '最大文件' },
+            { value: 'smallest', label: '最小文件' },
             { value: 'newest', label: '最新入库' },
             { value: 'oldest', label: '最早入库' },
             { value: 'rating', label: '评分最高' },
+            { value: 'shortest', label: '路径最短' },
           ]}
           className="h-7 w-[98px] px-2 text-[10px]"
           aria-label="查重保留策略"
           disabled={running}
         />
         <Button size="sm" variant="outline" className="h-7 text-[10px]" onClick={() => setProtectOpen(true)} disabled={running}>
-          <ShieldCheck className="size-3" /> 保护目录 {data?.protectedDirs?.length || 0}
+          <ShieldCheck className="size-3" /> 参考/保护目录 {data?.protectedDirs?.length || 0}
         </Button>
+        <label className="flex items-center gap-1.5 text-[9px] text-[color:var(--muted)]">
+          <Checkbox checked={referenceOnly} disabled={running} onCheckedChange={v => void changeReferenceOnly(v === true)} />
+          只看与参考目录重复的组
+        </label>
         <span className="text-[9px] text-[color:var(--subtle)]">保护目录中的文件不会被勾选删除；策略立即影响建议保留项。</span>
       </div>
 
@@ -459,8 +478,8 @@ export function DedupePage() {
 
       <Dialog open={protectOpen} onOpenChange={setProtectOpen}>
         <DialogContent
-          title="查重保护目录"
-          description="保护目录中的文件不会被勾选删除"
+          title="参考/保护目录"
+          description="参考目录中的文件不会被勾选删除"
           className="max-w-[520px]"
           footer={(
             <>

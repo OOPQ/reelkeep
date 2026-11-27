@@ -109,6 +109,7 @@ type Settings struct {
 	CzkawkaPath         string            `json:"czkawkaPath"`
 	DedupeKeepPolicy    string            `json:"dedupeKeepPolicy"`
 	DedupeProtectedDirs []string          `json:"dedupeProtectedDirs"`
+	DedupeReferenceOnly bool              `json:"dedupeReferenceOnly"`
 	UIPrefs             map[string]string `json:"uiPrefs,omitempty"`
 	TorrentBackend      string            `json:"torrentBackend"`
 	QbtURL              string            `json:"qbtUrl"`
@@ -169,7 +170,7 @@ func LoadSettings(p Paths) Settings {
 		s.PlayerPlayMode = "off"
 	}
 	switch strings.ToLower(strings.TrimSpace(s.DedupeKeepPolicy)) {
-	case "largest", "newest", "oldest", "rating":
+	case "largest", "smallest", "newest", "oldest", "rating", "shortest":
 		s.DedupeKeepPolicy = strings.ToLower(strings.TrimSpace(s.DedupeKeepPolicy))
 	default:
 		s.DedupeKeepPolicy = "resolution"
@@ -208,6 +209,7 @@ func SaveSettings(p Paths, s Settings) error {
 		"czkawkaPath":         s.CzkawkaPath,
 		"dedupeKeepPolicy":    s.DedupeKeepPolicy,
 		"dedupeProtectedDirs": s.DedupeProtectedDirs,
+		"dedupeReferenceOnly": s.DedupeReferenceOnly,
 		"uiPrefs":             s.UIPrefs,
 	}
 	if s.FFmpegPath != "" {

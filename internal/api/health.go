@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/OOPQ/reelkeep/internal/dedupe"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/proc"
 )
@@ -75,7 +76,8 @@ func probeVideo(ctx context.Context, bin, path string) error {
 
 func (s *Server) handleHealthScan(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Deep bool `json:"deep"`
+		Deep    bool `json:"deep"`
+		Czkawka bool `json:"czkawka"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		bad(w, "invalid json")
@@ -84,9 +86,12 @@ func (s *Server) handleHealthScan(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	rows := make([]model.Row, 0, len(s.rows))
 	known := make(map[string]bool, len(s.rows))
+	byPath := make(map[string]model.Row, len(s.rows))
 	for _, row := range s.rows {
 		if strings.TrimSpace(row.FilePath) != "" {
-			known[normalizeDedupePath(row.FilePath)] = true
+			key := normalizeDedupePath(row.FilePath)
+			known[key] = true
+			byPath[key] = row
 		}
 		if row.Status != "recycled" && strings.TrimSpace(row.FilePath) != "" {
 			rows = append(rows, row)
@@ -193,6 +198,59 @@ func (s *Server) handleHealthScan(w http.ResponseWriter, r *http.Request) {
 			wg.Wait()
 			if timeout || ctx.Err() != nil {
 				report.Warnings = append(report.Warnings, "深度检测超过 60 秒，部分文件未检测完；可再次运行继续")
+			}
+		}
+	}
+	if body.Czkawka {
+		s.cfgMu.Lock()
+		czkawkaPath := strings.TrimSpace(s.settings.CzkawkaPath)
+		s.cfgMu.Unlock()
+		cli, _, err := dedupe.Detect(czkawkaPath)
+		if err != nil {
+			report.Warnings = append(report.Warnings, "Czkawka 不可用，已跳过损坏/扩展名检查："+err.Error())
+		} else {
+			ffprobe := s.ffprobePath()
+			ffmpegDir := ""
+			if ffprobe != "" {
+				ffmpegDir = filepath.Dir(ffprobe)
+			}
+			runner := dedupe.Runner{Path: cli, FFmpegDir: ffmpegDir, Threads: 2, WorkDir: filepath.Join(s.paths.DataDir, "dedupe")}
+			ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+			defer cancel()
+			if ext, err := runner.BadExtensions(ctx, contentDir); err != nil {
+				report.Warnings = append(report.Warnings, "Czkawka 扩展名检查失败："+err.Error())
+			} else {
+				for _, e := range ext {
+					row, ok := byPath[normalizeDedupePath(e.Path)]
+					if !ok {
+						continue
+					}
+					report.Issues = append(report.Issues, healthIssue{
+						Token: row.Token, Title: row.Title, Source: row.Source, FilePath: row.FilePath,
+						FileName: row.FileName, Issue: "bad_extension", ActualSize: e.Size,
+						Detail: fmt.Sprintf("扩展名 .%s，实际内容更像 .%s", e.CurrentExt, e.ProperExt),
+					})
+				}
+			}
+			if ffprobe == "" {
+				report.Warnings = append(report.Warnings, "缺少 ffprobe，已跳过 Czkawka 损坏文件检查")
+			} else if broken, err := runner.Broken(ctx, contentDir); err != nil {
+				report.Warnings = append(report.Warnings, "Czkawka 损坏文件检查失败："+err.Error())
+			} else {
+				for _, b := range broken {
+					row, ok := byPath[normalizeDedupePath(b.Path)]
+					if !ok {
+						continue
+					}
+					detail := "文件损坏"
+					if b.Error != "" {
+						detail += "：" + b.Error
+					}
+					report.Issues = append(report.Issues, healthIssue{
+						Token: row.Token, Title: row.Title, Source: row.Source, FilePath: row.FilePath,
+						FileName: row.FileName, Issue: "broken", ActualSize: b.Size, Detail: detail,
+					})
+				}
 			}
 		}
 	}

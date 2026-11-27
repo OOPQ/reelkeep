@@ -19,6 +19,8 @@ const ISSUE_LABEL: Record<HealthIssue['issue'], string> = {
   extension: '扩展名异常',
   size_mismatch: '大小不一致',
   unplayable: '无法播放',
+  broken: '文件损坏',
+  bad_extension: '扩展名错误',
 }
 
 const ISSUE_CLASS: Record<HealthIssue['issue'], string> = {
@@ -28,6 +30,8 @@ const ISSUE_CLASS: Record<HealthIssue['issue'], string> = {
   extension: 'border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] text-[color:var(--warning)]',
   size_mismatch: 'border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] text-[color:var(--warning)]',
   unplayable: 'border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--danger)_8%,transparent)] text-[color:var(--danger)]',
+  broken: 'border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--danger)_8%,transparent)] text-[color:var(--danger)]',
+  bad_extension: 'border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] text-[color:var(--warning)]',
 }
 
 export function HealthPage() {
@@ -36,11 +40,12 @@ export function HealthPage() {
   const [report, setReport] = React.useState<HealthReport | null>(null)
   const [busy, setBusy] = React.useState('')
   const [deep, setDeep] = React.useState(false)
+  const [czkawka, setCzkawka] = React.useState(false)
 
   const scan = async () => {
     setBusy('scan')
     try {
-      const r = await post<{ ok: boolean; report?: HealthReport; error?: string }>('/api/health/scan', { deep })
+      const r = await post<{ ok: boolean; report?: HealthReport; error?: string }>('/api/health/scan', { deep, czkawka })
       if (!r.ok || !r.report) throw new Error(r.error || '体检失败')
       setReport(r.report)
       if (!r.report.issues.length) toast.success('体检完成，没有发现问题')
@@ -146,6 +151,9 @@ export function HealthPage() {
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1.5 text-[9.5px] text-[color:var(--muted)]">
             <Checkbox checked={deep} onCheckedChange={v => setDeep(v === true)} /> 深度检测（慢）
+          </label>
+          <label className="flex items-center gap-1.5 text-[9.5px] text-[color:var(--muted)]">
+            <Checkbox checked={czkawka} onCheckedChange={v => setCzkawka(v === true)} /> Czkawka 损坏/扩展名
           </label>
           <Button size="sm" onClick={() => void scan()} disabled={busy === 'scan'}>
             {busy === 'scan' ? <RefreshCw className="size-3.5 animate-spin" /> : <ScanSearch className="size-3.5" />}

@@ -92,6 +92,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"czkawkaPath":         cfg.CzkawkaPath,
 			"dedupeKeepPolicy":    cfg.DedupeKeepPolicy,
 			"dedupeProtectedDirs": cfg.DedupeProtectedDirs,
+			"dedupeReferenceOnly": cfg.DedupeReferenceOnly,
 			"sourceIndexUrl":      cfg.SourceIndexURL,
 		},
 		"sources": s.reg.Enabled(),
@@ -828,6 +829,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		CzkawkaPath         *string   `json:"czkawkaPath"`
 		DedupeKeepPolicy    *string   `json:"dedupeKeepPolicy"`
 		DedupeProtectedDirs *[]string `json:"dedupeProtectedDirs"`
+		DedupeReferenceOnly *bool     `json:"dedupeReferenceOnly"`
 		TorrentLimitKB      *int      `json:"torrentLimitKB"`
 		TorrentBackend      *string   `json:"torrentBackend"`
 		QbtURL              *string   `json:"qbtUrl"`
@@ -947,7 +949,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if body.DedupeKeepPolicy != nil {
 		v := strings.ToLower(strings.TrimSpace(*body.DedupeKeepPolicy))
 		switch v {
-		case "resolution", "largest", "newest", "oldest", "rating":
+		case "resolution", "largest", "smallest", "newest", "oldest", "rating", "shortest":
 			cfg.DedupeKeepPolicy = v
 		default:
 			bad(w, "查重保留策略不合法")
@@ -965,6 +967,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 				cfg.DedupeProtectedDirs = append(cfg.DedupeProtectedDirs, filepath.Clean(d))
 			}
 		}
+	}
+	if body.DedupeReferenceOnly != nil {
+		cfg.DedupeReferenceOnly = *body.DedupeReferenceOnly
 	}
 	if body.TorrentBackend != nil {
 		v := strings.ToLower(strings.TrimSpace(*body.TorrentBackend))

@@ -230,6 +230,28 @@ CREATE TABLE IF NOT EXISTS dedupe_ignores (
   tokens     TEXT DEFAULT '',
   created_at TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS link_candidates (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch_id     TEXT DEFAULT '',
+  url          TEXT NOT NULL UNIQUE,
+  source       TEXT DEFAULT '',
+  title        TEXT DEFAULT '',
+  page_url     TEXT DEFAULT '',
+  media_url    TEXT DEFAULT '',
+  token        TEXT DEFAULT '',
+  uid          TEXT DEFAULT '',
+  size         INTEGER DEFAULT 0,
+  content_type TEXT DEFAULT '',
+  mode         TEXT DEFAULT '',
+  online       INTEGER DEFAULT 0,
+  range_ok     INTEGER DEFAULT 0,
+  probe_error  TEXT DEFAULT '',
+  error        TEXT DEFAULT '',
+  status       TEXT DEFAULT 'pending',
+  created_at   TEXT DEFAULT '',
+  updated_at   TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_link_candidates_status ON link_candidates(status, id);
 
 CREATE TABLE IF NOT EXISTS app_meta (
   key   TEXT PRIMARY KEY,

@@ -289,6 +289,7 @@ func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 		if body.SkipDeleted != nil {
 			skipDeleted = *body.SkipDeleted
 		}
+		_ = s.st.SetLinkCandidateStatusByURLs(urls, "queued")
 		ctx, cancel := context.WithCancel(context.Background())
 		j := &scrapeJob{
 			Source: jobSource, Rank: "url", TargetURL: urls[0], TargetURLs: urls,
@@ -521,6 +522,8 @@ func (s *Server) resolveLinkTargets(urls []string, explicit string) ([]linkTarge
 
 // linkPreviewItem 是链接抓取前的候选；预览阶段不写台账。
 type linkPreviewItem struct {
+	ID             int64      `json:"id"`
+	BatchID        string     `json:"batchId"`
 	URL            string     `json:"url"`
 	OK             bool       `json:"ok"`
 	Error          string     `json:"error,omitempty"`
@@ -537,6 +540,7 @@ type linkPreviewItem struct {
 	Mode           string     `json:"mode,omitempty"`
 	Range          bool       `json:"range,omitempty"`
 	ProbeError     string     `json:"probeError,omitempty"`
+	Status         string     `json:"status,omitempty"`
 }
 
 func (s *Server) probeLinkMedia(ctx context.Context, target linkTarget, row model.Row) (probed, online bool, size int64, contentType, mode string, ranges bool, errText string) {
@@ -722,7 +726,34 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 		}(i, target)
 	}
 	wg.Wait()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
+	batch := "lb-" + time.Now().Format("20060102-150405")
+	candidates := make([]model.LinkCandidate, 0, len(items))
+	for _, item := range items {
+		status := "pending"
+		if !item.OK {
+			status = "failed"
+		}
+		c := model.LinkCandidate{
+			BatchID: batch, URL: item.URL, Source: item.Source,
+			Size: item.Size, ContentType: item.ContentType, Mode: item.Mode,
+			Online: item.Online, Range: item.Range, ProbeError: item.ProbeError,
+			Error: item.Error, Status: status,
+		}
+		if item.Row != nil {
+			c.Title, c.PageURL, c.MediaURL = item.Row.Title, item.Row.PageURL, item.Row.URL
+			c.Token, c.UID = item.Row.Token, model.MediaUID(item.Row.Source, item.Row.SourceID, item.Row.Token)
+		}
+		candidates = append(candidates, c)
+	}
+	if saved, err := s.st.UpsertLinkCandidates(candidates); err == nil {
+		for i := range saved {
+			items[i].ID, items[i].BatchID, items[i].Status = saved[i].ID, saved[i].BatchID, saved[i].Status
+		}
+	} else {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "保存链接收件箱失败: " + err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "batchId": batch, "items": items})
 }
 
 // runScrapeURLs 处理「链接抓取」：逐个链接抓取，最后一次性入库。
@@ -738,6 +769,7 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 	var playlists []playlistBatch
 	failures := 0
 	var firstErr error
+	var okURLs, failedURLs []string
 
 	for i, target := range targets {
 		if err := ctx.Err(); err != nil {
@@ -760,6 +792,7 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 		}
 		if err != nil {
 			failures++
+			failedURLs = append(failedURLs, target.URL)
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -770,6 +803,7 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 			j.progress(i+1, len(targets))
 			continue
 		}
+		okURLs = append(okURLs, target.URL)
 		if s.srcMgr != nil {
 			s.srcMgr.RecordResult(target.Source, nil)
 		}
@@ -785,6 +819,7 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 		if err == nil {
 			err = fmt.Errorf("没有抓取到任何条目")
 		}
+		_ = s.st.SetLinkCandidateStatusByURLs(failedURLs, "failed")
 		j.logf("%v", err)
 		s.writeScrapeDiag(runID, j, nil, "failed", err.Error(), 0, 0, 0)
 		j.finish(err)
@@ -801,11 +836,14 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 	}
 	added, updated, skipped, addedTokens, mergeErr := s.applyScrape(rows, skipDeleted)
 	if mergeErr != nil {
+		_ = s.st.SetLinkCandidateStatusByURLs(append(append([]string{}, okURLs...), failedURLs...), "failed")
 		j.logf("入库失败: %v", mergeErr)
 		s.writeScrapeDiag(runID, j, rows, "failed", mergeErr.Error(), added, updated, skipped)
 		j.finish(mergeErr)
 		return
 	}
+	_ = s.st.SetLinkCandidateStatusByURLs(okURLs, "added")
+	_ = s.st.SetLinkCandidateStatusByURLs(failedURLs, "failed")
 	for _, p := range playlists {
 		s.attachPlaylistCollection(p.name, p.rows)
 	}

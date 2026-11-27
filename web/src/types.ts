@@ -104,6 +104,7 @@ export type AppSettings = {
   czkawkaPath?: string
   dedupeKeepPolicy?: string
   dedupeProtectedDirs?: string[]
+  dedupeReferenceOnly?: boolean
   sourceIndexUrl?: string
   torrentBackend?: string
   qbtUrl?: string
@@ -167,13 +168,35 @@ export type DedupeGroup = {
   items: DedupeItem[]
 }
 
+export type LinkCandidate = {
+  id: number
+  batchId: string
+  url: string
+  source: string
+  title?: string
+  pageUrl?: string
+  mediaUrl?: string
+  token?: string
+  uid?: string
+  size?: number
+  contentType?: string
+  mode?: string
+  online: boolean
+  range: boolean
+  probeError?: string
+  error?: string
+  status: 'pending' | 'queued' | 'added' | 'ignored' | 'failed'
+  createdAt: string
+  updatedAt: string
+}
+
 export type HealthIssue = {
   token: string
   title: string
   source: string
   filePath: string
   fileName: string
-  issue: 'missing' | 'unreadable' | 'zero' | 'extension' | 'size_mismatch' | 'unplayable'
+  issue: 'missing' | 'unreadable' | 'zero' | 'extension' | 'size_mismatch' | 'unplayable' | 'broken' | 'bad_extension'
   detail: string
   dbSize: number
   actualSize: number
@@ -208,6 +231,7 @@ export type DedupeResponse = {
   }
   lastScan: string
   keepPolicy: string
+  referenceOnly: boolean
   protectedDirs: string[]
   warnings?: string[]
   groups: DedupeGroup[]

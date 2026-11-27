@@ -96,12 +96,12 @@ func TestVisibleDedupeGroupsFiltersRecycledAndIgnored(t *testing.T) {
 		},
 	}
 	report := &dedupeReport{Groups: []dedupeGroup{g}}
-	out, stats := s.visibleDedupeGroups(report.Groups, "", nil)
+	out, stats := s.visibleDedupeGroups(report.Groups, "", nil, false)
 	if len(out) != 1 || len(out[0].Items) != 2 || stats.Items != 2 {
 		t.Fatalf("回收站条目应被过滤: %+v %+v", out, stats)
 	}
 	s.dedupeIgnores["sig"] = true
-	out, _ = s.visibleDedupeGroups(report.Groups, "", nil)
+	out, _ = s.visibleDedupeGroups(report.Groups, "", nil, false)
 	if len(out) != 0 {
 		t.Fatalf("忽略签名应过滤整组: %+v", out)
 	}

@@ -140,9 +140,50 @@ func TestLinkPreviewDoesNotWriteAndMarksDuplicate(t *testing.T) {
 	if out.Items[1].Duplicate {
 		t.Fatalf("新链接不应标重复: %+v", out.Items[1])
 	}
+	if out.Items[0].ID == 0 || out.Items[1].ID == 0 {
+		t.Fatalf("候选应持久化并返回 id: %+v", out.Items)
+	}
 	rows, err := st.LoadRows()
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("预览不应写台账: rows=%d err=%v", len(rows), err)
+	}
+	resp, err = http.Get(ts.URL + "/api/linkgrabber")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inbox struct {
+		Items []model.LinkCandidate `json:"items"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&inbox)
+	_ = resp.Body.Close()
+	if len(inbox.Items) != 2 {
+		t.Fatalf("收件箱应有 2 条: %+v", inbox.Items)
+	}
+	// 提交其中一条后，候选状态应随抓取任务回写。
+	b, _ = json.Marshal(map[string]any{"source": "fake", "urls": []string{"https://example.com/v/2"}})
+	resp, err = http.Post(ts.URL+"/api/scrape", "application/json", bytes.NewReader(b))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("提交候选失败: %v", err)
+	}
+	_ = resp.Body.Close()
+	waitJob(t, s)
+	resp, err = http.Get(ts.URL + "/api/linkgrabber")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inbox = struct {
+		Items []model.LinkCandidate `json:"items"`
+	}{}
+	_ = json.NewDecoder(resp.Body).Decode(&inbox)
+	_ = resp.Body.Close()
+	added := 0
+	for _, it := range inbox.Items {
+		if it.Status == "added" {
+			added++
+		}
+	}
+	if added != 1 {
+		t.Fatalf("提交后应有一条候选标记 added: %+v", inbox.Items)
 	}
 	_ = s
 }

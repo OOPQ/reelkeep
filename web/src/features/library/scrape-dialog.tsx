@@ -191,9 +191,11 @@ type LinkPreviewItem = {
 export function LinkScrapeDialog({
   open,
   onOpenChange,
+  onSaved,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onSaved?: () => void
 }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -238,6 +240,7 @@ export function LinkScrapeDialog({
       if (!r.ok || !r.items) throw new Error(r.error || '预览失败')
       setPreviewItems(r.items)
       setPreviewSelected(new Set(r.items.filter(item => item.ok && !item.duplicate).map(item => item.url)))
+      onSaved?.()
     } catch (e) {
       toast.error((e as Error).message)
     } finally {

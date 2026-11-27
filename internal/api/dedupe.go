@@ -484,6 +484,14 @@ func dedupeBetter(a, b dedupeItem, policy string) bool {
 		return it.Row.FirstSeen
 	}
 	switch policy {
+	case "smallest":
+		if a.Size != b.Size {
+			return a.Size < b.Size
+		}
+	case "shortest":
+		if la, lb := len(a.Row.FilePath), len(b.Row.FilePath); la != lb {
+			return la < lb
+		}
 	case "largest":
 		if a.Size != b.Size {
 			return a.Size > b.Size
@@ -584,7 +592,7 @@ func applyDedupePolicy(groups []dedupeGroup, policy string, protectedDirs []stri
 	}
 }
 
-func (s *Server) visibleDedupeGroups(groups []dedupeGroup, keepPolicy string, protectedDirs []string) ([]dedupeGroup, dedupeStats) {
+func (s *Server) visibleDedupeGroups(groups []dedupeGroup, keepPolicy string, protectedDirs []string, referenceOnly bool) ([]dedupeGroup, dedupeStats) {
 	stats := dedupeStats{}
 	if len(groups) == 0 {
 		return []dedupeGroup{}, stats
@@ -617,6 +625,23 @@ func (s *Server) visibleDedupeGroups(groups []dedupeGroup, keepPolicy string, pr
 		}
 		if len(items) < 2 {
 			continue
+		}
+		if referenceOnly {
+			hasReference := false
+			for _, item := range items {
+				for _, dir := range protectedDirs {
+					if pathUnderDedupeDir(item.Row.FilePath, dir) {
+						hasReference = true
+						break
+					}
+				}
+				if hasReference {
+					break
+				}
+			}
+			if !hasReference {
+				continue
+			}
 		}
 		tokens := make([]string, 0, len(items))
 		for _, item := range items {
@@ -669,8 +694,9 @@ func (s *Server) handleDedupe(w http.ResponseWriter, r *http.Request) {
 	s.cfgMu.Lock()
 	keepPolicy := s.settings.DedupeKeepPolicy
 	protectedDirs := append([]string(nil), s.settings.DedupeProtectedDirs...)
+	referenceOnly := s.settings.DedupeReferenceOnly
 	s.cfgMu.Unlock()
-	filtered, stats := s.visibleDedupeGroups(groups, keepPolicy, protectedDirs)
+	filtered, stats := s.visibleDedupeGroups(groups, keepPolicy, protectedDirs, referenceOnly)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
 		"engine":        engine,
@@ -678,6 +704,7 @@ func (s *Server) handleDedupe(w http.ResponseWriter, r *http.Request) {
 		"lastScan":      lastScan,
 		"warnings":      warnings,
 		"keepPolicy":    keepPolicy,
+		"referenceOnly": referenceOnly,
 		"protectedDirs": protectedDirs,
 		"groups":        filtered,
 		"stats":         stats,

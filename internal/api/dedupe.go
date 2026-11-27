@@ -180,9 +180,35 @@ func (s *Server) runDedupeScan(ctx context.Context, runner dedupe.Runner, rows [
 	job.Phase = "done"
 }
 
+func coverCandidates(dir, token, sourceID string) []string {
+	var out []string
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return
+		}
+		p := normalizeDedupePath(filepath.Join(dir, name+".jpg"))
+		for _, old := range out {
+			if old == p {
+				return
+			}
+		}
+		out = append(out, p)
+	}
+	// 新缓存按完整 token 命名；老缓存/外部工具常只保留原生 id。
+	add(token)
+	if i := strings.LastIndex(token, "@"); i >= 0 {
+		add(token[i+1:])
+	}
+	if sourceID != "" && sourceID != token {
+		add(sourceID)
+	}
+	return out
+}
+
 func (s *Server) buildDedupeReport(ctx context.Context, runner dedupe.Runner, rows []model.Row) (*dedupeReport, []string, error) {
 	media := make(map[string]*model.Row, len(rows))
-	covers := make(map[string]*model.Row, len(rows))
+	covers := make(map[string]*model.Row, len(rows)*2)
 	for i := range rows {
 		row := &rows[i]
 		if row.Status == "recycled" {
@@ -191,8 +217,10 @@ func (s *Server) buildDedupeReport(ctx context.Context, runner dedupe.Runner, ro
 		if p := normalizeDedupePath(row.FilePath); p != "" {
 			media[p] = row
 		}
-		if row.Token != "" {
-			covers[normalizeDedupePath(filepath.Join(s.paths.Covers, row.Token+".jpg"))] = row
+		for _, p := range coverCandidates(s.paths.Covers, row.Token, row.SourceID) {
+			if _, exists := covers[p]; !exists {
+				covers[p] = row
+			}
 		}
 	}
 
@@ -524,9 +552,11 @@ func (s *Server) handleDedupe(w http.ResponseWriter, r *http.Request) {
 	job := s.dedupeJob
 	groups := []dedupeGroup{}
 	lastScan := ""
+	warnings := []string{}
 	if s.dedupeReport != nil {
 		groups = append(groups, s.dedupeReport.Groups...)
 		lastScan = s.dedupeReport.GeneratedAt
+		warnings = append(warnings, s.dedupeReport.Warnings...)
 	}
 	var jobInfo map[string]any
 	if job != nil {
@@ -548,6 +578,7 @@ func (s *Server) handleDedupe(w http.ResponseWriter, r *http.Request) {
 		"job":         jobInfo,
 		"lastScan":    lastScan,
 		"sensitivity": sensitivity,
+		"warnings":    warnings,
 		"groups":      filtered,
 		"stats":       stats,
 	})

@@ -178,6 +178,7 @@ export type DedupeResponse = {
   }
   lastScan: string
   sensitivity: string
+  warnings?: string[]
   groups: DedupeGroup[]
   stats: { groups: number; items: number; exact: number; high: number; review: number }
 }

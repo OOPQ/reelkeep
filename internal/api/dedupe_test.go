@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/OOPQ/reelkeep/internal/dedupe"
@@ -80,6 +81,16 @@ func TestVisibleDedupeGroupsFiltersRecycledAndIgnored(t *testing.T) {
 	out, _ = s.visibleDedupeGroups(report.Groups)
 	if len(out) != 0 {
 		t.Fatalf("忽略签名应过滤整组: %+v", out)
+	}
+}
+
+func TestCoverCandidatesIncludeNativeName(t *testing.T) {
+	paths := coverCandidates(`C:\cache\covers`, "pektino@abc", "abc")
+	if len(paths) != 2 {
+		t.Fatalf("应生成完整 token 和原生 id 两个封面路径: %v", paths)
+	}
+	if !strings.HasSuffix(paths[0], "pektino@abc.jpg") || !strings.HasSuffix(paths[1], "abc.jpg") {
+		t.Fatalf("封面候选路径不对: %v", paths)
 	}
 }
 

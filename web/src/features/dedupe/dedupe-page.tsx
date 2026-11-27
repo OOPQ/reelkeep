@@ -61,6 +61,7 @@ export function DedupePage() {
   const groups = data?.groups || []
   const job = data?.job
   const running = Boolean(job?.running)
+  const scanWarnings = (job?.warnings?.length ? job.warnings : data?.warnings) || []
 
   React.useEffect(() => {
     if (data?.sensitivity) setSensitivity(data.sensitivity)
@@ -273,6 +274,16 @@ export function DedupePage() {
         </div>
       ) : null}
 
+      {!running && scanWarnings.some(w => w.includes('ffprobe')) ? (
+        <div className="flex items-start gap-2 rounded-[var(--radius-card)] border border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] px-3.5 py-2.5 text-[10px] leading-5 text-[color:var(--muted)]">
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-[color:var(--warning)]" />
+          <span>
+            本次只比较了完全重复和封面，<b className="text-[color:var(--warning)]">相似视频没有扫描</b>：当前 FFmpeg 缺少 ffprobe。
+            到「设置 → FFmpeg 路径」使用自动下载（会同时安装 ffmpeg + ffprobe），或安装完整 FFmpeg 后重新查重。
+          </span>
+        </div>
+      ) : null}
+
       {running ? (
         <div className="rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3.5 py-3">
           <div className="flex items-center justify-between gap-2 text-[10px]">
@@ -285,11 +296,11 @@ export function DedupePage() {
         </div>
       ) : null}
 
-      {job?.warnings?.length ? (
+      {scanWarnings.length ? (
         <details className="rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3.5 py-2.5 text-[9.5px] text-[color:var(--subtle)]">
-          <summary className="cursor-pointer text-[color:var(--muted)]">扫描提示 {job.warnings.length} 条</summary>
+          <summary className="cursor-pointer text-[color:var(--muted)]">扫描提示 {scanWarnings.length} 条</summary>
           <ul className="mt-2 list-disc space-y-1 pl-4">
-            {job.warnings.map((w, i) => <li key={i}>{w}</li>)}
+            {scanWarnings.map((w, i) => <li key={i}>{w}</li>)}
           </ul>
         </details>
       ) : null}

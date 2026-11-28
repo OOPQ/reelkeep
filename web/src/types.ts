@@ -246,6 +246,7 @@ export type AppState = {
   stats: Stats
   sources: Source[]
   media: MediaConfig
+  coverBase?: string
   settings: AppSettings
   rows?: Row[]
   download?: {

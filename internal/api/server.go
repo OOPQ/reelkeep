@@ -143,6 +143,10 @@ type Server struct {
 	rowsRev      int64
 	coverMissing int
 	coverSem     chan struct{}
+	coverMu      sync.Mutex
+	coverHosts   map[string]*coverCircuit
+	mediaPort    int
+	coverPort    int
 
 	scanMu   sync.Mutex
 	cfgMu    sync.Mutex // 串行化设置保存，避免两次保存互相覆盖
@@ -203,6 +207,30 @@ func New(paths config.Paths, st *store.Store, reg *source.Registry, mgr SourceMa
 
 // SetPort 让媒体地址能拼出正确端口。
 func (s *Server) SetPort(p int) { s.port = p }
+
+func (s *Server) SetAssetPorts(mediaPort, coverPort int) {
+	s.mediaPort, s.coverPort = mediaPort, coverPort
+}
+
+// MediaHandler 只承载视频流，独立端口/源，避免封面慢请求占满连接池。
+func (s *Server) MediaHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /media/", s.handleMedia)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+// CoverHandler 只承载封面图片。
+func (s *Server) CoverHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/cover", s.handleCover)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		mux.ServeHTTP(w, r)
+	})
+}
 
 // Port 返回监听端口。
 func (s *Server) Port() int { return s.port }

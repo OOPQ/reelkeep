@@ -87,8 +87,15 @@ export function statusOf(status: string) {
   return STATUS[status] || { label: status || '未知', tone: 'muted' as const }
 }
 
+let coverBase = ''
+
+export function setCoverBase(base?: string) {
+  coverBase = (base || '').replace(/\/$/, '')
+}
+
 export function coverUrl(token: string, full = false) {
-  return `/api/cover?token=${encodeURIComponent(token)}${full ? '&full=1' : ''}`
+  const path = `/api/cover?token=${encodeURIComponent(token)}${full ? '&full=1' : ''}`
+  return coverBase ? `${coverBase}${path}` : path
 }
 
 export function mediaUrl(base: string, key: string, token: string, bust: number) {

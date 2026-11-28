@@ -91,6 +91,23 @@ func waitJob(t *testing.T, s *Server) {
 	t.Fatal("抓取任务超时")
 }
 
+func TestCoverHostCircuit(t *testing.T) {
+	s := &Server{}
+	if !s.coverHostAllowed("bad.example") {
+		t.Fatal("新 host 应允许")
+	}
+	for i := 0; i < 3; i++ {
+		s.coverHostResult("bad.example", false)
+	}
+	if s.coverHostAllowed("bad.example") {
+		t.Fatal("连续失败后应熔断")
+	}
+	s.coverHostResult("good.example", true)
+	if !s.coverHostAllowed("good.example") {
+		t.Fatal("成功 host 不应熔断")
+	}
+}
+
 func TestCoverMissingReturnsPlaceholderImmediately(t *testing.T) {
 	fs := &fakeURLSource{token: "fake@1", newURL: ""}
 	_, _, ts := newP2Server(t, fs, []model.Row{{

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { ChevronDown, Copy, FolderOpen, Minus, Square, X } from 'lucide-react'
 
 import { ProjectSwitcher } from '@/components/project-switcher'
@@ -36,6 +36,22 @@ export function TitleBar() {
   const project = projectNameFromRoot((data?.project as { root?: string } | undefined)?.root)
 
   const windowAction = async (action: 'minimize' | 'maximize' | 'close') => {
+    // 桌面端直接走 Wails 原生窗口调用，不再经过业务 HTTP；
+    // 这样即使封面/媒体请求把同源连接占满，关闭按钮仍然可用。
+    const native = (window as unknown as { wails?: { Window?: { Minimise?: () => void; ToggleMaximise?: () => void; Close?: () => void } } }).wails?.Window
+    if (native) {
+      if (action === 'close') {
+        native.Close?.()
+        return
+      }
+      if (action === 'minimize') {
+        native.Minimise?.()
+        return
+      }
+      native.ToggleMaximise?.()
+      setMaximized(v => !v)
+      return
+    }
     try {
       const res = await fetch('/api/desktop/window', {
         method: 'POST',
@@ -75,6 +91,7 @@ export function TitleBar() {
             title="最小化"
             aria-label="最小化"
             onClick={() => windowAction('minimize')}
+            style={{ '--wails-non-client-region': 'minimize' } as CSSProperties}
             className="grid w-11 place-items-center text-[color:var(--muted)] transition-colors hover:bg-[color:var(--surface-3)] hover:text-[color:var(--foreground)]"
           >
             <Minus className="size-4" />
@@ -84,6 +101,7 @@ export function TitleBar() {
             title={maximized ? '还原' : '最大化'}
             aria-label={maximized ? '还原' : '最大化'}
             onClick={() => windowAction('maximize')}
+            style={{ '--wails-non-client-region': 'maximize' } as CSSProperties}
             className="grid w-11 place-items-center text-[color:var(--muted)] transition-colors hover:bg-[color:var(--surface-3)] hover:text-[color:var(--foreground)]"
           >
             {maximized ? <Copy className="size-3.5" /> : <Square className="size-3.5" />}
@@ -93,6 +111,7 @@ export function TitleBar() {
             title="关闭"
             aria-label="关闭"
             onClick={() => windowAction('close')}
+            style={{ '--wails-non-client-region': 'close' } as CSSProperties}
             className="grid w-11 place-items-center text-[color:var(--muted)] transition-colors hover:bg-[color:var(--danger)] hover:text-white"
           >
             <X className="size-4" />

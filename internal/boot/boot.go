@@ -52,9 +52,10 @@ type Instance struct {
 	Source   *rule.Manager
 	Existing bool
 
-	http *http.Server
-	ln   net.Listener
-	lock *proc.FileLock
+	http  *http.Server
+	extra []*http.Server
+	ln    net.Listener
+	lock  *proc.FileLock
 }
 
 // ResolveProject 决定项目目录并初始化结构（与 CLI 行为一致）。
@@ -209,6 +210,42 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 	_ = os.WriteFile(portFile, []byte(strconv.Itoa(actualPort)), 0o644)
 	srv.SetPort(actualPort)
 
+	mediaPort, coverPort := actualPort, actualPort
+	var extra []*http.Server
+	if mediaLn, p, err := listen(actualPort + 1); err != nil {
+		logf("媒体独立端口启动失败，回退主端口: %v", err)
+	} else {
+		mediaPort = p
+		mediaSrv := &http.Server{
+			Handler:           srv.MediaHandler(),
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		}
+		extra = append(extra, mediaSrv)
+		go func() {
+			if err := mediaSrv.Serve(mediaLn); err != nil && err != http.ErrServerClosed {
+				logf("媒体 HTTP 服务退出: %v", err)
+			}
+		}()
+	}
+	if coverLn, p, err := listen(mediaPort + 1); err != nil {
+		logf("封面独立端口启动失败，回退媒体端口: %v", err)
+	} else {
+		coverPort = p
+		coverSrv := &http.Server{
+			Handler:           srv.CoverHandler(),
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		}
+		extra = append(extra, coverSrv)
+		go func() {
+			if err := coverSrv.Serve(coverLn); err != nil && err != http.ErrServerClosed {
+				logf("封面 HTTP 服务退出: %v", err)
+			}
+		}()
+	}
+	srv.SetAssetPorts(mediaPort, coverPort)
+
 	if err := dl.Start(context.Background()); err != nil {
 		logf("下载器启动失败: %v", err)
 	}
@@ -227,7 +264,7 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 	url := fmt.Sprintf("http://127.0.0.1:%d/", actualPort)
 	inst := &Instance{
 		URL: url, Port: actualPort, Paths: paths, Store: st, Server: srv,
-		Download: dl, Source: mgr, http: httpSrv, ln: ln, lock: lock,
+		Download: dl, Source: mgr, http: httpSrv, extra: extra, ln: ln, lock: lock,
 	}
 	releaseLock = false
 	if installed := mgr.List(); len(installed) > 0 {
@@ -252,6 +289,11 @@ func (i *Instance) Close() {
 	if i.http != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_ = i.http.Shutdown(ctx)
+		cancel()
+	}
+	for _, srv := range i.extra {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = srv.Shutdown(ctx)
 		cancel()
 	}
 	if i.Download != nil {

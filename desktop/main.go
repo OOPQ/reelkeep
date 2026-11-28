@@ -95,8 +95,9 @@ func main() {
 		Frameless:        true,
 		BackgroundColour: application.NewRGB(8, 12, 17),
 		Windows: application.WindowsWindow{
-			Theme:                  application.Dark,
-			NonClientRegionSupport: true,
+			Theme:                      application.Dark,
+			NonClientRegionSupport:     true,
+			WebView2CompositionHosting: true,
 		},
 		URL: inst.URL,
 	})

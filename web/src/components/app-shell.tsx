@@ -29,7 +29,7 @@ import { useLibraryActions } from '@/features/library/use-library-actions'
 import { PreviewDialog } from '@/features/library/preview-dialog'
 import { PreviewProvider, usePreview } from '@/features/preview/preview-provider'
 import { playDownloadChime } from '@/lib/sound'
-import { cn, formatCount, projectNameFromRoot } from '@/lib/utils'
+import { cn, formatCount, projectNameFromRoot, setCoverBase } from '@/lib/utils'
 import { toast } from 'sonner'
 import { IconButton } from '@/components/ui/icon-button'
 import { Button } from '@/components/ui/button'
@@ -213,6 +213,14 @@ function Topbar({ onHelp, onCommand }: { onHelp: () => void; onCommand: () => vo
   const { data, isFetching } = useAppState()
   const qc = useQueryClient()
   const navigate = useNavigate()
+  const coverBase = data?.coverBase
+
+  React.useEffect(() => {
+    if (!coverBase) return
+    setCoverBase(coverBase)
+    // 触发依赖 coverRev 的封面组件重新计算绝对地址（独立封面端口）。
+    useUiStore.getState().bumpCoverRev()
+  }, [coverBase])
 
   return (
     <header className="flex h-[58px] shrink-0 items-center justify-between gap-4 border-b border-[color:var(--border)] px-4">

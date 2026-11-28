@@ -68,16 +68,25 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	s.mu.RUnlock()
 	rows = s.attachTags(rows)
 
+	mediaPort := s.mediaPort
+	if mediaPort <= 0 {
+		mediaPort = s.port
+	}
+	coverPort := s.coverPort
+	if coverPort <= 0 {
+		coverPort = s.port
+	}
 	payload := map[string]any{
-		"ok":       true,
-		"api":      APIVersion,
-		"rev":      rev,
-		"rowsRev":  rowsRev,
-		"stats":    st,
-		"log":      s.logbuf.Last(40),
-		"job":      s.jobInfo(),
-		"download": s.downloadInfo(),
-		"project":  proj,
+		"ok":        true,
+		"api":       APIVersion,
+		"rev":       rev,
+		"rowsRev":   rowsRev,
+		"stats":     st,
+		"log":       s.logbuf.Last(40),
+		"job":       s.jobInfo(),
+		"download":  s.downloadInfo(),
+		"project":   proj,
+		"coverBase": fmt.Sprintf("http://127.0.0.1:%d", coverPort),
 		"settings": map[string]any{
 			"proxy":               cfg.Proxy,
 			"concurrent":          cfg.Concurrent,
@@ -98,7 +107,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		},
 		"sources": s.reg.Enabled(),
 		"media": map[string]any{
-			"base": fmt.Sprintf("http://127.0.0.1:%d/media", s.port),
+			"base": fmt.Sprintf("http://127.0.0.1:%d/media", mediaPort),
 			"key":  key,
 		},
 		"resume":  nil,
@@ -209,6 +218,43 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 
 var coverPlaceholder, _ = base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 
+type coverCircuit struct {
+	failures  int
+	openUntil time.Time
+}
+
+func (s *Server) coverHostAllowed(host string) bool {
+	s.coverMu.Lock()
+	defer s.coverMu.Unlock()
+	if s.coverHosts == nil {
+		s.coverHosts = map[string]*coverCircuit{}
+	}
+	c := s.coverHosts[host]
+	return c == nil || time.Now().After(c.openUntil)
+}
+
+func (s *Server) coverHostResult(host string, ok bool) {
+	s.coverMu.Lock()
+	defer s.coverMu.Unlock()
+	if s.coverHosts == nil {
+		s.coverHosts = map[string]*coverCircuit{}
+	}
+	c := s.coverHosts[host]
+	if c == nil {
+		c = &coverCircuit{}
+		s.coverHosts[host] = c
+	}
+	if ok {
+		c.failures = 0
+		c.openUntil = time.Time{}
+		return
+	}
+	c.failures++
+	if c.failures >= 3 {
+		c.openUntil = time.Now().Add(10 * time.Minute)
+	}
+}
+
 func writeCoverPlaceholder(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Cache-Control", "no-store")
@@ -227,13 +273,25 @@ func (s *Server) cacheCoverAsync(tk, coverURL string) {
 	if _, err := os.Stat(s.coverPath(tk)); err == nil {
 		return
 	}
+	u, err := url.Parse(coverURL)
+	if err != nil || u.Hostname() == "" {
+		_ = os.WriteFile(s.coverPath(tk)+".missing", nil, 0o644)
+		return
+	}
+	host := strings.ToLower(u.Hostname())
+	if !s.coverHostAllowed(host) {
+		_ = os.WriteFile(s.coverPath(tk)+".missing", nil, 0o644)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	b, err := s.fetchImage(ctx, coverURL)
 	if err != nil || len(b) <= 1024 {
+		s.coverHostResult(host, false)
 		_ = os.WriteFile(s.coverPath(tk)+".missing", nil, 0o644)
 		return
 	}
+	s.coverHostResult(host, true)
 	if err := os.MkdirAll(s.paths.Covers, 0o755); err != nil {
 		return
 	}

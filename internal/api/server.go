@@ -142,6 +142,7 @@ type Server struct {
 	rev          int64
 	rowsRev      int64
 	coverMissing int
+	coverSem     chan struct{}
 
 	scanMu   sync.Mutex
 	cfgMu    sync.Mutex // 串行化设置保存，避免两次保存互相覆盖
@@ -196,6 +197,7 @@ func New(paths config.Paths, st *store.Store, reg *source.Registry, mgr SourceMa
 		deleted:       map[string]model.DeletedToken{},
 		snapJobs:      map[string]*snapshotJob{},
 		dedupeIgnores: map[string]bool{},
+		coverSem:      make(chan struct{}, 3),
 	}
 }
 

@@ -200,36 +200,49 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, row.CoverURL, http.StatusFound)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-	b, err := s.fetchImage(ctx, row.CoverURL)
-	if err != nil || len(b) <= 1024 {
-		http.Redirect(w, r, row.CoverURL, http.StatusFound)
+	// 封面缺失时不能在这个同源请求里同步下载：浏览器对同源只有 6 条连接，
+	// 多张慢封面会堵住 /api/state、/media 和标题栏关闭按钮。
+	go s.cacheCoverAsync(tk, row.CoverURL)
+	http.Redirect(w, r, row.CoverURL, http.StatusFound)
+}
+
+// cacheCoverAsync 在后台补齐封面；并发最多 3 个，失败写 .missing 避免反复打源站。
+func (s *Server) cacheCoverAsync(tk, coverURL string) {
+	select {
+	case s.coverSem <- struct{}{}:
+		defer func() { <-s.coverSem }()
+	default:
 		return
 	}
-	if err := os.MkdirAll(s.paths.Covers, 0o755); err == nil {
-		if tmp, terr := os.CreateTemp(s.paths.Covers, "cover-*.tmp"); terr == nil {
-			_, werr := tmp.Write(b)
-			_ = tmp.Close()
-			if werr == nil {
-				_ = os.Rename(tmp.Name(), s.coverPath(tk))
-			} else {
-				_ = os.Remove(tmp.Name())
-			}
-		}
+	if _, err := os.Stat(s.coverPath(tk)); err == nil {
+		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	b, err := s.fetchImage(ctx, coverURL)
+	if err != nil || len(b) <= 1024 {
+		_ = os.WriteFile(s.coverPath(tk)+".missing", nil, 0o644)
+		return
+	}
+	if err := os.MkdirAll(s.paths.Covers, 0o755); err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(s.paths.Covers, "cover-*.tmp")
+	if err != nil {
+		return
+	}
+	if _, err = tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+		return
+	}
+	_ = tmp.Close()
+	if err = os.Rename(tmp.Name(), s.coverPath(tk)); err != nil {
+		_ = os.Remove(tmp.Name())
+		return
+	}
+	_ = os.Remove(s.coverPath(tk) + ".missing")
 	s.makeThumb(tk, s.coverPath(tk))
-	if !full {
-		if tb, terr := os.ReadFile(s.thumbPath(tk)); terr == nil {
-			w.Header().Set("Content-Type", "image/jpeg")
-			w.Header().Set("Cache-Control", "private, max-age=600")
-			_, _ = w.Write(tb)
-			return
-		}
-	}
-	w.Header().Set("Content-Type", http.DetectContentType(b))
-	w.Header().Set("Cache-Control", "private, max-age=600")
-	_, _ = w.Write(b)
 }
 
 func (s *Server) rowByToken(tk string) (model.Row, bool) {

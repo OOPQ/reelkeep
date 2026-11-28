@@ -91,6 +91,28 @@ func waitJob(t *testing.T, s *Server) {
 	t.Fatal("抓取任务超时")
 }
 
+func TestCoverMissingRedirectsImmediately(t *testing.T) {
+	fs := &fakeURLSource{token: "fake@1", newURL: ""}
+	_, _, ts := newP2Server(t, fs, []model.Row{{
+		Token: "fake@cover", Status: "new", CoverURL: "https://example.com/cover.jpg",
+	}})
+	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	start := time.Now()
+	resp, err := client.Get(ts.URL + "/api/cover?token=fake%40cover&full=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("缺封面应 302: %d", resp.StatusCode)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("缺封面不应同步下载阻塞: %v", time.Since(start))
+	}
+}
+
 func TestProbeLinkMedia(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", "1234")

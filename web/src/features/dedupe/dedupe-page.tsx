@@ -194,6 +194,12 @@ export function DedupePage() {
   }
 
   const cancelScan = async () => {
+    const ok = await confirmAction({
+      title: '取消查重',
+      description: '视频指纹扫描取消后，本次已计算的进度不会写入 Czkawka 缓存；下次会从头开始。确定取消？',
+      confirmText: '取消扫描',
+    })
+    if (!ok) return
     setBusy('cancel')
     try {
       await post('/api/dedupe/cancel', {})
@@ -374,7 +380,7 @@ export function DedupePage() {
         <div className="rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3.5 py-3">
           <div className="flex items-center justify-between gap-2 text-[10px]">
             <span className="flex items-center gap-2"><RefreshCw className="size-3.5 animate-spin text-[color:var(--primary-2)]" /> {job?.phase || '扫描中'}</span>
-            <span className="text-[color:var(--subtle)]">首次扫描会计算文件指纹，302 GB 库可能需要较长时间</span>
+            <span className="text-[color:var(--subtle)]">首次视频扫描建议一次跑完；取消不会保存本次指纹进度</span>
           </div>
           <div className="mt-2 h-[5px] overflow-hidden rounded-full bg-[color:color-mix(in_srgb,var(--foreground)_7%,transparent)]">
             <div className="h-full w-1/3 animate-pulse rounded-full bg-[color:var(--primary)]" />

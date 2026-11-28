@@ -184,6 +184,7 @@ qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账
 - 「只看与参考目录重复的组」可把清理范围限制在工作目录与主库/归档之间
 - 扫描结果只作建议，删除统一走回收站；支持「不是重复」忽略，忽略记录存 SQLite，可在查重页「已忽略」里恢复
 - 查重线程数按 CPU 自动选择（最多 8）；首次视频指纹扫描需要遍历整个媒体库，后续使用 Czkawka 缓存
+- 首次视频扫描建议一次跑完：Czkawka 只在扫描完成时写缓存，中途取消会丢失本次指纹进度
 - 首次扫描会计算文件指纹，302 GB 级媒体库可能较慢；Czkawka 自带缓存，后续扫描会快很多
 
 安装 Czkawka CLI：从 [Releases](https://github.com/qarmin/czkawka/releases) 下载 `czkawka_cli`，放到 PATH，或到「设置 → Czkawka CLI 路径」填写完整路径。项目不内置该二进制；Czkawka 为 MIT 协议。

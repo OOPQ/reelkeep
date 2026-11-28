@@ -31,11 +31,23 @@ func TestLinkCandidates(t *testing.T) {
 	if err := st.SetLinkCandidateStatus([]int64{saved[0].ID}, "ignored"); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.SetLinkCandidateStatus([]int64{saved[0].ID}, "queued"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.ResetQueuedLinkCandidates(); err != nil || n != 1 {
+		t.Fatalf("恢复 queued 候选失败: n=%d err=%v", n, err)
+	}
+	if err := st.SetLinkCandidateStatus([]int64{saved[0].ID}, "added"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := st.PruneAddedLinkCandidates("2999-01-01 00:00:00"); err != nil || n != 1 {
+		t.Fatalf("清理 added 候选失败: n=%d err=%v", n, err)
+	}
 	if err := st.DeleteLinkCandidates([]int64{saved[1].ID}); err != nil {
 		t.Fatal(err)
 	}
 	list, _ = st.ListLinkCandidates()
-	if len(list) != 1 || list[0].Status != "ignored" || list[0].Title != "one-new" {
-		t.Fatalf("状态/删除不对: %+v", list)
+	if len(list) != 0 {
+		t.Fatalf("收件箱清理不对: %+v", list)
 	}
 }

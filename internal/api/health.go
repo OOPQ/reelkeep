@@ -15,6 +15,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/dedupe"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/proc"
+	"github.com/OOPQ/reelkeep/internal/scan"
 )
 
 type healthIssue struct {
@@ -84,14 +85,13 @@ func (s *Server) handleHealthScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.RLock()
+	allRows := make([]model.Row, len(s.rows))
+	copy(allRows, s.rows)
 	rows := make([]model.Row, 0, len(s.rows))
-	known := make(map[string]bool, len(s.rows))
 	byPath := make(map[string]model.Row, len(s.rows))
 	for _, row := range s.rows {
 		if strings.TrimSpace(row.FilePath) != "" {
-			key := normalizeDedupePath(row.FilePath)
-			known[key] = true
-			byPath[key] = row
+			byPath[normalizeDedupePath(row.FilePath)] = row
 		}
 		if row.Status != "recycled" && strings.TrimSpace(row.FilePath) != "" {
 			rows = append(rows, row)
@@ -101,17 +101,9 @@ func (s *Server) handleHealthScan(w http.ResponseWriter, r *http.Request) {
 	s.mu.RUnlock()
 
 	report := healthReport{ScannedAt: time.Now().Format("2006-01-02 15:04:05"), Deep: body.Deep, Issues: []healthIssue{}, Orphans: []healthOrphan{}}
-	for _, f := range walkMP4(contentDir, 4) {
-		if known[normalizeDedupePath(f)] {
-			continue
-		}
-		st, err := os.Stat(f)
-		if err != nil || st.IsDir() || st.Size() == 0 {
-			continue
-		}
+	for _, f := range scan.Orphans(contentDir, allRows) {
 		report.Orphans = append(report.Orphans, healthOrphan{
-			Path: f, Name: filepath.Base(f), Size: st.Size(),
-			Date: st.ModTime().Format("2006-01-02 15:04:05"),
+			Path: f.File, Name: f.Name, Size: f.Size, Date: f.Date,
 		})
 	}
 	var probeCandidates []model.Row
@@ -243,8 +235,8 @@ func (s *Server) handleHealthScan(w http.ResponseWriter, r *http.Request) {
 						continue
 					}
 					detail := "文件损坏"
-					if b.Error != "" {
-						detail += "：" + b.Error
+					if msg := b.Detail(); msg != "" {
+						detail += "：" + msg
 					}
 					report.Issues = append(report.Issues, healthIssue{
 						Token: row.Token, Title: row.Title, Source: row.Source, FilePath: row.FilePath,

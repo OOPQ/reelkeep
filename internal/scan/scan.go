@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -132,6 +133,29 @@ func Build(dir string) Index {
 		return nil
 	})
 	return idx
+}
+
+// OrphansFromIndex 返回媒体目录里没有任何行 FilePath 指向的 mp4。
+// 孤儿判断必须按完整路径，不能只看 token/UID 文件名，否则 source_id 命名的文件会误报。
+func OrphansFromIndex(idx Index, rows []model.Row) []Entry {
+	known := make(map[string]bool, len(rows))
+	for i := range rows {
+		if p := strings.TrimSpace(rows[i].FilePath); p != "" {
+			known[pathKey(p)] = true
+		}
+	}
+	out := make([]Entry, 0)
+	for _, e := range idx.Paths {
+		if !known[pathKey(e.File)] {
+			out = append(out, e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].File < out[j].File })
+	return out
+}
+
+func Orphans(dir string, rows []model.Row) []Entry {
+	return OrphansFromIndex(Build(dir), rows)
 }
 
 // SourceKeys 返回一个台账行可能对应的文件名（小写，不含扩展名）：

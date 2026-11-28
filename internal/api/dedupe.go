@@ -727,8 +727,15 @@ func (s *Server) handleDedupeScan(w http.ResponseWriter, r *http.Request) {
 	if cfg.FFmpegPath != "" {
 		ffmpegDir = filepath.Dir(cfg.FFmpegPath)
 	}
+	threads := runtime.NumCPU()
+	if threads > 8 {
+		threads = 8
+	}
+	if threads < 2 {
+		threads = 2
+	}
 	runner := dedupe.Runner{
-		Path: path, FFmpegDir: ffmpegDir, Threads: 2,
+		Path: path, FFmpegDir: ffmpegDir, Threads: threads,
 		WorkDir: filepath.Join(s.paths.DataDir, "dedupe"),
 	}
 	s.dedupeMu.Lock()
@@ -761,6 +768,33 @@ func (s *Server) handleDedupeCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	job.Cancel()
 	job.Phase = "取消中"
+	s.dedupeMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleDedupeIgnored(w http.ResponseWriter, r *http.Request) {
+	items, err := s.st.ListDedupeIgnoreRecords()
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
+}
+
+func (s *Server) handleDedupeUnignore(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Signature string `json:"signature"`
+	}
+	if err := decodeJSON(r, &body); err != nil || strings.TrimSpace(body.Signature) == "" {
+		bad(w, "signature 为空")
+		return
+	}
+	if err := s.st.DeleteDedupeIgnore(body.Signature); err != nil {
+		bad(w, err.Error())
+		return
+	}
+	s.dedupeMu.Lock()
+	delete(s.dedupeIgnores, body.Signature)
 	s.dedupeMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

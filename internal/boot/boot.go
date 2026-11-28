@@ -136,6 +136,16 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 		return nil, fmt.Errorf("打开数据库失败: %w", err)
 	}
 	cleanup := func() { _ = st.Close() }
+	if n, err := st.ResetQueuedLinkCandidates(); err != nil {
+		logf("恢复收件箱候选状态失败: %v", err)
+	} else if n > 0 {
+		logf("已恢复 %d 条中断的收件箱候选", n)
+	}
+	if n, err := st.PruneAddedLinkCandidates(time.Now().AddDate(0, 0, -30).Format("2006-01-02 15:04:05")); err != nil {
+		logf("清理已入库候选失败: %v", err)
+	} else if n > 0 {
+		logf("已清理 %d 条 30 天前的已入库候选", n)
+	}
 	if info, made, err := backup.Auto(paths, st); err != nil {
 		logf("自动备份数据库失败: %v", err)
 	} else if made {

@@ -442,20 +442,7 @@ func statsFrom(rows []model.Row, idx scan.Index, coverMissing int, ledgerPath, c
 	if st.ByRes == nil {
 		st.ByRes = []ResCount{}
 	}
-	orphans := make([]scan.Entry, 0, len(idx.Files))
-	ledger := make(map[string]bool, len(rows)*2)
-	for i := range rows {
-		ledger[strings.ToLower(rows[i].Token)] = true
-		// 媒体文件以稳定 uid 命名，孤儿判断要把 uid 也算进台账
-		if uid := model.MediaUID(rows[i].Source, rows[i].SourceID, rows[i].Token); uid != "" {
-			ledger[strings.ToLower(uid)] = true
-		}
-	}
-	for k, f := range idx.Files {
-		if !ledger[k] {
-			orphans = append(orphans, f)
-		}
-	}
+	orphans := scan.OrphansFromIndex(idx, rows)
 	st.OrphanCount = len(orphans)
 	if len(orphans) > 30 {
 		orphans = orphans[:30]
@@ -668,6 +655,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dedupe/scan", s.handleDedupeScan)
 	mux.HandleFunc("POST /api/dedupe/cancel", s.handleDedupeCancel)
 	mux.HandleFunc("POST /api/dedupe/ignore", s.handleDedupeIgnore)
+	mux.HandleFunc("GET /api/dedupe/ignored", s.handleDedupeIgnored)
+	mux.HandleFunc("POST /api/dedupe/unignore", s.handleDedupeUnignore)
 	mux.HandleFunc("POST /api/ffmpeg/install", s.handleFFmpegInstall)
 	mux.HandleFunc("POST /api/collections", s.handleCollectionsWrite)
 	mux.HandleFunc("POST /api/log", s.handleClientLog)

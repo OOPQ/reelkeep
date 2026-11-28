@@ -406,6 +406,30 @@ func (s *Store) MetaSet(key, value string) error {
 	return err
 }
 
+type DedupeIgnore struct {
+	Signature string `json:"signature"`
+	Tokens    string `json:"tokens"`
+	CreatedAt string `json:"createdAt"`
+}
+
+// ListDedupeIgnoreRecords 返回已忽略分组的明细，供 UI 恢复。
+func (s *Store) ListDedupeIgnoreRecords() ([]DedupeIgnore, error) {
+	rows, err := s.db.Query("SELECT signature,tokens,created_at FROM dedupe_ignores ORDER BY created_at DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]DedupeIgnore, 0)
+	for rows.Next() {
+		var it DedupeIgnore
+		if err := rows.Scan(&it.Signature, &it.Tokens, &it.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
 // LoadDedupeIgnores 返回被标记为「不是重复」的分组签名。
 func (s *Store) LoadDedupeIgnores() (map[string]bool, error) {
 	rows, err := s.db.Query("SELECT signature FROM dedupe_ignores")

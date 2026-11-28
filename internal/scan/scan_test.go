@@ -136,6 +136,21 @@ func TestSourceKeys(t *testing.T) {
 	}
 }
 
+func TestOrphansFromIndexUsesFilePath(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.mp4")
+	b := filepath.Join(dir, "b.mp4")
+	idx := Index{Paths: map[string]Entry{
+		pathKey(a): {File: a, Name: "a.mp4"},
+		pathKey(b): {File: b, Name: "b.mp4"},
+	}}
+	rows := []model.Row{{Token: "pektino@a", FilePath: a}}
+	orphans := OrphansFromIndex(idx, rows)
+	if len(orphans) != 1 || orphans[0].File != b {
+		t.Fatalf("孤儿应按 FilePath 判断: %+v", orphans)
+	}
+}
+
 func TestApplyMatchesExistingFilePath(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "custom-name.mp4")

@@ -16,9 +16,22 @@ import (
 )
 
 type BrokenFile struct {
-	Path  string `json:"path"`
-	Size  int64  `json:"size"`
-	Error string `json:"error,omitempty"`
+	Path   string            `json:"path"`
+	Size   int64             `json:"size"`
+	Error  string            `json:"error,omitempty"`
+	Errors map[string]string `json:"errors,omitempty"`
+}
+
+func (b BrokenFile) Detail() string {
+	if b.Error != "" {
+		return b.Error
+	}
+	for _, v := range b.Errors {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 type BadExtension struct {

@@ -1,6 +1,9 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -8,6 +11,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/dedupe"
 	"github.com/OOPQ/reelkeep/internal/model"
+	"github.com/OOPQ/reelkeep/internal/store"
 )
 
 func testBucket(tokens ...string) *tokenBucket {
@@ -114,6 +118,36 @@ func TestCoverCandidatesIncludeNativeName(t *testing.T) {
 	}
 	if !strings.HasSuffix(paths[0], "pektino@abc.jpg") || !strings.HasSuffix(paths[1], "abc.jpg") {
 		t.Fatalf("封面候选路径不对: %v", paths)
+	}
+}
+
+func TestDedupeIgnoreEndpoints(t *testing.T) {
+	fs := &fakeURLSource{token: "fake@1", newURL: ""}
+	_, st, ts := newP2Server(t, fs, nil)
+	if err := st.SaveDedupeIgnore("sig-1", `["a","b"]`); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(ts.URL + "/api/dedupe/ignored")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Items []store.DedupeIgnore `json:"items"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&list)
+	_ = resp.Body.Close()
+	if len(list.Items) != 1 || list.Items[0].Signature != "sig-1" {
+		t.Fatalf("忽略列表不对: %+v", list)
+	}
+	body, _ := json.Marshal(map[string]any{"signature": "sig-1"})
+	resp, err = http.Post(ts.URL+"/api/dedupe/unignore", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	ok, err := st.LoadDedupeIgnores()
+	if err != nil || ok["sig-1"] {
+		t.Fatalf("恢复忽略失败: %v %+v", err, ok)
 	}
 }
 

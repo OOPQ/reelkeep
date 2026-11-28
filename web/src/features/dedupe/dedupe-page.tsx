@@ -49,6 +49,8 @@ export function DedupePage() {
   const [keepPolicy, setKeepPolicy] = React.useState('resolution')
   const [referenceOnly, setReferenceOnly] = React.useState(false)
   const [protectOpen, setProtectOpen] = React.useState(false)
+  const [ignoredOpen, setIgnoredOpen] = React.useState(false)
+  const [ignoredItems, setIgnoredItems] = React.useState<{ signature: string; tokens: string; createdAt: string }[]>([])
   const [protectedText, setProtectedText] = React.useState('')
 
   const query = useQuery<DedupeResponse>({
@@ -139,6 +141,29 @@ export function DedupePage() {
     } catch (e) {
       toast.error((e as Error).message)
       await qc.invalidateQueries({ queryKey: ['dedupe'] })
+    }
+  }
+
+  const openIgnored = async () => {
+    try {
+      const res = await fetch('/api/dedupe/ignored', { cache: 'no-store' })
+      const data = await res.json() as { items?: typeof ignoredItems }
+      setIgnoredItems(data.items || [])
+      setIgnoredOpen(true)
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  const unignore = async (signature: string) => {
+    try {
+      const r = await post<{ ok: boolean; error?: string }>('/api/dedupe/unignore', { signature })
+      if (!r.ok) throw new Error(r.error || '恢复失败')
+      setIgnoredItems(prev => prev.filter(i => i.signature !== signature))
+      toast.success('已恢复，下次扫描会重新出现')
+      await qc.invalidateQueries({ queryKey: ['dedupe'] })
+    } catch (e) {
+      toast.error((e as Error).message)
     }
   }
 
@@ -286,6 +311,7 @@ export function DedupePage() {
           <Button size="sm" variant="ghost" asChild>
             <Link to="/settings"><Settings2 className="size-3.5" /> 设置</Link>
           </Button>
+          <Button size="sm" variant="ghost" onClick={() => void openIgnored()}><ShieldCheck className="size-3.5" /> 已忽略</Button>
         </div>
       </div>
 
@@ -503,6 +529,33 @@ export function DedupePage() {
               placeholder={'D:\\project\\pektino-project\\media\\keep\nD:\\backup\\favorites'}
               className="mt-2 w-full resize-y rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-2 font-mono text-[10px] leading-5 text-[color:var(--foreground)] outline-none focus:border-[color:var(--border-strong)]"
             />
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={ignoredOpen} onOpenChange={setIgnoredOpen}>
+        <DialogContent
+          title="已忽略的重复组"
+          description="恢复后下次扫描会重新显示"
+          className="max-w-[620px]"
+        >
+          <div className="max-h-[55vh] space-y-2 overflow-auto p-4">
+            {ignoredItems.length === 0 ? (
+              <div className="py-8 text-center text-[10px] text-[color:var(--subtle)]">没有已忽略的重复组</div>
+            ) : ignoredItems.map(item => {
+              let tokens = item.tokens
+              try { tokens = (JSON.parse(item.tokens) as string[]).join(' · ') } catch { }
+              return (
+                <div key={item.signature} className="flex items-start gap-2 rounded-lg border border-[color:var(--border)] px-2.5 py-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-mono text-[9px] text-[color:var(--subtle)]" title={item.signature}>{item.signature}</div>
+                    <div className="mt-1 text-[10px] text-[color:var(--muted)]">{tokens || '—'}</div>
+                    <div className="mt-0.5 text-[8.5px] text-[color:var(--subtle)]">{item.createdAt}</div>
+                  </div>
+                  <Button size="sm" variant="outline" className="h-7 shrink-0 text-[9px]" onClick={() => void unignore(item.signature)}>恢复</Button>
+                </div>
+              )
+            })}
           </div>
         </DialogContent>
       </Dialog>

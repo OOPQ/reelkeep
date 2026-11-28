@@ -86,6 +86,23 @@ func (s *Store) SetLinkCandidateStatus(ids []int64, status string) error {
 	return err
 }
 
+func (s *Store) ResetQueuedLinkCandidates() (int64, error) {
+	res, err := s.db.Exec(`UPDATE link_candidates SET status='pending', updated_at=? WHERE status='queued'`,
+		time.Now().Format("2006-01-02 15:04:05"))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+func (s *Store) PruneAddedLinkCandidates(before string) (int64, error) {
+	res, err := s.db.Exec(`DELETE FROM link_candidates WHERE status='added' AND updated_at < ?`, before)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func (s *Store) SetLinkCandidateStatusByURLs(urls []string, status string) error {
 	if len(urls) == 0 {
 		return nil

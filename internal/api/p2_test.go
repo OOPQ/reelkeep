@@ -91,7 +91,7 @@ func waitJob(t *testing.T, s *Server) {
 	t.Fatal("抓取任务超时")
 }
 
-func TestCoverMissingRedirectsImmediately(t *testing.T) {
+func TestCoverMissingReturnsPlaceholderImmediately(t *testing.T) {
 	fs := &fakeURLSource{token: "fake@1", newURL: ""}
 	_, _, ts := newP2Server(t, fs, []model.Row{{
 		Token: "fake@cover", Status: "new", CoverURL: "https://example.com/cover.jpg",
@@ -105,8 +105,8 @@ func TestCoverMissingRedirectsImmediately(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("缺封面应 302: %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("X-Cover-Placeholder") != "1" {
+		t.Fatalf("缺封面应返回占位图: %d %q", resp.StatusCode, resp.Header.Get("X-Cover-Placeholder"))
 	}
 	if time.Since(start) > time.Second {
 		t.Fatalf("缺封面不应同步下载阻塞: %v", time.Since(start))

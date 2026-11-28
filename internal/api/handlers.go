@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -197,13 +198,22 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := os.Stat(s.coverPath(tk) + ".missing"); err == nil {
-		http.Redirect(w, r, row.CoverURL, http.StatusFound)
+		writeCoverPlaceholder(w)
 		return
 	}
-	// 封面缺失时不能在这个同源请求里同步下载：浏览器对同源只有 6 条连接，
-	// 多张慢封面会堵住 /api/state、/media 和标题栏关闭按钮。
+	// 封面缺失时不能在这个同源请求里同步下载，也不能 302 到可能超时的远端：
+	// 浏览器会一直保留这个图片请求，占满同源连接，拖死 /media 和关闭按钮。
 	go s.cacheCoverAsync(tk, row.CoverURL)
-	http.Redirect(w, r, row.CoverURL, http.StatusFound)
+	writeCoverPlaceholder(w)
+}
+
+var coverPlaceholder, _ = base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+
+func writeCoverPlaceholder(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Cover-Placeholder", "1")
+	_, _ = w.Write(coverPlaceholder)
 }
 
 // cacheCoverAsync 在后台补齐封面；并发最多 3 个，失败写 .missing 避免反复打源站。

@@ -247,6 +247,7 @@ export type AppState = {
   sources: Source[]
   media: MediaConfig
   coverBase?: string
+  coverQueue?: { pending?: number; failed?: number }
   settings: AppSettings
   rows?: Row[]
   download?: {

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -113,6 +112,9 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"resume":  nil,
 		"metrics": s.metrics.snapshot(time.Since(s.started).Minutes()),
 	}
+	if pending, failed, err := s.st.CoverTaskCounts(); err == nil {
+		payload["coverQueue"] = map[string]int{"pending": pending, "failed": failed}
+	}
 	if includeRows {
 		payload["rows"] = rows
 	}
@@ -174,6 +176,9 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 		candidates = append(candidates, filepath.Join(s.paths.Thumbs, tk+".jpg"))
 	}
 	candidates = append(candidates, filepath.Join(s.paths.Covers, tk+".jpg"))
+	if _, err := os.Stat(s.coverPath(tk)); err == nil {
+		_ = os.Remove(s.coverPath(tk) + ".missing")
+	}
 	// 用户指定了「用时间轴快照当封面」时优先
 	if name := s.readCoverMap()[tk]; name != "" {
 		p := filepath.Join(s.paths.Snapshots, name)
@@ -212,7 +217,7 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 	}
 	// 封面缺失时不能在这个同源请求里同步下载，也不能 302 到可能超时的远端：
 	// 浏览器会一直保留这个图片请求，占满同源连接，拖死 /media 和关闭按钮。
-	go s.cacheCoverAsync(tk, row.CoverURL)
+	go s.EnqueueCoverTask(tk, row.CoverURL)
 	writeCoverPlaceholder(w)
 }
 
@@ -260,57 +265,6 @@ func writeCoverPlaceholder(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Cover-Placeholder", "1")
 	_, _ = w.Write(coverPlaceholder)
-}
-
-// cacheCoverAsync 在后台补齐封面；并发最多 3 个，失败写 .missing 避免反复打源站。
-func (s *Server) cacheCoverAsync(tk, coverURL string) {
-	select {
-	case s.coverSem <- struct{}{}:
-		defer func() { <-s.coverSem }()
-	default:
-		return
-	}
-	if _, err := os.Stat(s.coverPath(tk)); err == nil {
-		return
-	}
-	u, err := url.Parse(coverURL)
-	if err != nil || u.Hostname() == "" {
-		_ = os.WriteFile(s.coverPath(tk)+".missing", nil, 0o644)
-		return
-	}
-	host := strings.ToLower(u.Hostname())
-	if !s.coverHostAllowed(host) {
-		_ = os.WriteFile(s.coverPath(tk)+".missing", nil, 0o644)
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	b, err := s.fetchImage(ctx, coverURL)
-	if err != nil || len(b) <= 1024 {
-		s.coverHostResult(host, false)
-		_ = os.WriteFile(s.coverPath(tk)+".missing", nil, 0o644)
-		return
-	}
-	s.coverHostResult(host, true)
-	if err := os.MkdirAll(s.paths.Covers, 0o755); err != nil {
-		return
-	}
-	tmp, err := os.CreateTemp(s.paths.Covers, "cover-*.tmp")
-	if err != nil {
-		return
-	}
-	if _, err = tmp.Write(b); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
-		return
-	}
-	_ = tmp.Close()
-	if err = os.Rename(tmp.Name(), s.coverPath(tk)); err != nil {
-		_ = os.Remove(tmp.Name())
-		return
-	}
-	_ = os.Remove(s.coverPath(tk) + ".missing")
-	s.makeThumb(tk, s.coverPath(tk))
 }
 
 func (s *Server) rowByToken(tk string) (model.Row, bool) {

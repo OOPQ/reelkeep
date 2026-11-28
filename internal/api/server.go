@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -142,7 +143,8 @@ type Server struct {
 	rev          int64
 	rowsRev      int64
 	coverMissing int
-	coverSem     chan struct{}
+	coverWake    chan struct{}
+	coverCancel  context.CancelFunc
 	coverMu      sync.Mutex
 	coverHosts   map[string]*coverCircuit
 	mediaPort    int
@@ -201,7 +203,7 @@ func New(paths config.Paths, st *store.Store, reg *source.Registry, mgr SourceMa
 		deleted:       map[string]model.DeletedToken{},
 		snapJobs:      map[string]*snapshotJob{},
 		dedupeIgnores: map[string]bool{},
-		coverSem:      make(chan struct{}, 3),
+		coverWake:     make(chan struct{}, 1),
 	}
 }
 

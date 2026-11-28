@@ -199,6 +199,7 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 		cleanup()
 		return nil, fmt.Errorf("启动失败: %w", err)
 	}
+	srv.StartCoverWorker(ctx)
 	dl.SetOnRow(srv.ReloadRow)
 
 	ln, actualPort, err := listen(port)
@@ -285,6 +286,9 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 func (i *Instance) Close() {
 	if i == nil || i.Existing {
 		return
+	}
+	if i.Server != nil {
+		i.Server.StopCoverWorker()
 	}
 	if i.http != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

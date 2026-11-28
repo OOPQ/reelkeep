@@ -77,6 +77,7 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 - 升级程序不动数据；换项目 = 换一个目录
 - 路径支持中文和空格；不要把项目放在 OneDrive / 坚果云 / 网络盘（SQLite WAL 可能损坏，启动时会警告）
 - 运行期控制面、视频流、封面分别监听独立 loopback 端口；媒体/封面慢请求不会占满列表和窗口控制的连接
+- 封面任务持久化在 `cover_tasks`：远端失败会回退到视频第一帧，按 host 熔断并指数退避重试
 - Windows 自定义标题栏启用 WebView2 原生非客户区，关闭/最小化/最大化由系统窗口命中测试处理
 - 首次运行会读取旧版 `%APPDATA%\pektino\projects.json`，自动打开你原来的项目
 

@@ -252,6 +252,17 @@ CREATE TABLE IF NOT EXISTS link_candidates (
   updated_at   TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_link_candidates_status ON link_candidates(status, id);
+CREATE TABLE IF NOT EXISTS cover_tasks (
+  token       TEXT PRIMARY KEY,
+  url         TEXT DEFAULT '',
+  status      TEXT DEFAULT 'pending',
+  attempts    INTEGER DEFAULT 0,
+  next_at     TEXT DEFAULT '',
+  last_error  TEXT DEFAULT '',
+  created_at  TEXT DEFAULT '',
+  updated_at  TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_cover_tasks_pending ON cover_tasks(status, next_at);
 
 CREATE TABLE IF NOT EXISTS app_meta (
   key   TEXT PRIMARY KEY,

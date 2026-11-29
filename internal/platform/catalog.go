@@ -22,6 +22,7 @@ type Platform struct {
 	Auth          string         `json:"auth,omitempty"` // none | optional | required
 	Capabilities  []string       `json:"capabilities,omitempty"`
 	DefaultCharts []DefaultChart `json:"defaultCharts,omitempty"`
+	Featured      bool           `json:"featured,omitempty"`
 }
 
 type Info struct {
@@ -106,15 +107,92 @@ func Find(id string) (Platform, bool) {
 	id = strings.ToLower(strings.TrimSpace(id))
 	for _, p := range Catalog() {
 		if p.ID == id || hasAlias(p, id) {
+			p.Featured = true
 			return p, true
 		}
 	}
 	return Platform{}, false
 }
 
+func FindIn(list []Platform, id string) (Platform, bool) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	for _, p := range list {
+		if p.ID == id || hasAlias(p, id) {
+			return p, true
+		}
+	}
+	return Platform{}, false
+}
+
+// Merge 把 yt-dlp 枚举出的站点和精选目录合并；精选平台排在最前。
+func Merge(curated []Platform, extractors []string) []Platform {
+	for i := range curated {
+		curated[i].Featured = true
+	}
+	skip := map[string]bool{}
+	for _, p := range curated {
+		skip[p.ID] = true
+		for _, a := range p.Aliases {
+			skip[strings.ToLower(a)] = true
+		}
+	}
+	seen := map[string]bool{}
+	out := append([]Platform{}, curated...)
+	for _, raw := range extractors {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if i := strings.IndexByte(raw, ':'); i > 0 {
+			raw = raw[:i]
+		}
+		id := normalizeID(raw)
+		switch id {
+		case "", "generic", "html5", "file", "openalgo", "default":
+			continue
+		}
+		if skip[id] || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, Platform{
+			ID: id, Name: strings.TrimSpace(raw), Engine: "ytdlp",
+			Description: "yt-dlp 支持 · 单链接", Capabilities: []string{"detail", "download"},
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Featured != out[j].Featured {
+			return out[i].Featured
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out
+}
+
+func normalizeID(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '-' || r == '_' || r == '.':
+			b.WriteRune(r)
+		default:
+			if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
+				b.WriteByte('-')
+			}
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
 func Filter(q string) []Platform {
+	return FilterList(Catalog(), q)
+}
+
+func FilterList(all []Platform, q string) []Platform {
 	q = strings.ToLower(strings.TrimSpace(q))
-	all := Catalog()
 	if q == "" {
 		return all
 	}
@@ -139,7 +217,7 @@ func Filter(q string) []Platform {
 				total += 50
 			case strings.Contains(desc, term):
 				total += 5
-			case subsequence(name+" "+aliases+" "+id, term):
+			case len(term) >= 3 && len(name+" "+aliases+" "+id) <= len(term)*3 && subsequence(name+" "+aliases+" "+id, term):
 				total += 1
 			default:
 				ok = false
@@ -153,6 +231,9 @@ func Filter(q string) []Platform {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].p.Featured != out[j].p.Featured {
+			return out[i].p.Featured
+		}
 		if out[i].score != out[j].score {
 			return out[i].score > out[j].score
 		}

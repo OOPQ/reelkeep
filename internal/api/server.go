@@ -18,6 +18,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/download"
 	"github.com/OOPQ/reelkeep/internal/model"
+	platformpkg "github.com/OOPQ/reelkeep/internal/platform"
 	rankpkg "github.com/OOPQ/reelkeep/internal/rank"
 	"github.com/OOPQ/reelkeep/internal/scan"
 	"github.com/OOPQ/reelkeep/internal/source"
@@ -170,6 +171,10 @@ type Server struct {
 	dedupeReport  *dedupeReport
 	dedupeIgnores map[string]bool
 	dedupeEngine  dedupeEngineInfo
+
+	platformMu   sync.Mutex
+	platformList []platformpkg.Platform
+	platformAt   time.Time
 
 	snapMu   sync.Mutex
 	snapJobs map[string]*snapshotJob

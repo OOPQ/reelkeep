@@ -39,7 +39,9 @@
 - 新增可枚举榜单目录与模糊搜索：Bilibili 全站/原创/分区榜、已配置的 yt-dlp 列表源
 - 新增在线发现：输入关键词搜索 YouTube，提取未添加的频道并直接建榜
 - 新增产品级支持平台目录：TikTok/YouTube/Bilibili/Vimeo 等未配置时也能搜索并一键引入
-- 引入平台自动创建默认榜单；Twitch/X/Instagram 等仅单链接平台会明确标注
+- 平台目录扩展为 yt-dlp 全量 extractor（约 1300+），精选平台置顶并标记“推荐”
+- 平台搜索支持分页/加载更多/全部；引入平台自动创建默认榜单
+- Twitch/X/Instagram 等仅单链接平台会明确标注
 - 榜单封面改为 16:9 缩略图，不再使用方形裁切
 - 新增 `engine` / `origin` 元数据：ytdlp / rule / web / local，provider / imported / builtin
 - 新下载按 `media/<engine>/<provider>/<uid>.mp4` 分层；旧任务 engine 为空时保持旧路径

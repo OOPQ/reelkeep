@@ -68,6 +68,7 @@ type PlatformInfo = {
   installed: boolean
   configured: boolean
   chartCount: number
+  featured?: boolean
 }
 
 async function fetchJSON<T>(path: string): Promise<T> {
@@ -112,6 +113,7 @@ export function ChartsPage() {
   const [catalogQuery, setCatalogQuery] = React.useState('')
   const [discoverOn, setDiscoverOn] = React.useState(false)
   const [platformBusy, setPlatformBusy] = React.useState('')
+  const [platformLimit, setPlatformLimit] = React.useState(50)
 
   const chartsQuery = useQuery<{ ok: boolean; charts: ChartInfo[] }>({
     queryKey: ['charts'],
@@ -123,9 +125,12 @@ export function ChartsPage() {
     queryFn: () => fetchJSON(`/api/chart-catalog?q=${encodeURIComponent(catalogQuery)}`),
     enabled: customOpen,
   })
-  const platforms = useQuery<{ ok: boolean; platforms: PlatformInfo[] }>({
-    queryKey: ['platforms', catalogQuery],
-    queryFn: () => fetchJSON(`/api/platforms?q=${encodeURIComponent(catalogQuery)}`),
+  const platforms = useQuery<{ ok: boolean; platforms: PlatformInfo[]; total: number }>({
+    queryKey: ['platforms', catalogQuery, platformLimit],
+    queryFn: () =>
+      fetchJSON(
+        `/api/platforms?q=${encodeURIComponent(catalogQuery)}&offset=0&limit=${platformLimit}`,
+      ),
     enabled: customOpen,
   })
   const discover = useQuery<{ ok: boolean; items: CatalogItem[]; error?: string }>({
@@ -384,6 +389,7 @@ export function ChartsPage() {
               onChange={e => {
                 setCatalogQuery(e.target.value)
                 setDiscoverOn(false)
+                setPlatformLimit(50)
               }}
               placeholder="搜索支持的平台/榜单，如 B站、动画、YouTube"
               autoFocus
@@ -398,45 +404,72 @@ export function ChartsPage() {
             >
               {discover.isFetching ? '搜索网络中…' : '在线搜索 YouTube 频道'}
             </Button>
-            <div className="max-h-40 space-y-1 overflow-auto border-t border-[color:var(--border)] pt-2">
-              <div className="text-[9px] uppercase tracking-[.7px] text-[color:var(--subtle)]">平台</div>
+            <div className="max-h-60 space-y-1 overflow-auto border-t border-[color:var(--border)] pt-2">
+              <div className="flex items-center justify-between">
+                <div className="text-[9px] uppercase tracking-[.7px] text-[color:var(--subtle)]">平台</div>
+                <div className="text-[9px] text-[color:var(--subtle)]">
+                  {platforms.data ? `${platforms.data.platforms.length}/${platforms.data.total}` : ''}
+                </div>
+              </div>
               {platforms.isLoading ? (
                 <div className="p-2 text-[10px] text-[color:var(--subtle)]">加载平台…</div>
               ) : (platforms.data?.platforms || []).length === 0 ? (
                 <div className="p-2 text-[10px] text-[color:var(--subtle)]">没有匹配的平台</div>
               ) : (
-                (platforms.data?.platforms || []).map(p => (
-                  <div
-                    key={p.id}
-                    className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[color:var(--surface-2)]"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1">
-                        <span className="truncate text-[11px]">{p.name}</span>
-                        {p.installed ? (
-                          <Badge tone="ok">已引入</Badge>
-                        ) : p.configured ? (
-                          <Badge tone="muted">已配置</Badge>
-                        ) : null}
-                        {p.auth === 'required' ? <Badge tone="bad">需登录</Badge> : null}
-                      </div>
-                      <div className="truncate text-[9px] text-[color:var(--subtle)]">
-                        {p.defaultCharts?.length
-                          ? `默认 ${p.defaultCharts.length} 个榜单`
-                          : '仅支持单条链接'}
-                        {p.chartCount ? ` · 当前 ${p.chartCount} 个` : ''}
-                      </div>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant={p.installed ? 'ghost' : 'outline'}
-                      disabled={p.installed || platformBusy === p.id}
-                      onClick={() => void installPlatform(p)}
+                <>
+                  {(platforms.data?.platforms || []).map(p => (
+                    <div
+                      key={p.id}
+                      className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[color:var(--surface-2)]"
                     >
-                      {p.installed ? '已引入' : platformBusy === p.id ? '引入中…' : '引入'}
-                    </Button>
-                  </div>
-                ))
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1">
+                          {p.featured ? <Badge tone="new">推荐</Badge> : null}
+                          <span className="truncate text-[11px]">{p.name}</span>
+                          {p.installed ? (
+                            <Badge tone="ok">已引入</Badge>
+                          ) : p.configured ? (
+                            <Badge tone="muted">已配置</Badge>
+                          ) : null}
+                          {p.auth === 'required' ? <Badge tone="bad">需登录</Badge> : null}
+                        </div>
+                        <div className="truncate text-[9px] text-[color:var(--subtle)]">
+                          {p.defaultCharts?.length
+                            ? `默认 ${p.defaultCharts.length} 个榜单`
+                            : '仅支持单条链接'}
+                          {p.chartCount ? ` · 当前 ${p.chartCount} 个` : ''}
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant={p.installed ? 'ghost' : 'outline'}
+                        disabled={p.installed || platformBusy === p.id}
+                        onClick={() => void installPlatform(p)}
+                      >
+                        {p.installed ? '已引入' : platformBusy === p.id ? '引入中…' : '引入'}
+                      </Button>
+                    </div>
+                  ))}
+                  {(platforms.data?.platforms.length || 0) < (platforms.data?.total || 0) ? (
+                    <div className="flex gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="flex-1"
+                        onClick={() => setPlatformLimit(v => v + 100)}
+                      >
+                        加载更多
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setPlatformLimit(platforms.data?.total || 2000)}
+                      >
+                        全部
+                      </Button>
+                    </div>
+                  ) : null}
+                </>
               )}
             </div>
 

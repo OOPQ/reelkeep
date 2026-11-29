@@ -297,6 +297,39 @@ func (c *Client) Extract(ctx context.Context, rawURL string) (Info, error) {
 	return info, nil
 }
 
+// Extractors 返回当前 yt-dlp 支持的 extractor 名称（去重后的基础名）。
+func (c *Client) Extractors(ctx context.Context) ([]string, error) {
+	if !c.Available() {
+		return nil, ErrNotInstalled
+	}
+	res, err := c.baseCommand("", "").NoWarnings().ListExtractors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if res == nil {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, line := range strings.Split(res.Stdout, "\n") {
+		name := strings.TrimSpace(line)
+		if name == "" {
+			continue
+		}
+		base := name
+		if i := strings.IndexByte(base, ':'); i > 0 {
+			base = base[:i]
+		}
+		key := strings.ToLower(base)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, base)
+	}
+	return out, nil
+}
+
 // List 用 yt-dlp 的 --flat-playlist 枚举播放列表/频道/搜索页。
 // 返回的 Info 只保证 ID/标题/页面地址可用；详情由后续 Provider 解析补全。
 func (c *Client) List(ctx context.Context, rawURL string, limit int) ([]Info, error) {

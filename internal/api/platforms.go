@@ -1,17 +1,48 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/OOPQ/reelkeep/internal/model"
 	platformpkg "github.com/OOPQ/reelkeep/internal/platform"
 )
 
-func (s *Server) platformInfos(q string) ([]platformpkg.Info, error) {
+// platformCatalog 在精选目录基础上合并当前 yt-dlp 的全部 extractor。
+// 结果缓存 10 分钟，避免每次搜索都启动 yt-dlp --list-extractors。
+func (s *Server) platformCatalog(ctx context.Context) []platformpkg.Platform {
+	s.platformMu.Lock()
+	defer s.platformMu.Unlock()
+	if len(s.platformList) > 0 && time.Since(s.platformAt) < 10*time.Minute {
+		return s.platformList
+	}
+	curated := platformpkg.Catalog()
+	var names []string
+	if c := s.ytClient(); c != nil && c.Available() {
+		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		got, err := c.Extractors(cctx)
+		cancel()
+		if err != nil {
+			s.logbuf.Add("platform", "枚举 yt-dlp 站点失败: "+err.Error())
+		} else {
+			names = got
+		}
+	}
+	if len(names) == 0 && len(s.platformList) > 0 {
+		return s.platformList
+	}
+	s.platformList = platformpkg.Merge(curated, names)
+	s.platformAt = time.Now()
+	return s.platformList
+}
+
+func (s *Server) platformInfos(ctx context.Context, q string, offset, limit int) ([]platformpkg.Info, int, error) {
 	installed, err := s.st.ListPlatformInstalls()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	counts := map[string]int{}
 	if s.rank != nil {
@@ -21,24 +52,41 @@ func (s *Server) platformInfos(q string) ([]platformpkg.Info, error) {
 			}
 		}
 	}
-	out := make([]platformpkg.Info, 0)
-	for _, p := range platformpkg.Filter(q) {
+	all := platformpkg.FilterList(s.platformCatalog(ctx), q)
+	total := len(all)
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || limit > 2000 {
+		limit = 50
+	}
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	out := make([]platformpkg.Info, 0, end-offset)
+	for _, p := range all[offset:end] {
 		out = append(out, platformpkg.Info{
 			Platform: p, Installed: installed[p.ID],
 			Configured: installed[p.ID] || counts[p.ID] > 0,
 			ChartCount: counts[p.ID],
 		})
 	}
-	return out, nil
+	return out, total, nil
 }
 
 func (s *Server) handlePlatforms(w http.ResponseWriter, r *http.Request) {
-	items, err := s.platformInfos(r.URL.Query().Get("q"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, total, err := s.platformInfos(r.Context(), r.URL.Query().Get("q"), offset, limit)
 	if err != nil {
 		bad(w, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "platforms": items})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "platforms": items, "total": total})
 }
 
 func (s *Server) handlePlatformInstall(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +94,7 @@ func (s *Server) handlePlatformInstall(w http.ResponseWriter, r *http.Request) {
 		bad(w, "榜单服务未启用")
 		return
 	}
-	p, ok := platformpkg.Find(r.PathValue("id"))
+	p, ok := platformpkg.FindIn(s.platformCatalog(r.Context()), r.PathValue("id"))
 	if !ok {
 		bad(w, "不支持的平台")
 		return
@@ -84,7 +132,7 @@ func (s *Server) handlePlatformInstall(w http.ResponseWriter, r *http.Request) {
 		bad(w, err.Error())
 		return
 	}
-	items, err := s.platformInfos("")
+	items, _, err := s.platformInfos(r.Context(), "", 0, 2000)
 	if err != nil {
 		bad(w, err.Error())
 		return

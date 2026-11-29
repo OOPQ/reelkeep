@@ -74,19 +74,17 @@ POST /api/charts/{id}/inbox       { token }
 ## 支持平台目录
 
 ```text
-GET  /api/platforms?q=tiktok
+GET  /api/platforms?q=tiktok&offset=0&limit=50
 POST /api/platforms/tiktok/install
 ```
 
-平台目录是产品级静态目录，不依赖当前项目的 `sources.json`：
+平台目录是产品级目录，不依赖当前项目的 `sources.json`：
 
-- YouTube：官方频道 + 在线频道搜索
-- Bilibili：全站/原创/分区榜
-- TikTok：官方账号 @tiktok
-- Vimeo：Staff Picks
-- Twitch / X / Instagram / Facebook / Dailymotion / SoundCloud：单链接（部分需要 Cookie）
+- **推荐平台**：YouTube、Bilibili、TikTok、Vimeo、Twitch、X、Instagram、Facebook、Dailymotion、SoundCloud，带默认榜单/说明，固定排在最前；
+- **其余平台**：运行 `yt-dlp --list-extractors` 枚举出的全部站点（约 1300+），以 `单链接` 能力出现，支持搜索和引入；
+- 首页先显示 50 个，可“加载更多”或“全部”；搜索始终覆盖全部目录。
 
-`install` 会自动创建该平台的默认榜单；没有默认榜单的平台标记为已引入，但只支持单条链接。
+`install` 会自动创建推荐平台的默认榜单；没有默认榜单的站点标记为已引入，但只支持单条链接。
 
 ## 自定义与选择
 

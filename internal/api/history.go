@@ -17,5 +17,6 @@ func (s *Server) handleHistoryClear(w http.ResponseWriter, r *http.Request) {
 	s.rev++
 	s.rowsRev++
 	s.mu.Unlock()
+	s.rebuildUIDs(rows)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

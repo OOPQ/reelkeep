@@ -45,6 +45,8 @@ type Row struct {
 	RecycledAt      string   `json:"recycled_at"`
 	RecycledFrom    string   `json:"recycled_from"`
 	FileAddedAt     string   `json:"file_added_at"`
+	Engine          string   `json:"engine,omitempty"`
+	Origin          string   `json:"origin,omitempty"`
 	Tags            []TagRef `json:"tags,omitempty"`
 	// UID 是稳定媒体身份，不属于 35 列 DB 契约；仅随 JSON/CSV 导出。
 	UID string `json:"uid,omitempty"`
@@ -78,6 +80,7 @@ var Columns = []string{
 	"extra", "first_seen", "last_seen", "sent_at", "note",
 	"file_name", "file_path", "file_size", "file_date", "play_count",
 	"last_play", "rating", "recycled_at", "recycled_from", "file_added_at",
+	"engine", "origin",
 }
 
 // Header 是 ledger.csv 的表头。前 35 列与旧版逐字段一致，uid 追加在末尾。
@@ -93,6 +96,7 @@ func (r *Row) Ptrs() []any {
 		&r.Extra, &r.FirstSeen, &r.LastSeen, &r.SentAt, &r.Note,
 		&r.FileName, &r.FilePath, &r.FileSize, &r.FileDate, &r.PlayCount,
 		&r.LastPlay, &r.Rating, &r.RecycledAt, &r.RecycledFrom, &r.FileAddedAt,
+		&r.Engine, &r.Origin,
 	}
 }
 
@@ -106,6 +110,7 @@ func (r *Row) Values() []any {
 		r.Extra, r.FirstSeen, r.LastSeen, r.SentAt, r.Note,
 		r.FileName, r.FilePath, r.FileSize, r.FileDate, r.PlayCount,
 		r.LastPlay, r.Rating, r.RecycledAt, r.RecycledFrom, r.FileAddedAt,
+		r.Engine, r.Origin,
 	}
 }
 
@@ -166,6 +171,8 @@ type DownloadTask struct {
 	Headers      string `json:"headers"` // JSON: {"Referer":"..."}
 	UseAuth      bool   `json:"useAuth"`
 	RefreshOn410 bool   `json:"refreshOn410"`
+	Engine       string `json:"engine,omitempty"`
+	Origin       string `json:"origin,omitempty"`
 	State        string `json:"state"` // queued | downloading | paused | done | failed | cancelled
 	Bytes        int64  `json:"bytes"`
 	Total        int64  `json:"total"`

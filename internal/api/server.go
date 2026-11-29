@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -150,6 +149,7 @@ type Server struct {
 	coverCancel  context.CancelFunc
 	coverMu      sync.Mutex
 	coverHosts   map[string]*coverCircuit
+	uids         sync.Map // token -> uid，用于封面/缩略图按 uid 命名
 	mediaPort    int
 	coverPort    int
 
@@ -262,6 +262,18 @@ func randomKey() string {
 	return hex.EncodeToString(b)
 }
 
+func (s *Server) rebuildUIDs(rows []model.Row) {
+	s.uids.Range(func(k, _ any) bool {
+		s.uids.Delete(k)
+		return true
+	})
+	for i := range rows {
+		if rows[i].Token != "" && rows[i].UID != "" {
+			s.uids.Store(rows[i].Token, rows[i].UID)
+		}
+	}
+}
+
 // Boot 加载台账、删除记录，并做一次启动扫盘。
 func (s *Server) Boot() error {
 	rows, err := s.st.LoadRows()
@@ -275,6 +287,7 @@ func (s *Server) Boot() error {
 	s.rev++
 	s.rowsRev++
 	s.mu.Unlock()
+	s.rebuildUIDs(rows)
 
 	s.loadDedupeState()
 
@@ -353,13 +366,19 @@ func (s *Server) refreshCoverMissing() {
 			continue
 		}
 		tk := r.Token
-		if _, err := os.Stat(filepath.Join(s.paths.Thumbs, tk+".jpg")); err == nil {
+		if s.hasCover(tk) {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(s.paths.Covers, tk+".jpg")); err == nil {
+		if _, err := os.Stat(s.thumbPath(tk)); err == nil {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(s.paths.Covers, tk+".missing")); err == nil {
+		if _, err := os.Stat(s.legacyThumbPath(tk)); err == nil {
+			continue
+		}
+		if _, err := os.Stat(s.coverPath(tk) + ".missing"); err == nil {
+			continue
+		}
+		if _, err := os.Stat(s.legacyCoverPath(tk) + ".missing"); err == nil {
 			continue
 		}
 		missing++

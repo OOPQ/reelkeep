@@ -3,7 +3,9 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"strings"
 
+	"github.com/OOPQ/reelkeep/internal/identity"
 	"github.com/OOPQ/reelkeep/internal/model"
 )
 
@@ -15,7 +17,7 @@ func (s *Store) LoadTasks() ([]model.DownloadTask, error) {
 		       COALESCE(use_auth,0), COALESCE(refresh_on_410,0), COALESCE(state,'queued'),
 		       COALESCE(bytes,0), COALESCE(total,0), COALESCE(error,''),
 		       COALESCE(added_at,''), COALESCE(started_at,''), COALESCE(finished_at,''),
-		       COALESCE(history,0)
+		       COALESCE(history,0), COALESCE(engine,''), COALESCE(origin,'')
 		FROM download_tasks ORDER BY added_at, token`)
 	if err != nil {
 		return nil, err
@@ -28,7 +30,7 @@ func (s *Store) LoadTasks() ([]model.DownloadTask, error) {
 		var files string
 		if err := rows.Scan(&t.Token, &t.UID, &t.Source, &t.SourceID, &t.URL, &t.Mode, &files, &t.Name, &t.Headers,
 			&useAuth, &refresh, &t.State, &t.Bytes, &t.Total, &t.Error,
-			&t.AddedAt, &t.StartedAt, &t.FinishedAt, &history); err != nil {
+			&t.AddedAt, &t.StartedAt, &t.FinishedAt, &history, &t.Engine, &t.Origin); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(files), &t.Files)
@@ -51,6 +53,12 @@ func (s *Store) LoadTasks() ([]model.DownloadTask, error) {
 // SaveTask 写入/更新一条任务。
 func (s *Store) SaveTask(t model.DownloadTask) error {
 	t.Token = s.ResolveToken(t.Token)
+	if strings.TrimSpace(t.Engine) == "" {
+		t.Engine = identity.EngineFor(t.Source, "")
+	}
+	if strings.TrimSpace(t.Origin) == "" {
+		t.Origin = identity.OriginFor(t.Engine)
+	}
 	files, _ := json.Marshal(t.Files)
 	if len(files) == 0 {
 		files = []byte("[]")
@@ -58,18 +66,19 @@ func (s *Store) SaveTask(t model.DownloadTask) error {
 	_, err := s.db.Exec(`
 		INSERT INTO download_tasks
 		  (token, item_uid, source, source_id, url, mode, files, name, headers, use_auth, refresh_on_410, state,
-		   bytes, total, error, added_at, started_at, finished_at, history)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		   bytes, total, error, added_at, started_at, finished_at, history, engine, origin)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(token) DO UPDATE SET
 		  item_uid=excluded.item_uid, source=excluded.source, source_id=excluded.source_id, url=excluded.url,
 		  mode=excluded.mode, files=excluded.files, name=excluded.name, headers=excluded.headers, use_auth=excluded.use_auth,
 		  refresh_on_410=excluded.refresh_on_410, state=excluded.state,
 		  bytes=excluded.bytes, total=excluded.total, error=excluded.error,
 		  started_at=excluded.started_at, finished_at=excluded.finished_at,
-		  history=excluded.history`,
+		  history=excluded.history, engine=excluded.engine, origin=excluded.origin`,
 		t.Token, t.UID, t.Source, t.SourceID, t.URL, t.Mode, string(files), t.Name, t.Headers,
 		boolInt(t.UseAuth), boolInt(t.RefreshOn410), t.State,
-		t.Bytes, t.Total, t.Error, t.AddedAt, t.StartedAt, t.FinishedAt, boolInt(t.History))
+		t.Bytes, t.Total, t.Error, t.AddedAt, t.StartedAt, t.FinishedAt, boolInt(t.History),
+		t.Engine, t.Origin)
 	return err
 }
 

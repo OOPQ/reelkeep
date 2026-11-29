@@ -45,6 +45,9 @@ func (s *Server) ReloadRow(token string) {
 	s.rev++
 	s.rowsRev++
 	s.mu.Unlock()
+	if row.UID != "" {
+		s.uids.Store(row.Token, row.UID)
+	}
 }
 
 // handleDownloadAdd 把选中条目加入下载队列。
@@ -128,7 +131,8 @@ func (s *Server) handleDownloadAdd(w http.ResponseWriter, r *http.Request) {
 			useAuth = true
 		}
 		task := model.DownloadTask{
-			Token: row.Token, Source: row.Source, SourceID: row.SourceID,
+			Token: row.Token, UID: row.UID, Source: row.Source, SourceID: row.SourceID,
+			Engine: row.Engine, Origin: row.Origin,
 			URL: row.URL, Mode: mode, Headers: headers,
 			UseAuth: useAuth, RefreshOn410: refresh,
 			State: "queued", AddedAt: time.Now().Format("2006-01-02 15:04:05"),

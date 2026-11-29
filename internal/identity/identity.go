@@ -9,6 +9,7 @@
 package identity
 
 import (
+	"encoding/json"
 	"net/url"
 	"regexp"
 	"strings"
@@ -188,6 +189,73 @@ func IsCanonical(raw string) bool {
 // UID 计算稳定媒体身份。与 model.MediaUID 使用同一算法，保证迁移前后一致。
 func UID(provider, nativeID string) string {
 	return model.MediaUID(NormalizeProvider(provider), strings.TrimSpace(nativeID), "")
+}
+
+// IsProvider 判断 slug 是否是已知 provider（用于旧数据回填 engine）。
+func IsProvider(slug string) bool {
+	slug = NormalizeProvider(slug)
+	if _, ok := Labels[slug]; ok {
+		return true
+	}
+	for _, p := range Extractors {
+		if p == slug {
+			return true
+		}
+	}
+	return false
+}
+
+// EngineFor 推断条目由谁产生：ytdlp / rule / web / local / torrent。
+// 新行应显式写 engine；这里用于旧库回填和缺省兜底。
+func EngineFor(source, extra string) string {
+	source = strings.ToLower(strings.TrimSpace(source))
+	if extraHasExtractor(extra) {
+		return "ytdlp"
+	}
+	switch source {
+	case "ytdlp":
+		return "ytdlp"
+	case "web", "other", "":
+		return "web"
+	case "local":
+		return "local"
+	case "torrent", "magnet":
+		return "torrent"
+	}
+	if IsProvider(source) {
+		return "ytdlp"
+	}
+	return "rule"
+}
+
+// OriginFor 推断来源类别：provider / imported / builtin / legacy。
+func OriginFor(engine string) string {
+	switch strings.ToLower(strings.TrimSpace(engine)) {
+	case "ytdlp":
+		return "provider"
+	case "rule":
+		return "imported"
+	case "web", "local", "torrent":
+		return "builtin"
+	default:
+		return "legacy"
+	}
+}
+
+func extraHasExtractor(extra string) bool {
+	if strings.TrimSpace(extra) == "" {
+		return false
+	}
+	var m map[string]any
+	if json.Unmarshal([]byte(extra), &m) != nil {
+		return false
+	}
+	for _, k := range []string{"extractor", "extractorKey"} {
+		if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeKey(v string) string {

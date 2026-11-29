@@ -41,6 +41,9 @@ func TestLoadRowsAndGetRowExposeUID(t *testing.T) {
 	if err != nil || !ok || got.UID == "" {
 		t.Fatalf("GetRow uid=%q ok=%v err=%v", got.UID, ok, err)
 	}
+	if got.Engine != "ytdlp" || got.Origin != "provider" {
+		t.Fatalf("engine/origin = %q/%q", got.Engine, got.Origin)
+	}
 	rows, err := st.LoadRows()
 	if err != nil || len(rows) != 1 || rows[0].UID != got.UID {
 		t.Fatalf("LoadRows=%+v err=%v", rows, err)

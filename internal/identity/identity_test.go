@@ -36,6 +36,29 @@ func TestProviderFromExtractor(t *testing.T) {
 	}
 }
 
+func TestEngineFor(t *testing.T) {
+	cases := []struct {
+		source, extra, want string
+	}{
+		{"youtube", "", "ytdlp"},
+		{"bilibili", "", "ytdlp"},
+		{"ytdlp", "", "ytdlp"},
+		{"pektino", "", "rule"},
+		{"web", "", "web"},
+		{"other", "", "web"},
+		{"local", "", "local"},
+		{"demo", `{"extractorKey":"Youtube"}`, "ytdlp"},
+	}
+	for _, c := range cases {
+		if got := EngineFor(c.source, c.extra); got != c.want {
+			t.Fatalf("EngineFor(%q, %q) = %q, want %q", c.source, c.extra, got, c.want)
+		}
+	}
+	if OriginFor("ytdlp") != "provider" || OriginFor("rule") != "imported" || OriginFor("web") != "builtin" {
+		t.Fatal("origin mapping")
+	}
+}
+
 func TestUIDStable(t *testing.T) {
 	a := UID("youtube", "dQw4w9WgXcQ")
 	b := UID("YouTube", "dQw4w9WgXcQ")

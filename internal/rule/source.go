@@ -249,6 +249,7 @@ func (s *RuleSource) Scrape(ctx context.Context, req source.ScrapeRequest, emit 
 			if r.URL == "" {
 				continue
 			}
+			r.Engine, r.Origin = "rule", "imported"
 			if err := emit(r); err != nil {
 				return err
 			}

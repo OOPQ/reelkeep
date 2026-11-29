@@ -362,16 +362,43 @@ func moveFile(src, dst string) error {
 // ---------- 封面 / 缩略图 ----------
 
 func (s *Server) coverPath(token string) string {
-	return filepath.Join(s.paths.Covers, token+".jpg")
+	if uid := s.uidForToken(token); uid != "" {
+		return filepath.Join(s.paths.Covers, uid+".jpg")
+	}
+	return s.legacyCoverPath(token)
 }
 
 func (s *Server) thumbPath(token string) string {
+	if uid := s.uidForToken(token); uid != "" {
+		return filepath.Join(s.paths.Thumbs, uid+".jpg")
+	}
+	return s.legacyThumbPath(token)
+}
+
+func (s *Server) legacyCoverPath(token string) string {
+	return filepath.Join(s.paths.Covers, token+".jpg")
+}
+
+func (s *Server) legacyThumbPath(token string) string {
 	return filepath.Join(s.paths.Thumbs, token+".jpg")
 }
 
+func (s *Server) uidForToken(token string) string {
+	if v, ok := s.uids.Load(token); ok {
+		if uid, _ := v.(string); uid != "" {
+			return uid
+		}
+	}
+	return ""
+}
+
 func (s *Server) hasCover(token string) bool {
-	st, err := os.Stat(s.coverPath(token))
-	return err == nil && st.Size() > 1024
+	for _, p := range []string{s.coverPath(token), s.legacyCoverPath(token)} {
+		if st, err := os.Stat(p); err == nil && st.Size() > 1024 {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) makeThumb(token, coverPath string) {

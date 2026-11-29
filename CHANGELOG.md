@@ -30,13 +30,16 @@
 - `ledger.csv` 末尾追加 `uid` 列；`/api/rows` 行对象也带 `uid`
 - token 迁移同步重命名封面/缩略图/快照缓存文件，避免换 token 后旧封面丢失
 - 新增 `GET /api/providers`：yt-dlp 状态（版本/JS runtime/Cookie）与列表源摘要
+- 新增 `engine` / `origin` 元数据：ytdlp / rule / web / local，provider / imported / builtin
+- 新下载按 `media/<engine>/<provider>/<uid>.mp4` 分层；旧任务 engine 为空时保持旧路径
+- 封面/缩略图新文件按 uid 命名，旧 token 缓存仍可读取；快照继续按 token 命名并随迁移改名
 
 ### 链接解析
 - 解析/下载改用 [go-ytdlp](https://github.com/lrstanley/go-ytdlp)：参数、`--dump-json` 输出和进度回调由库维护，格式选择交给 yt-dlp（`bv*+ba/b` + `requested_formats`），不再自己给格式打分
 - 热门站修复：自动检测 Deno/Bun/Node 并传 `--js-runtimes`；旧版 yt-dlp 不认新参数时先去掉 JS runtime，再退到最小参数集重试
 - Provider 行提前暴露 `availability` / `has_drm` / `live_status`；DRM 视频直接拒绝
 - 列表源支持有界并发详情、已知 token 跳过详情；列表源失败单条不拖垮整轮
-- Provider 媒体文件统一放 `media/` 根目录，不随 source 从 ytdlp 改成 youtube 而换目录
+- Provider 媒体文件按 `media/ytdlp/<provider>/<uid>.mp4` 分层，不随 source 改名而丢文件
 - 源管理页可点击列表源直接抓 3 条测试
 - deprecated 源在显式抓取时也会被拒绝，不再只是隐藏
 - 新增「yt-dlp Cookie 文件」设置：只保存 cookies.txt 路径，Reelkeep 不读取内容、不使用浏览器 Cookie；YouTube 年龄限制/Bilibili 高清等登录内容可用

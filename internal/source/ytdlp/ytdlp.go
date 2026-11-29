@@ -202,6 +202,8 @@ func RowFromInfo(info yt.Info, rawURL string) (model.Row, error) {
 	return model.Row{
 		Token:           token,
 		Status:          "new",
+		Engine:          "ytdlp",
+		Origin:          "provider",
 		Source:          provider,
 		SourceID:        nativeID,
 		Site:            identity.Label(provider),

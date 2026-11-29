@@ -44,6 +44,7 @@ func (f fakeDetail) ScrapeURL(_ context.Context, rawURL string) (model.Row, erro
 	}
 	return model.Row{
 		Token: "youtube@" + id, Source: "youtube", SourceID: id,
+		Engine: "ytdlp", Origin: "provider",
 		Title: "Video " + id, URL: mediaURL, PageURL: rawURL,
 	}, nil
 }

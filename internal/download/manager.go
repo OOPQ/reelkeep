@@ -844,11 +844,15 @@ func taskKey(t *Task) string {
 }
 
 func (m *Manager) pathsFor(t *Task) (final, part string) {
-	// Provider 行统一放在 media/ 根目录：source 会从 ytdlp 变成 youtube 等，
-	// 但 uid 不变，文件不应该跟着 source 换目录。
+	// 新任务按 engine/provider 分层：media/ytdlp/youtube/<uid>.mp4。
+	// 旧任务 engine 为空时保持旧的 media/<source>/ 路径，避免升级后找不到文件。
 	dir := filepath.Join(m.paths.Content, sourceKey(t.M.Source))
-	if strings.EqualFold(t.M.Mode, "ytdlp") {
-		dir = m.paths.Content
+	if engine := strings.TrimSpace(t.M.Engine); engine != "" {
+		dir = filepath.Join(m.paths.Content, engine)
+		provider := sourceKey(t.M.Source)
+		if provider != "" && !strings.EqualFold(provider, engine) {
+			dir = filepath.Join(dir, provider)
+		}
 	}
 	name := strings.TrimSpace(t.M.Name)
 	if name == "" {

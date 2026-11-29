@@ -30,6 +30,8 @@ export type Row = {
   site: string
   source: string
   source_id: string
+  engine?: string
+  origin?: string
   title: string
   cover_url: string
   download_kind: string

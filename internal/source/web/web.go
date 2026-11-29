@@ -560,7 +560,7 @@ func buildRow(token, id, title, rawURL, cover, media, now, duration, seconds, re
 	}
 	headers, _ := json.Marshal(map[string]string{"Referer": refererFor(u, rawURL, refPage)})
 	return model.Row{
-		Token: token, Status: "new", Source: "web", SourceID: id,
+		Token: token, Status: "new", Engine: "web", Origin: "builtin", Source: "web", SourceID: id,
 		Site: host, Title: title, URL: media, PageURL: rawURL, CoverURL: cover,
 		Duration: duration, Seconds: seconds, DownloadKind: kind,
 		DownloadHeaders: string(headers), FirstSeen: now, LastSeen: now,

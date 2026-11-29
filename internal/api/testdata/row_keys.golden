@@ -2,6 +2,7 @@ cover_url
 download_headers
 download_kind
 duration
+engine
 extra
 fav
 file_added_at
@@ -14,6 +15,7 @@ last_play
 last_seen
 likes
 note
+origin
 page
 page_url
 play_count

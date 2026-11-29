@@ -15,6 +15,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/OOPQ/reelkeep/internal/identity"
 	"github.com/OOPQ/reelkeep/internal/jsonx"
 	"github.com/OOPQ/reelkeep/internal/model"
 )
@@ -389,6 +390,9 @@ func (s *Store) ensureSchema() error {
 	if err := s.ensureIdentitySchema(); err != nil {
 		return err
 	}
+	if err := s.ensureEngineColumns(); err != nil {
+		return err
+	}
 	if err := s.dedupeItems(); err != nil {
 		return err
 	}
@@ -396,6 +400,12 @@ func (s *Store) ensureSchema() error {
 		return err
 	}
 	if err := s.backfillDeletedUIDs(); err != nil {
+		return err
+	}
+	if err := s.backfillEngineOrigin(); err != nil {
+		return err
+	}
+	if err := s.backfillTaskEngineOrigin(); err != nil {
 		return err
 	}
 	return nil
@@ -577,6 +587,12 @@ func (s *Store) UpsertRows(list []model.Row) error {
 	}
 	defer stmt.Close()
 	for i := range list {
+		if strings.TrimSpace(list[i].Engine) == "" {
+			list[i].Engine = identity.EngineFor(list[i].Source, list[i].Extra)
+		}
+		if strings.TrimSpace(list[i].Origin) == "" {
+			list[i].Origin = identity.OriginFor(list[i].Engine)
+		}
 		if _, err := stmt.Exec(list[i].Values()...); err != nil {
 			return fmt.Errorf("写入 %s: %w", list[i].Token, err)
 		}

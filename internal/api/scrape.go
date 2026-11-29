@@ -1221,6 +1221,9 @@ func (s *Server) applyScrape(in []model.Row, skipDeleted bool) (added, updated, 
 		}
 		r.LastSeen = now
 		s.rows = append(s.rows, r)
+		if r.UID != "" {
+			s.uids.Store(r.Token, r.UID)
+		}
 		idx[r.Token] = len(s.rows) - 1
 		idxLower[key] = len(s.rows) - 1
 		dirty = append(dirty, r)

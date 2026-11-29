@@ -185,9 +185,9 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 	}
 	var candidates []string
 	if !full {
-		candidates = append(candidates, filepath.Join(s.paths.Thumbs, tk+".jpg"))
+		candidates = append(candidates, s.thumbPath(tk), s.legacyThumbPath(tk))
 	}
-	candidates = append(candidates, filepath.Join(s.paths.Covers, tk+".jpg"))
+	candidates = append(candidates, s.coverPath(tk), s.legacyCoverPath(tk))
 	if _, err := os.Stat(s.coverPath(tk)); err == nil {
 		_ = os.Remove(s.coverPath(tk) + ".missing")
 	}
@@ -821,6 +821,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		if d.UID != "" {
 			s.deleted[strings.ToLower(d.UID)] = d
 		}
+		s.uids.Delete(d.Token)
 	}
 	deletedCopy := make(map[string]model.DeletedToken, len(s.deleted))
 	for k, v := range s.deleted {

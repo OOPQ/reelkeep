@@ -113,6 +113,8 @@ type DeletedToken struct {
 	Source    string `json:"source"`
 	Title     string `json:"title"`
 	DeletedAt string `json:"deletedAt"`
+	// UID 是稳定媒体身份；token 迁移后仍用它阻止条目被重新抓回。
+	UID string `json:"uid,omitempty"`
 }
 
 // Collection 是合集。
@@ -128,25 +130,25 @@ type Collection struct {
 
 // LinkCandidate 是链接收件箱里的一条候选；确认后才进入台账/下载。
 type LinkCandidate struct {
-	ID           int64  `json:"id"`
-	BatchID      string `json:"batchId"`
-	URL          string `json:"url"`
-	Source       string `json:"source"`
-	Title        string `json:"title,omitempty"`
-	PageURL      string `json:"pageUrl,omitempty"`
-	MediaURL     string `json:"mediaUrl,omitempty"`
-	Token        string `json:"token,omitempty"`
-	UID          string `json:"uid,omitempty"`
-	Size         int64  `json:"size,omitempty"`
-	ContentType  string `json:"contentType,omitempty"`
-	Mode         string `json:"mode,omitempty"`
-	Online       bool   `json:"online"`
-	Range        bool   `json:"range"`
-	ProbeError   string `json:"probeError,omitempty"`
-	Error        string `json:"error,omitempty"`
-	Status       string `json:"status"` // pending | queued | added | ignored | failed
-	CreatedAt    string `json:"createdAt"`
-	UpdatedAt    string `json:"updatedAt"`
+	ID          int64  `json:"id"`
+	BatchID     string `json:"batchId"`
+	URL         string `json:"url"`
+	Source      string `json:"source"`
+	Title       string `json:"title,omitempty"`
+	PageURL     string `json:"pageUrl,omitempty"`
+	MediaURL    string `json:"mediaUrl,omitempty"`
+	Token       string `json:"token,omitempty"`
+	UID         string `json:"uid,omitempty"`
+	Size        int64  `json:"size,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
+	Mode        string `json:"mode,omitempty"`
+	Online      bool   `json:"online"`
+	Range       bool   `json:"range"`
+	ProbeError  string `json:"probeError,omitempty"`
+	Error       string `json:"error,omitempty"`
+	Status      string `json:"status"` // pending | queued | added | ignored | failed
+	CreatedAt   string `json:"createdAt"`
+	UpdatedAt   string `json:"updatedAt"`
 }
 
 // DownloadTask 是一条下载任务（持久化在 download_tasks 表）。

@@ -107,7 +107,13 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 .\reelkeep.exe source list
 .\reelkeep.exe source remove example
 .\reelkeep.exe source export example
+
+# Token v2 迁移（先 dry-run，确认后 --apply；apply 前自动备份）
+.\reelkeep.exe migrate token-v2 --project D:\Reelkeep\demo
+.\reelkeep.exe migrate token-v2 --project D:\Reelkeep\demo --apply
 ```
+
+条目身份统一为 `provider@nativeID`（如 `youtube@dQw4w9WgXcQ`），旧 token 通过 `token_aliases` 继续可用；详见 [docs/token-v2.md](docs/token-v2.md)。
 
 仓库自带两个已验证的源包，可直接导入：
 
@@ -289,6 +295,8 @@ internal/scan           媒体目录 → 台账回填（与旧版判定逐条对
 internal/dedupe         Czkawka CLI 封装：完全重复 / 相似封面 / 相似视频
 internal/source         源注册表（sources.json 控制启用/顺序/榜单）
 internal/rule           外部源包：加载/校验、安全抓取、HTML/JSON 提取、RuleSource
+internal/identity       Provider 身份：provider/nativeID/token/UID 归一化
+internal/migrate        Token v2 迁移：dry-run/apply、别名、关系表闭环
 internal/ytdlp          可选 yt-dlp 客户端：go-ytdlp 封装、查找/安装/解析/直链选择
 internal/download       下载器：多连接分片、队列、HTTP 续传、HLS、暂停/取消
 internal/cover          封面缩略图

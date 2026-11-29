@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 数据身份 / 迁移
+- 新增 Provider 身份：`provider@nativeID`（如 `youtube@dQw4w9WgXcQ`），`source/source_id` 分别存 provider/nativeID
+- 新增 `internal/identity`：provider 归一化、token 解析、稳定 UID
+- `items.uid` 改为不可变：`backfillUIDs`/`UpsertRows` 只补空值，不再随 token/source 变化重算
+- 新增 `token_aliases` 与 `deleted_tokens.uid`；旧 token 可继续打开，合集/标签/下载任务按 uid 保持关联
+- 新增 `reelkeep migrate token-v2 --project <dir> [--apply]`：dry-run 在数据库副本上执行，apply 前自动备份
+- 下载任务、链接候选、封面任务、删除记录、审计、种子文件同步迁移
+
 ### 链接解析
 - 解析/下载改用 [go-ytdlp](https://github.com/lrstanley/go-ytdlp)：参数、`--dump-json` 输出和进度回调由库维护，格式选择交给 yt-dlp（`bv*+ba/b` + `requested_formats`），不再自己给格式打分
 - 热门站修复：自动检测 Deno/Bun/Node 并传 `--js-runtimes`；旧版 yt-dlp 不认该参数时自动去掉重试

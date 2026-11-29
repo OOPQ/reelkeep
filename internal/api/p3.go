@@ -659,6 +659,7 @@ func (s *Server) handleSnapshotCreate(w http.ResponseWriter, r *http.Request) {
 		bad(w, "token 不合法")
 		return
 	}
+	token = s.st.ResolveToken(token)
 	s.mu.RLock()
 	rows := s.rows
 	idx := s.index
@@ -843,6 +844,7 @@ func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
 		return
 	}
+	body.Token = s.st.ResolveToken(body.Token)
 	s.mu.RLock()
 	file, ok := resolveFileIn(s.rows, s.index, s.paths.Content, body.Token)
 	s.mu.RUnlock()
@@ -882,6 +884,7 @@ func (s *Server) handleReveal(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
 		return
 	}
+	body.Token = s.st.ResolveToken(body.Token)
 	s.mu.RLock()
 	file, ok := resolveFileIn(s.rows, s.index, s.paths.Content, body.Token)
 	s.mu.RUnlock()

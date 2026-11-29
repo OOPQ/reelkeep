@@ -304,16 +304,8 @@ func (s *Store) ensureSchema() error {
 			return fmt.Errorf("建全文索引失败: %w", err)
 		}
 	}
-	// 旧的网页分类统一归入“其他”。
-	if _, err := s.db.Exec("UPDATE items SET source = 'other' WHERE source = 'web'"); err != nil {
-		return err
-	}
-	if _, err := s.db.Exec("UPDATE download_tasks SET source = 'other' WHERE source = 'web'"); err != nil {
-		return err
-	}
-	if _, err := s.db.Exec("UPDATE deleted_tokens SET source = 'other' WHERE source = 'web'"); err != nil {
-		return err
-	}
+	// v2 起 web 是正式 provider（web@...），不再归入 other。
+	// 旧库里的 other 行由 token 迁移按 token 前缀/URL 归一。
 	// 老库补列：collections.color
 	has := map[string]bool{}
 	rows, err := s.db.Query("PRAGMA table_info(collections)")
@@ -394,10 +386,16 @@ func (s *Store) ensureSchema() error {
 	if err := s.ensureUIDColumns(); err != nil {
 		return err
 	}
+	if err := s.ensureIdentitySchema(); err != nil {
+		return err
+	}
 	if err := s.dedupeItems(); err != nil {
 		return err
 	}
 	if err := s.backfillUIDs(); err != nil {
+		return err
+	}
+	if err := s.backfillDeletedUIDs(); err != nil {
 		return err
 	}
 	return nil
@@ -582,7 +580,7 @@ func (s *Store) UpsertRows(list []model.Row) error {
 			return fmt.Errorf("写入 %s: %w", list[i].Token, err)
 		}
 		uid := model.MediaUID(list[i].Source, list[i].SourceID, list[i].Token)
-		if _, err := tx.Exec("UPDATE items SET uid = ? WHERE token = ?", uid, list[i].Token); err != nil {
+		if _, err := tx.Exec("UPDATE items SET uid = ? WHERE token = ? AND COALESCE(uid,'') = ''", uid, list[i].Token); err != nil {
 			return err
 		}
 	}
@@ -591,6 +589,7 @@ func (s *Store) UpsertRows(list []model.Row) error {
 
 // GetRow 按 token 精确读取。
 func (s *Store) GetRow(token string) (model.Row, bool, error) {
+	token = s.ResolveToken(token)
 	var r model.Row
 	q := "SELECT " + s.cols + " FROM items WHERE token = ?"
 	err := s.db.QueryRow(q, token).Scan(r.Ptrs()...)
@@ -603,6 +602,7 @@ func (s *Store) GetRow(token string) (model.Row, bool, error) {
 // ---------- 单字段更新 ----------
 
 func (s *Store) execForTokens(q string, tokens []string, args ...any) error {
+	tokens = s.ResolveTokens(tokens)
 	if len(tokens) == 0 {
 		return nil
 	}
@@ -660,6 +660,7 @@ func (s *Store) SetWatched(tokens []string, on bool) error {
 
 // Trash 移入回收站：记录原状态，恢复时回滚。
 func (s *Store) Trash(tokens []string) error {
+	tokens = s.ResolveTokens(tokens)
 	now := time.Now().Format("2006-01-02 15:04:05")
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -678,6 +679,7 @@ func (s *Store) Trash(tokens []string) error {
 
 // Restore 从回收站恢复：回到原状态（缺省 new）。
 func (s *Store) Restore(tokens []string) error {
+	tokens = s.ResolveTokens(tokens)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -695,24 +697,44 @@ func (s *Store) Restore(tokens []string) error {
 
 // RemovePermanently 彻底删除台账行（文件删除由调用方负责）。
 func (s *Store) RemovePermanently(tokens []string, deleted []model.DeletedToken) error {
+	tokens = s.ResolveTokens(tokens)
+	// 事务内不能再查 alias 表（单连接会死锁）；先在事务外解析。
+	for i := range deleted {
+		deleted[i].Token = s.ResolveToken(deleted[i].Token)
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	uidByToken := make(map[string]string, len(tokens))
+	for _, t := range tokens {
+		var uid string
+		_ = tx.QueryRow("SELECT COALESCE(uid,'') FROM items WHERE token = ?", t).Scan(&uid)
+		if uid != "" {
+			uidByToken[t] = uid
+		}
+	}
 	for _, t := range tokens {
 		if _, err := tx.Exec("DELETE FROM items WHERE token = ?", t); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("DELETE FROM collection_items WHERE token = ?", t); err != nil {
+		if _, err := tx.Exec("DELETE FROM collection_items WHERE token = ? OR (item_uid <> '' AND item_uid = ?)", t, uidByToken[t]); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM item_tags WHERE token = ? OR (item_uid <> '' AND item_uid = ?)", t, uidByToken[t]); err != nil {
 			return err
 		}
 	}
 	for _, d := range deleted {
+		uid := strings.TrimSpace(d.UID)
+		if uid == "" {
+			uid = uidByToken[d.Token]
+		}
 		if _, err := tx.Exec(
-			"INSERT INTO deleted_tokens (token, source, title, deleted_at) VALUES (?,?,?,?) "+
-				"ON CONFLICT(token) DO UPDATE SET source=excluded.source, title=excluded.title, deleted_at=excluded.deleted_at",
-			d.Token, d.Source, d.Title, d.DeletedAt); err != nil {
+			"INSERT INTO deleted_tokens (token, source, title, deleted_at, uid) VALUES (?,?,?,?,?) "+
+				"ON CONFLICT(token) DO UPDATE SET source=excluded.source, title=excluded.title, deleted_at=excluded.deleted_at, uid=excluded.uid",
+			d.Token, d.Source, d.Title, d.DeletedAt, uid); err != nil {
 			return err
 		}
 	}
@@ -731,16 +753,22 @@ func (s *Store) LoadDeleted(dataDir string) map[string]model.DeletedToken {
 				if d.Token != "" {
 					out[strings.ToLower(d.Token)] = d
 				}
+				if d.UID != "" {
+					out[strings.ToLower(d.UID)] = d
+				}
 			}
 		}
 	}
-	rows, err := s.db.Query("SELECT COALESCE(token,''), COALESCE(source,''), COALESCE(title,''), COALESCE(deleted_at,'') FROM deleted_tokens")
+	rows, err := s.db.Query("SELECT COALESCE(token,''), COALESCE(source,''), COALESCE(title,''), COALESCE(deleted_at,''), COALESCE(uid,'') FROM deleted_tokens")
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var d model.DeletedToken
-			if rows.Scan(&d.Token, &d.Source, &d.Title, &d.DeletedAt) == nil && d.Token != "" {
+			if rows.Scan(&d.Token, &d.Source, &d.Title, &d.DeletedAt, &d.UID) == nil && d.Token != "" {
 				out[strings.ToLower(d.Token)] = d
+				if d.UID != "" {
+					out[strings.ToLower(d.UID)] = d
+				}
 			}
 		}
 	}
@@ -750,7 +778,17 @@ func (s *Store) LoadDeleted(dataDir string) map[string]model.DeletedToken {
 // SaveDeletedJSON 把内存里的删除记录写回 deleted.json（原版格式：数组）。
 func SaveDeletedJSON(dataDir string, m map[string]model.DeletedToken) error {
 	list := make([]model.DeletedToken, 0, len(m))
+	// m 同时按 token/uid 建键，写文件前按记录去重。
+	seen := make(map[string]bool, len(m))
 	for _, d := range m {
+		key := d.Token
+		if key == "" {
+			key = d.UID
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		list = append(list, d)
 	}
 	b, _ := json.MarshalIndent(list, "", "  ")
@@ -784,6 +822,7 @@ func (s *Store) Collections() ([]model.Collection, error) {
 
 // CollectionsForToken 返回某条目所属的合集 id 集合。
 func (s *Store) CollectionsForToken(token string) (map[int64]bool, error) {
+	token = s.ResolveToken(token)
 	rows, err := s.db.Query("SELECT collection_id FROM collection_items WHERE token = ? OR item_uid = (SELECT uid FROM items WHERE token = ?)", token, token)
 	if err != nil {
 		return nil, err
@@ -831,6 +870,7 @@ func (s *Store) CreateCollection(name, color string) (int64, error) {
 
 // SetCollectionCover 设置合集封面 token；空值恢复默认（第一条）。
 func (s *Store) SetCollectionCover(id int64, token string) error {
+	token = s.ResolveToken(token)
 	now := time.Now().Format("2006-01-02 15:04:05")
 	_, err := s.db.Exec("UPDATE collections SET cover_token = ?, updated_at = ? WHERE id = ?", strings.TrimSpace(token), now, id)
 	return err
@@ -863,6 +903,7 @@ func (s *Store) DeleteCollection(id int64) error {
 
 // AddToCollection 把条目加入合集（幂等）。
 func (s *Store) AddToCollection(id int64, tokens []string) error {
+	tokens = s.ResolveTokens(tokens)
 	now := time.Now().Format("2006-01-02 15:04:05")
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -885,6 +926,7 @@ func (s *Store) AddToCollection(id int64, tokens []string) error {
 
 // RemoveFromCollection 移出合集。
 func (s *Store) RemoveFromCollection(id int64, tokens []string) error {
+	tokens = s.ResolveTokens(tokens)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

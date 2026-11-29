@@ -22,6 +22,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "source" {
 		os.Exit(runSourceCommand(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		os.Exit(runMigrateCommand(os.Args[2:]))
+	}
 
 	var (
 		port      = flag.Int("port", 8791, "监听端口（被占用时自动向后找）")

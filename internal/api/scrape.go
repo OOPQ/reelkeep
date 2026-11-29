@@ -773,8 +773,10 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 			}
 			item.OK = true
 			item.Row = &row
-			if row.Source == "ytdlp" {
-				item.Source = "ytdlp"
+			// yt-dlp 行现在用 provider（YouTube/Bilibili/...）做 source；
+			// 旧源行保持原来的 source key。
+			if strings.TrimSpace(row.Source) != "" {
+				item.Source = row.Source
 			}
 			// 只以第一条做重复判断；清单由后续 /api/scrape 统一入库。
 			if tk, ok := byToken[strings.ToLower(row.Token)]; ok {
@@ -1004,6 +1006,7 @@ func (s *Server) handleRefreshURL(w http.ResponseWriter, r *http.Request) {
 	refreshed, failed := 0, 0
 	var errs []string
 	for _, tk := range body.Tokens {
+		tk = s.st.ResolveToken(tk)
 		row, ok := findRow(rows, tk)
 		if !ok {
 			errs = append(errs, tk+": 台账里没有")
@@ -1011,6 +1014,9 @@ func (s *Server) handleRefreshURL(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		src, ok := s.reg.Get(row.Source)
+		if !ok && strings.EqualFold(row.DownloadKind, "ytdlp") {
+			src, ok = s.reg.Get("ytdlp")
+		}
 		if !ok {
 			errs = append(errs, tk+": 源未启用")
 			failed++
@@ -1073,8 +1079,10 @@ func (s *Server) applyScrape(in []model.Row, skipDeleted bool) (added, updated, 
 	now := time.Now().Format("2006-01-02 15:04:05")
 	s.mu.Lock()
 	idx := make(map[string]int, len(s.rows))
+	idxLower := make(map[string]int, len(s.rows))
 	for i := range s.rows {
-		idx[strings.ToLower(s.rows[i].Token)] = i
+		idx[s.rows[i].Token] = i
+		idxLower[strings.ToLower(s.rows[i].Token)] = i
 	}
 	dirty := make([]model.Row, 0, len(in))
 	for _, r := range in {
@@ -1088,8 +1096,19 @@ func (s *Server) applyScrape(in []model.Row, skipDeleted bool) (added, updated, 
 				skipped++
 				continue
 			}
+			// token 迁移后旧删除记录可能只对得上 uid。
+			if uid := model.MediaUID(r.Source, r.SourceID, r.Token); uid != "" {
+				if _, ok := s.deleted[strings.ToLower(uid)]; ok {
+					skipped++
+					continue
+				}
+			}
 		}
-		if i, ok := idx[key]; ok {
+		i, ok := idx[r.Token]
+		if !ok {
+			i, ok = idxLower[key]
+		}
+		if ok {
 			cur := &s.rows[i]
 			if cur.Status == "recycled" {
 				skipped++
@@ -1106,7 +1125,8 @@ func (s *Server) applyScrape(in []model.Row, skipDeleted bool) (added, updated, 
 		}
 		r.LastSeen = now
 		s.rows = append(s.rows, r)
-		idx[key] = len(s.rows) - 1
+		idx[r.Token] = len(s.rows) - 1
+		idxLower[key] = len(s.rows) - 1
 		dirty = append(dirty, r)
 		added++
 		addedTokens = append(addedTokens, r.Token)

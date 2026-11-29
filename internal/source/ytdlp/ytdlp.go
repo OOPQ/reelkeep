@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OOPQ/reelkeep/internal/identity"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/source"
 	yt "github.com/OOPQ/reelkeep/internal/ytdlp"
@@ -102,10 +103,15 @@ func RowFromInfo(info yt.Info, rawURL string) (model.Row, error) {
 		return model.Row{}, err
 	}
 	now := time.Now().Format("2006-01-02 15:04:05")
-	id := strings.TrimSpace(info.ID)
-	if id == "" {
-		id = shortHash(rawURL)
+	nativeID := strings.TrimSpace(info.ID)
+	if nativeID == "" {
+		nativeID = shortHash(rawURL)
 	}
+	provider := identity.ProviderFromExtractor(info.ExtractorKey, info.Extractor)
+	if provider == "" {
+		provider = "web"
+	}
+	token := identity.Token(provider, nativeID)
 	title := strings.TrimSpace(info.Title)
 	if title == "" {
 		title = rawURL
@@ -154,6 +160,9 @@ func RowFromInfo(info yt.Info, rawURL string) (model.Row, error) {
 		}
 	}
 	extra := map[string]any{
+		"provider":     provider,
+		"nativeId":     nativeID,
+		"tokenVersion": 2,
 		"extractor":    strings.TrimSpace(info.Extractor),
 		"extractorKey": strings.TrimSpace(info.ExtractorKey),
 		"formatId":     direct.FormatID,
@@ -183,11 +192,11 @@ func RowFromInfo(info yt.Info, rawURL string) (model.Row, error) {
 		direct.Mode = "ytdlp"
 	}
 	return model.Row{
-		Token:           "ytdlp@" + sanitizeID(id),
+		Token:           token,
 		Status:          "new",
-		Source:          "ytdlp",
-		SourceID:        id,
-		Site:            siteName(info),
+		Source:          provider,
+		SourceID:        nativeID,
+		Site:            identity.Label(provider),
 		Title:           title,
 		CoverURL:        cover,
 		URL:             cleanMediaURL(direct.URL),

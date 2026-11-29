@@ -31,6 +31,9 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if s.st != nil {
+		token = s.st.ResolveToken(token)
+	}
 	s.mu.RLock()
 	file, ok := resolveFileIn(s.rows, s.index, s.paths.Content, token)
 	s.mu.RUnlock()

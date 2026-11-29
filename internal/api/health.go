@@ -284,6 +284,7 @@ func (s *Server) handleHealthRefresh(w http.ResponseWriter, r *http.Request) {
 	refreshed := 0
 	var errs []string
 	for _, token := range body.Tokens {
+		token = s.st.ResolveToken(token)
 		row, ok := findRow(rows, token)
 		if !ok || row.FilePath == "" {
 			errs = append(errs, token+": 没有文件路径")

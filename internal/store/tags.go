@@ -29,6 +29,7 @@ func (s *Store) Tags() ([]model.Collection, error) {
 
 // TagsForToken 返回某条数据所属标签 id 集合。
 func (s *Store) TagsForToken(token string) (map[int64]bool, error) {
+	token = s.ResolveToken(token)
 	rows, err := s.db.Query("SELECT tag_id FROM item_tags WHERE token = ? OR item_uid = (SELECT uid FROM items WHERE token = ?)", token, token)
 	if err != nil {
 		return nil, err
@@ -103,6 +104,7 @@ func (s *Store) DeleteTag(id int64) error {
 }
 
 func (s *Store) AddToTag(id int64, tokens []string) error {
+	tokens = s.ResolveTokens(tokens)
 	now := time.Now().Format("2006-01-02 15:04:05")
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -118,6 +120,7 @@ func (s *Store) AddToTag(id int64, tokens []string) error {
 }
 
 func (s *Store) RemoveFromTag(id int64, tokens []string) error {
+	tokens = s.ResolveTokens(tokens)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

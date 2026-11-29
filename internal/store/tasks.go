@@ -37,11 +37,20 @@ func (s *Store) LoadTasks() ([]model.DownloadTask, error) {
 		t.History = history != 0
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
+	// 行集关闭后再解析别名，避免 MaxOpenConns(1) 下嵌套查询死锁。
+	for i := range out {
+		out[i].Token = s.ResolveToken(out[i].Token)
+	}
+	return out, nil
 }
 
 // SaveTask 写入/更新一条任务。
 func (s *Store) SaveTask(t model.DownloadTask) error {
+	t.Token = s.ResolveToken(t.Token)
 	files, _ := json.Marshal(t.Files)
 	if len(files) == 0 {
 		files = []byte("[]")
@@ -66,6 +75,7 @@ func (s *Store) SaveTask(t model.DownloadTask) error {
 
 // DeleteTask 删除一条任务记录。
 func (s *Store) DeleteTask(token string) error {
+	token = s.ResolveToken(token)
 	_, err := s.db.Exec("DELETE FROM download_tasks WHERE token = ?", token)
 	return err
 }

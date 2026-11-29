@@ -41,7 +41,9 @@ func (s *Store) ensureUIDColumns() error {
 
 // backfillUIDs assigns the stable media identity and links existing rows.
 func (s *Store) backfillUIDs() error {
-	rows, err := s.db.Query("SELECT token, COALESCE(source,''), COALESCE(source_id,'') FROM items")
+	// 只给空 uid 回填。已有 uid 必须视为不可变：provider/token 迁移时
+	// source/source_id 可能变化，但媒体文件和合集/标签关联不能跟着断。
+	rows, err := s.db.Query("SELECT token, COALESCE(source,''), COALESCE(source_id,'') FROM items WHERE COALESCE(uid,'') = ''")
 	if err != nil {
 		return err
 	}
@@ -59,7 +61,7 @@ func (s *Store) backfillUIDs() error {
 		if uid == "" {
 			continue
 		}
-		if _, err := s.db.Exec("UPDATE items SET uid = ? WHERE token = ?", uid, it.token); err != nil {
+		if _, err := s.db.Exec("UPDATE items SET uid = ? WHERE token = ? AND COALESCE(uid,'') = ''", uid, it.token); err != nil {
 			return err
 		}
 	}

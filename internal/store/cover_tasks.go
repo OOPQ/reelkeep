@@ -16,6 +16,7 @@ type CoverTask struct {
 }
 
 func (s *Store) EnsureCoverTask(token, url string) error {
+	token = s.ResolveToken(token)
 	now := time.Now().Format("2006-01-02 15:04:05")
 	// 新任务的 next_at 留空：ClaimCoverTasks 按 next_at 升序取，空串排最前，
 	// 同一次抓取新加的条目会先出封面，不会排在几百条历史任务后面。
@@ -74,6 +75,7 @@ func (s *Store) ClaimCoverTasks(now string, limit int) ([]CoverTask, error) {
 }
 
 func (s *Store) FinishCoverTask(token, status string, attempts int, nextAt, lastError string) error {
+	token = s.ResolveToken(token)
 	now := time.Now().Format("2006-01-02 15:04:05")
 	_, err := s.db.Exec(`UPDATE cover_tasks SET status=?, attempts=?, next_at=?, last_error=?, updated_at=? WHERE token=?`,
 		status, attempts, nextAt, lastError, now, token)

@@ -274,6 +274,9 @@ func writeCoverPlaceholder(w http.ResponseWriter) {
 }
 
 func (s *Server) rowByToken(tk string) (model.Row, bool) {
+	if s.st != nil {
+		tk = s.st.ResolveToken(tk)
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for i := range s.rows {
@@ -293,7 +296,17 @@ func (s *Server) handleLogo(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleted(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	items := make([]model.DeletedToken, 0, len(s.deleted))
+	seen := make(map[string]bool, len(s.deleted))
 	for _, d := range s.deleted {
+		// s.deleted 同时按 token 和 uid 建索引，同一记录会出现两次。
+		key := d.Token
+		if key == "" {
+			key = d.UID
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		items = append(items, d)
 	}
 	s.mu.RUnlock()
@@ -755,6 +768,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	var files []string
 	var records []model.DeletedToken
 	for _, tk := range body.Tokens {
+		tk = s.st.ResolveToken(tk)
 		row, ok := findRow(rows, tk)
 		if !ok {
 			continue
@@ -764,6 +778,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		}
 		records = append(records, model.DeletedToken{
 			Token: row.Token, Source: row.Source, Title: row.Title, DeletedAt: now,
+			UID: model.MediaUID(row.Source, row.SourceID, row.Token),
 		})
 	}
 	if len(records) == 0 {
@@ -797,6 +812,9 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	s.rows = kept
 	for _, d := range records {
 		s.deleted[strings.ToLower(d.Token)] = d
+		if d.UID != "" {
+			s.deleted[strings.ToLower(d.UID)] = d
+		}
 	}
 	deletedCopy := make(map[string]model.DeletedToken, len(s.deleted))
 	for k, v := range s.deleted {

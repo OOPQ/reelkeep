@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 
 	"github.com/OOPQ/reelkeep/internal/model"
@@ -104,7 +105,8 @@ func (s *Source) ScrapeURL(ctx context.Context, rawURL string) (model.Row, error
 
 // Resolve 按行的实际来源分派。
 func (s *Source) Resolve(ctx context.Context, r model.Row) (source.DownloadSpec, error) {
-	if r.Source == "ytdlp" && s.y != nil {
+	// 热门站/Provider 行虽然 source 变成 youtube/bilibili，下载仍走 yt-dlp。
+	if (strings.EqualFold(r.Source, "ytdlp") || strings.EqualFold(r.DownloadKind, "ytdlp")) && s.y != nil {
 		return s.y.Resolve(ctx, r)
 	}
 	return s.w.Resolve(ctx, r)

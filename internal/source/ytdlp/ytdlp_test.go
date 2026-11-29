@@ -24,7 +24,7 @@ func TestRowFromInfo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row.Token != "ytdlp@abc123" || row.Source != "ytdlp" || row.SourceID != "abc123" {
+	if row.Token != "example@abc123" || row.Source != "example" || row.SourceID != "abc123" {
 		t.Fatalf("token/source 不对: %+v", row)
 	}
 	if row.URL != "https://cdn.example.com/v.mp4" || row.DownloadKind != "http" {
@@ -52,6 +52,21 @@ func TestRowFromInfo(t *testing.T) {
 	}
 	if _, ok := headers["Cookie"]; ok {
 		t.Fatalf("Cookie 不应写进台账: %v", headers)
+	}
+}
+
+func TestRowFromInfoProviderToken(t *testing.T) {
+	info := yt.Info{
+		ID: "dQw4w9WgXcQ", Title: "Demo", WebpageURL: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+		Extractor: "Youtube", ExtractorKey: "Youtube",
+		Formats: []yt.Format{{URL: "https://cdn/v.mp4", Ext: "mp4", VCodec: "avc1", ACodec: "mp4a", Width: 1280, Height: 720}},
+	}
+	row, err := RowFromInfo(info, info.WebpageURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Token != "youtube@dQw4w9WgXcQ" || row.Source != "youtube" || row.Site != "YouTube" {
+		t.Fatalf("provider token 不对: %+v", row)
 	}
 }
 

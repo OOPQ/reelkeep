@@ -80,6 +80,7 @@ func (s *Server) handleDownloadAdd(w http.ResponseWriter, r *http.Request) {
 	started, skipped := 0, 0
 	var errs []string
 	for _, tk := range body.Tokens {
+		tk = s.st.ResolveToken(tk)
 		row, ok := findRow(rows, tk)
 		if !ok {
 			skipped++
@@ -103,7 +104,11 @@ func (s *Server) handleDownloadAdd(w http.ResponseWriter, r *http.Request) {
 		}
 		headers := row.DownloadHeaders
 		useAuth, refresh := false, false
-		if src, ok := s.reg.Get(row.Source); ok {
+		src, ok := s.reg.Get(row.Source)
+		if !ok && strings.EqualFold(row.DownloadKind, "ytdlp") {
+			src, ok = s.reg.Get("ytdlp")
+		}
+		if ok {
 			if dr, ok := src.(source.DownloadResolver); ok {
 				spec, err := dr.Resolve(context.Background(), row)
 				if err != nil {

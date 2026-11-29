@@ -1,0 +1,76 @@
+# Ranking Pipeline v3
+
+榜单是时间快照，不是媒体条目的一部分。
+
+```text
+Chart 1 ── N ChartSnapshot 1 ── N ChartEntry N ── 1 Item
+```
+
+## 表
+
+- `rank_charts`：榜单定义（provider、engine、kind、period、URL 模板）
+- `rank_snapshots`：每次抓取结果，只追加
+- `rank_entries`：快照内的名次、token/uid、标题、页面地址、热度
+
+`content_hash` 相同的连续抓取不会新增快照，只返回 `unchanged=true`。
+
+## 抓取引擎
+
+| engine | 用途 |
+|---|---|
+| `ytdlp` | `--flat-playlist` 列表，通常是频道/播放列表，`kind=latest` |
+| `bilibili` | B 站公开排行榜 JSON API，`kind=numeric` |
+| `rule` | 预留：旧 source package 的 ranks |
+
+### Bilibili
+
+```text
+https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all
+https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=origin
+```
+
+请求带浏览器 UA 和 `Referer: https://www.bilibili.com/`。遇到 412 会返回明确错误，不自动读取浏览器 Cookie。
+
+### yt-dlp 列表
+
+`sources.json` 里有 `listUrl` 的源启动时自动生成 `ytdlp-<key>` 榜单：
+
+```json
+{
+  "key": "youtube-channel",
+  "provider": "youtube",
+  "listUrl": "https://www.youtube.com/@YouTube/videos",
+  "listLimit": 10
+}
+```
+
+这类榜单没有真实数字排名，`kind=latest`，名次只是列表顺序。
+
+## API
+
+```text
+GET  /api/charts
+POST /api/charts/{id}/fetch       { "period": "...", "limit": 50 }
+GET  /api/charts/{id}/latest
+GET  /api/charts/{id}/snapshots?limit=30
+GET  /api/charts/{id}/diff?from=&to=
+POST /api/charts/{id}/import      { "limit": 20 }
+```
+
+`import` 把最新快照的前 N 条写成 items 的最小行（`engine=ytdlp`，
+`origin=provider`，`URL=PageURL`），后续下载会由 yt-dlp 重新解析。
+
+## 当前支持的站点
+
+- Bilibili：全站榜、原创榜（JSON API）
+- YouTube：频道/播放列表（最新列表，不是官方热门榜）
+- Vimeo：Staff Picks（精选列表）
+- TikTok：账号视频列表（没有稳定官方榜单 API）
+- X/Twitter：暂未提供 numeric chart
+
+## 后续
+
+1. 定时调度和条件请求（ETag/Last-Modified）。
+2. Chart diff 的 UI 涨跌颜色。
+3. 详情 enrichment 队列：先落快照，再补时长/封面。
+4. 旧规则源 `ranks` 映射到 `rule` engine。

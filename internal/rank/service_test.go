@@ -1,0 +1,86 @@
+package rank
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"github.com/OOPQ/reelkeep/internal/model"
+	"github.com/OOPQ/reelkeep/internal/store"
+)
+
+type fakeFetcher struct {
+	entries []model.RankEntry
+}
+
+func (f fakeFetcher) Fetch(context.Context, model.RankChart, Request) ([]model.RankEntry, error) {
+	return f.entries, nil
+}
+
+func TestServiceSnapshotAndDiff(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := New(st)
+	svc.Register("fake", fakeFetcher{entries: []model.RankEntry{
+		{Rank: 2, Token: "youtube@b", Title: "B"},
+		{Rank: 1, Token: "youtube@a", Title: "A"},
+	}})
+	chart := model.RankChart{ID: "fake-chart", Name: "Fake", Engine: "fake", Enabled: true}
+	if err := svc.EnsureCharts([]model.RankChart{chart}); err != nil {
+		t.Fatal(err)
+	}
+	snap, unchanged, err := svc.Fetch(context.Background(), "fake-chart", Request{})
+	if err != nil || unchanged || len(snap.Entries) != 2 {
+		t.Fatalf("snap=%+v unchanged=%v err=%v", snap, unchanged, err)
+	}
+	if snap.Entries[0].Token != "youtube@a" || snap.Entries[0].Rank != 1 || snap.Entries[0].UID == "" {
+		t.Fatalf("normalized entries = %+v", snap.Entries)
+	}
+
+	svc.Register("fake", fakeFetcher{entries: []model.RankEntry{
+		{Rank: 1, Token: "youtube@b", Title: "B"},
+		{Rank: 2, Token: "youtube@c", Title: "C"},
+	}})
+	next, unchanged, err := svc.Fetch(context.Background(), "fake-chart", Request{})
+	if err != nil || unchanged {
+		t.Fatalf("second fetch unchanged=%v err=%v", unchanged, err)
+	}
+	diff, err := svc.Diff("fake-chart", snap.ID, next.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := map[string]string{}
+	for _, e := range diff.Entries {
+		status[e.Token] = e.Status
+	}
+	if status["youtube@b"] != "up" || status["youtube@c"] != "new" || status["youtube@a"] != "out" {
+		t.Fatalf("diff = %+v", diff.Entries)
+	}
+}
+
+func TestBilibiliFetcher(t *testing.T) {
+	body := `{"code":0,"data":{"list":[{"aid":1,"bvid":"BV1xx","title":"A","stat":{"view":123},"owner":{"name":"up"}}]}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Referer") == "" {
+			t.Error("missing referer")
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	f := NewBilibiliFetcher()
+	f.client = srv.Client()
+	entries, err := f.Fetch(context.Background(), model.RankChart{
+		ID: "b", Engine: "bilibili", URLTemplate: srv.URL + "?rid=0&type=all",
+	}, Request{})
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("entries=%+v err=%v", entries, err)
+	}
+	if entries[0].Token != "bilibili@BV1xx" || entries[0].Score != 123 || entries[0].PageURL == "" {
+		t.Fatalf("entry = %+v", entries[0])
+	}
+}

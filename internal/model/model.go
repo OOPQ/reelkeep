@@ -115,6 +115,47 @@ func (r *Row) Values() []any {
 }
 
 // DeletedToken 是彻底删除记录（deleted.json / deleted_tokens 表）。
+// RankChart 是一个可抓取的榜单定义。
+type RankChart struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Provider    string `json:"provider"`
+	Engine      string `json:"engine"` // ytdlp | bilibili | rule
+	Kind        string `json:"kind"`   // numeric | curated | latest
+	Period      string `json:"period,omitempty"`
+	Region      string `json:"region,omitempty"`
+	Category    string `json:"category,omitempty"`
+	URLTemplate string `json:"urlTemplate,omitempty"`
+	Config      string `json:"config,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	CreatedAt   string `json:"createdAt,omitempty"`
+	UpdatedAt   string `json:"updatedAt,omitempty"`
+}
+
+// RankEntry 是某次榜单快照里的一个条目。
+type RankEntry struct {
+	Rank    int     `json:"rank"`
+	Token   string  `json:"token"`
+	UID     string  `json:"uid,omitempty"`
+	Title   string  `json:"title,omitempty"`
+	PageURL string  `json:"pageUrl,omitempty"`
+	Score   float64 `json:"score,omitempty"`
+	Extra   string  `json:"extra,omitempty"`
+}
+
+// RankSnapshot 是不可变的榜单抓取结果。
+type RankSnapshot struct {
+	ID         int64       `json:"id"`
+	ChartID    string      `json:"chartId"`
+	CapturedAt string      `json:"capturedAt"`
+	Status     string      `json:"status"` // ok | partial | failed
+	Total      int         `json:"total"`
+	Hash       string      `json:"hash,omitempty"`
+	Error      string      `json:"error,omitempty"`
+	JobID      string      `json:"jobId,omitempty"`
+	Entries    []RankEntry `json:"entries,omitempty"`
+}
+
 type DeletedToken struct {
 	Token     string `json:"token"`
 	Source    string `json:"source"`

@@ -1,0 +1,250 @@
+package store
+
+import (
+	"database/sql"
+	"time"
+
+	"github.com/OOPQ/reelkeep/internal/model"
+)
+
+func (s *Store) ensureRankSchema() error {
+	_, err := s.db.Exec(`
+CREATE TABLE IF NOT EXISTS rank_charts (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  provider TEXT NOT NULL DEFAULT '',
+  engine TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'numeric',
+  period TEXT NOT NULL DEFAULT '',
+  region TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  url_template TEXT NOT NULL DEFAULT '',
+  config TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS rank_snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chart_id TEXT NOT NULL,
+  captured_at TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'ok',
+  total INTEGER NOT NULL DEFAULT 0,
+  content_hash TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '',
+  job_id TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_rank_snapshots_chart ON rank_snapshots(chart_id, id DESC);
+CREATE TABLE IF NOT EXISTS rank_entries (
+  snapshot_id INTEGER NOT NULL,
+  rank INTEGER NOT NULL,
+  token TEXT NOT NULL,
+  uid TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  page_url TEXT NOT NULL DEFAULT '',
+  score REAL NOT NULL DEFAULT 0,
+  extra TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (snapshot_id, rank)
+);
+CREATE INDEX IF NOT EXISTS idx_rank_entries_token ON rank_entries(token);
+CREATE INDEX IF NOT EXISTS idx_rank_entries_uid ON rank_entries(uid);
+`)
+	return err
+}
+
+func (s *Store) SaveRankChart(c model.RankChart) error {
+	now := time.Now().Format("2006-01-02 15:04:05")
+	if c.ID == "" {
+		return sql.ErrNoRows
+	}
+	if c.Kind == "" {
+		c.Kind = "numeric"
+	}
+	_, err := s.db.Exec(`INSERT INTO rank_charts
+		(id,name,provider,engine,kind,period,region,category,url_template,config,enabled,created_at,updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET
+		  name=excluded.name, provider=excluded.provider, engine=excluded.engine,
+		  kind=excluded.kind, period=excluded.period, region=excluded.region,
+		  category=excluded.category, url_template=excluded.url_template,
+		  config=excluded.config, enabled=excluded.enabled, updated_at=excluded.updated_at`,
+		c.ID, c.Name, c.Provider, c.Engine, c.Kind, c.Period, c.Region, c.Category,
+		c.URLTemplate, c.Config, boolInt(c.Enabled), now, now)
+	return err
+}
+
+func (s *Store) ListRankCharts() ([]model.RankChart, error) {
+	rows, err := s.db.Query(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,enabled,created_at,updated_at
+		FROM rank_charts ORDER BY name, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.RankChart
+	for rows.Next() {
+		var c model.RankChart
+		var enabled int
+		if err := rows.Scan(&c.ID, &c.Name, &c.Provider, &c.Engine, &c.Kind, &c.Period,
+			&c.Region, &c.Category, &c.URLTemplate, &c.Config, &enabled, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		c.Enabled = enabled != 0
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetRankChart(id string) (model.RankChart, bool, error) {
+	var c model.RankChart
+	var enabled int
+	err := s.db.QueryRow(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,enabled,created_at,updated_at
+		FROM rank_charts WHERE id=?`, id).Scan(&c.ID, &c.Name, &c.Provider, &c.Engine, &c.Kind,
+		&c.Period, &c.Region, &c.Category, &c.URLTemplate, &c.Config, &enabled, &c.CreatedAt, &c.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return c, false, nil
+	}
+	if err != nil {
+		return c, false, err
+	}
+	c.Enabled = enabled != 0
+	return c, true, nil
+}
+
+func (s *Store) SaveRankSnapshot(snap model.RankSnapshot) (int64, error) {
+	if snap.CapturedAt == "" {
+		snap.CapturedAt = time.Now().Format("2006-01-02 15:04:05")
+	}
+	if snap.Status == "" {
+		snap.Status = "ok"
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO rank_snapshots
+		(chart_id,captured_at,status,total,content_hash,error,job_id) VALUES (?,?,?,?,?,?,?)`,
+		snap.ChartID, snap.CapturedAt, snap.Status, snap.Total, snap.Hash, snap.Error, snap.JobID)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	for _, e := range snap.Entries {
+		if _, err := tx.Exec(`INSERT INTO rank_entries
+			(snapshot_id,rank,token,uid,title,page_url,score,extra) VALUES (?,?,?,?,?,?,?,?)`,
+			id, e.Rank, e.Token, e.UID, e.Title, e.PageURL, e.Score, e.Extra); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+func (s *Store) LatestRankSnapshot(chartID string) (model.RankSnapshot, bool, error) {
+	var snap model.RankSnapshot
+	err := s.db.QueryRow(`SELECT id,chart_id,captured_at,status,total,content_hash,error,job_id
+		FROM rank_snapshots WHERE chart_id=? ORDER BY id DESC LIMIT 1`, chartID).Scan(
+		&snap.ID, &snap.ChartID, &snap.CapturedAt, &snap.Status, &snap.Total,
+		&snap.Hash, &snap.Error, &snap.JobID)
+	if err == sql.ErrNoRows {
+		return snap, false, nil
+	}
+	if err != nil {
+		return snap, false, err
+	}
+	entries, err := s.loadRankEntries(snap.ID)
+	if err != nil {
+		return snap, false, err
+	}
+	snap.Entries = entries
+	return snap, true, nil
+}
+
+func (s *Store) RankSnapshotByID(id int64) (model.RankSnapshot, bool, error) {
+	var snap model.RankSnapshot
+	err := s.db.QueryRow(`SELECT id,chart_id,captured_at,status,total,content_hash,error,job_id
+		FROM rank_snapshots WHERE id=?`, id).Scan(
+		&snap.ID, &snap.ChartID, &snap.CapturedAt, &snap.Status, &snap.Total,
+		&snap.Hash, &snap.Error, &snap.JobID)
+	if err == sql.ErrNoRows {
+		return snap, false, nil
+	}
+	if err != nil {
+		return snap, false, err
+	}
+	entries, err := s.loadRankEntries(id)
+	if err != nil {
+		return snap, false, err
+	}
+	snap.Entries = entries
+	return snap, true, nil
+}
+
+func (s *Store) loadRankEntries(snapshotID int64) ([]model.RankEntry, error) {
+	rows, err := s.db.Query(`SELECT rank,token,uid,title,page_url,score,extra
+		FROM rank_entries WHERE snapshot_id=? ORDER BY rank`, snapshotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.RankEntry
+	for rows.Next() {
+		var e model.RankEntry
+		if err := rows.Scan(&e.Rank, &e.Token, &e.UID, &e.Title, &e.PageURL, &e.Score, &e.Extra); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListRankSnapshots(chartID string, limit int) ([]model.RankSnapshot, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 30
+	}
+	rows, err := s.db.Query(`SELECT id,chart_id,captured_at,status,total,content_hash,error,job_id
+		FROM rank_snapshots WHERE chart_id=? ORDER BY id DESC LIMIT ?`, chartID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.RankSnapshot
+	for rows.Next() {
+		var snap model.RankSnapshot
+		if err := rows.Scan(&snap.ID, &snap.ChartID, &snap.CapturedAt, &snap.Status, &snap.Total,
+			&snap.Hash, &snap.Error, &snap.JobID); err != nil {
+			return nil, err
+		}
+		out = append(out, snap)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) RankSnapshotBefore(chartID string, beforeID int64) (model.RankSnapshot, bool, error) {
+	var id int64
+	err := s.db.QueryRow(`SELECT id FROM rank_snapshots WHERE chart_id=? AND id<? ORDER BY id DESC LIMIT 1`,
+		chartID, beforeID).Scan(&id)
+	if err == sql.ErrNoRows {
+		return model.RankSnapshot{}, false, nil
+	}
+	if err != nil {
+		return model.RankSnapshot{}, false, err
+	}
+	return s.RankSnapshotByID(id)
+}
+
+func (s *Store) LatestRankHash(chartID string) (string, int64, error) {
+	var hash string
+	var id int64
+	err := s.db.QueryRow(`SELECT COALESCE(content_hash,''), id FROM rank_snapshots
+		WHERE chart_id=? ORDER BY id DESC LIMIT 1`, chartID).Scan(&hash, &id)
+	if err == sql.ErrNoRows {
+		return "", 0, nil
+	}
+	return hash, id, err
+}

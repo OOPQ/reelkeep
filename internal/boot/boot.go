@@ -25,6 +25,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/download"
 	"github.com/OOPQ/reelkeep/internal/proc"
+	rankpkg "github.com/OOPQ/reelkeep/internal/rank"
 	"github.com/OOPQ/reelkeep/internal/rule"
 	"github.com/OOPQ/reelkeep/internal/source"
 	autosource "github.com/OOPQ/reelkeep/internal/source/auto"
@@ -219,8 +220,24 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 		QbtURL:              settings.QbtURL, QbtUser: settings.QbtUser, QbtPass: settings.QbtPass,
 	})
 
+	rankSvc := rankpkg.New(st)
+	rankSvc.Register("bilibili", rankpkg.NewBilibiliFetcher())
+	rankSvc.Register("ytdlp", rankpkg.NewYtDlpFetcher(ytClient))
+	charts := rankpkg.BilibiliCharts()
+	for _, ls := range reg.ListSources() {
+		if strings.TrimSpace(ls.ListURL) == "" {
+			continue
+		}
+		charts = append(charts, rankpkg.ChartFromListSource(ls.Key, ls.Name, ls.Provider, ls.ListURL))
+	}
+	if err := rankSvc.EnsureCharts(charts); err != nil {
+		cleanup()
+		return nil, fmt.Errorf("初始化榜单失败: %w", err)
+	}
+
 	srv := api.New(paths, st, reg, mgr, dl, settings, assets)
 	srv.SetYtDlp(ytClient)
+	srv.SetRank(rankSvc)
 	srv.SetVersion(opt.Version)
 	if err := srv.Boot(); err != nil {
 		cleanup()

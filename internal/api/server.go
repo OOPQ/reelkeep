@@ -18,6 +18,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/download"
 	"github.com/OOPQ/reelkeep/internal/model"
+	rankpkg "github.com/OOPQ/reelkeep/internal/rank"
 	"github.com/OOPQ/reelkeep/internal/scan"
 	"github.com/OOPQ/reelkeep/internal/source"
 	"github.com/OOPQ/reelkeep/internal/store"
@@ -131,6 +132,7 @@ type Server struct {
 	reg      *source.Registry
 	srcMgr   SourceManager
 	dl       *download.Manager
+	rank     *rankpkg.Service
 	settings config.Settings
 	ytdlp    *ytdlp.Client
 	ytMu     sync.Mutex
@@ -180,6 +182,13 @@ type Server struct {
 	picker       func() (string, error)
 	loginWin     func(id, loginURL string) error
 	loginCapture func(id string) (string, error)
+}
+
+// SetRank 注入榜单服务（启动器创建）。
+func (s *Server) SetRank(svc *rankpkg.Service) {
+	s.mu.Lock()
+	s.rank = svc
+	s.mu.Unlock()
 }
 
 // SetYtDlp 注入共享的 yt-dlp 客户端（启动器创建，设置页可改路径）。
@@ -667,6 +676,12 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	// 只读
+	mux.HandleFunc("GET /api/charts", s.handleCharts)
+	mux.HandleFunc("POST /api/charts/{id}/fetch", s.handleChartFetch)
+	mux.HandleFunc("POST /api/charts/{id}/import", s.handleChartImport)
+	mux.HandleFunc("GET /api/charts/{id}/latest", s.handleChartLatest)
+	mux.HandleFunc("GET /api/charts/{id}/snapshots", s.handleChartSnapshots)
+	mux.HandleFunc("GET /api/charts/{id}/diff", s.handleChartDiff)
 	mux.HandleFunc("GET /api/state", s.handleState)
 	mux.HandleFunc("GET /api/rows", s.handleRows)
 	mux.HandleFunc("GET /api/rows/tokens", s.handleRowTokens)

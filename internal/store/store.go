@@ -393,6 +393,9 @@ func (s *Store) ensureSchema() error {
 	if err := s.ensureEngineColumns(); err != nil {
 		return err
 	}
+	if err := s.ensureRankSchema(); err != nil {
+		return err
+	}
 	if err := s.dedupeItems(); err != nil {
 		return err
 	}

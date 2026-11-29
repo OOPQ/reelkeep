@@ -163,7 +163,12 @@ func writeCSVLine(b *strings.Builder, vals []string) {
 }
 
 func rowStrings(r *model.Row) []string {
-	vals := r.Values()
+	// 前 35 列保持旧契约，uid 追加在末尾。新抓取行可能还没回读库，按同一算法兜底。
+	uid := r.UID
+	if uid == "" {
+		uid = model.MediaUID(r.Source, r.SourceID, r.Token)
+	}
+	vals := append(r.Values(), uid)
 	out := make([]string, len(vals))
 	for i, v := range vals {
 		out[i] = fmt.Sprint(v)

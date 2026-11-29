@@ -16,6 +16,8 @@
 - 新增 `token_aliases` 与 `deleted_tokens.uid`；旧 token 可继续打开，合集/标签/下载任务按 uid 保持关联
 - 新增 `reelkeep migrate token-v2 --project <dir> [--apply]`：dry-run 在数据库副本上执行，apply 前自动备份
 - 下载任务、链接候选、封面任务、删除记录、审计、种子文件同步迁移
+- `ledger.csv` 末尾追加 `uid` 列；`/api/rows` 行对象也带 `uid`
+- 新增 `GET /api/providers`：yt-dlp 状态（版本/JS runtime/Cookie）与列表源摘要
 
 ### 链接解析
 - 解析/下载改用 [go-ytdlp](https://github.com/lrstanley/go-ytdlp)：参数、`--dump-json` 输出和进度回调由库维护，格式选择交给 yt-dlp（`bv*+ba/b` + `requested_formats`），不再自己给格式打分

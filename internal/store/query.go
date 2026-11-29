@@ -174,7 +174,7 @@ func (s *Store) QueryRows(q RowQuery) ([]model.Row, int, error) {
 	if err := s.db.QueryRow("SELECT COUNT(*) FROM items WHERE "+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	sql := fmt.Sprintf("SELECT %s FROM items WHERE %s ORDER BY %s LIMIT ? OFFSET ?", s.cols, where, q.order())
+	sql := fmt.Sprintf("SELECT %s, COALESCE(uid,'') FROM items WHERE %s ORDER BY %s LIMIT ? OFFSET ?", s.cols, where, q.order())
 	args = append(args, limit, offset)
 	rows, err := s.db.Query(sql, args...)
 	if err != nil {
@@ -184,7 +184,8 @@ func (s *Store) QueryRows(q RowQuery) ([]model.Row, int, error) {
 	var out []model.Row
 	for rows.Next() {
 		var r model.Row
-		if err := rows.Scan(r.Ptrs()...); err != nil {
+		dest := append(r.Ptrs(), &r.UID)
+		if err := rows.Scan(dest...); err != nil {
 			return nil, 0, err
 		}
 		out = append(out, r)

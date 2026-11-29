@@ -7,6 +7,26 @@ import (
 	"github.com/OOPQ/reelkeep/internal/model"
 )
 
+func TestLoadRowsAndGetRowExposeUID(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	row := model.Row{Token: "youtube@abc", Source: "youtube", SourceID: "abc", Status: "new", Title: "A"}
+	if err := st.UpsertRows([]model.Row{row}); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := st.GetRow("youtube@abc")
+	if err != nil || !ok || got.UID == "" {
+		t.Fatalf("GetRow uid=%q ok=%v err=%v", got.UID, ok, err)
+	}
+	rows, err := st.LoadRows()
+	if err != nil || len(rows) != 1 || rows[0].UID != got.UID {
+		t.Fatalf("LoadRows=%+v err=%v", rows, err)
+	}
+}
+
 func TestRelationsFollowCurrentTokenByUID(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
 	if err != nil {

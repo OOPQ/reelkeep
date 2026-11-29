@@ -532,7 +532,7 @@ func (s *Store) ClearHistory() error {
 
 // LoadRows 按插入顺序读取全部台账。
 func (s *Store) LoadRows() ([]model.Row, error) {
-	q := "SELECT " + s.cols + " FROM items ORDER BY rowid"
+	q := "SELECT " + s.cols + ", COALESCE(uid,'') FROM items ORDER BY rowid"
 	rows, err := s.db.Query(q)
 	if err != nil {
 		return nil, err
@@ -541,7 +541,8 @@ func (s *Store) LoadRows() ([]model.Row, error) {
 	out := make([]model.Row, 0, 2048)
 	for rows.Next() {
 		var r model.Row
-		if err := rows.Scan(r.Ptrs()...); err != nil {
+		dest := append(r.Ptrs(), &r.UID)
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -591,8 +592,9 @@ func (s *Store) UpsertRows(list []model.Row) error {
 func (s *Store) GetRow(token string) (model.Row, bool, error) {
 	token = s.ResolveToken(token)
 	var r model.Row
-	q := "SELECT " + s.cols + " FROM items WHERE token = ?"
-	err := s.db.QueryRow(q, token).Scan(r.Ptrs()...)
+	q := "SELECT " + s.cols + ", COALESCE(uid,'') FROM items WHERE token = ?"
+	dest := append(r.Ptrs(), &r.UID)
+	err := s.db.QueryRow(q, token).Scan(dest...)
 	if err == sql.ErrNoRows {
 		return r, false, nil
 	}

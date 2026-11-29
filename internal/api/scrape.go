@@ -1120,6 +1120,9 @@ func (s *Server) applyScrape(in []model.Row, skipDeleted bool) (added, updated, 
 			continue
 		}
 		r.Status = "new"
+		if r.UID == "" {
+			r.UID = model.MediaUID(r.Source, r.SourceID, r.Token)
+		}
 		if r.FirstSeen == "" {
 			r.FirstSeen = now
 		}

@@ -46,6 +46,8 @@ type Row struct {
 	RecycledFrom    string   `json:"recycled_from"`
 	FileAddedAt     string   `json:"file_added_at"`
 	Tags            []TagRef `json:"tags,omitempty"`
+	// UID 是稳定媒体身份，不属于 35 列 DB 契约；仅随 JSON/CSV 导出。
+	UID string `json:"uid,omitempty"`
 }
 
 // TagRef 是媒体库条目携带的标签。
@@ -78,8 +80,8 @@ var Columns = []string{
 	"last_play", "rating", "recycled_at", "recycled_from", "file_added_at",
 }
 
-// Header 是 ledger.csv 的表头（与旧版逐字段一致）。
-var Header = Columns
+// Header 是 ledger.csv 的表头。前 35 列与旧版逐字段一致，uid 追加在末尾。
+var Header = append(append([]string{}, Columns...), "uid")
 
 // Ptrs 返回 35 个字段的扫描目标，供 database/sql 按列顺序 Scan。
 func (r *Row) Ptrs() []any {

@@ -106,14 +106,21 @@ func (f *BilibiliFetcher) Fetch(ctx context.Context, chart model.RankChart, req 
 		if bvid == "" {
 			continue
 		}
+		cover := strings.TrimSpace(item.Pic)
+		if strings.HasPrefix(cover, "//") {
+			cover = "https:" + cover
+		}
+		if strings.HasPrefix(cover, "http://") {
+			cover = "https://" + strings.TrimPrefix(cover, "http://")
+		}
 		extra, _ := json.Marshal(map[string]any{
-			"aid": item.AID, "pic": item.Pic, "owner": item.Owner.Name,
+			"aid": item.AID, "pic": cover, "owner": item.Owner.Name,
 			"duration": item.Duration, "pubdate": item.PubDate, "views": item.Stat.View,
 		})
 		out = append(out, model.RankEntry{
 			Rank: i + 1, Token: identity.Token("bilibili", bvid), UID: identity.UID("bilibili", bvid),
 			Title: item.Title, PageURL: "https://www.bilibili.com/video/" + bvid,
-			Score: float64(item.Stat.View), Extra: string(extra),
+			CoverURL: cover, Score: float64(item.Stat.View), Extra: string(extra),
 		})
 	}
 	if len(out) == 0 {

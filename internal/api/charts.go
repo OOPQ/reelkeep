@@ -54,16 +54,99 @@ func (s *Server) handleChartLatest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	snap, ok, err := s.rank.Latest(id)
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	snap, total, ok, err := s.rank.LatestPage(id, offset, limit)
 	if err != nil {
 		bad(w, err.Error())
 		return
 	}
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "snapshot": nil})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "snapshot": nil, "total": 0})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "snapshot": snap})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "snapshot": snap, "total": total, "offset": maxInt(offset, 0), "limit": limit,
+	})
+}
+
+func (s *Server) handleChartCreate(w http.ResponseWriter, r *http.Request) {
+	if s.rank == nil {
+		bad(w, "榜单服务未启用")
+		return
+	}
+	var body struct {
+		Name     string `json:"name"`
+		Provider string `json:"provider"`
+		Engine   string `json:"engine"`
+		Kind     string `json:"kind"`
+		Period   string `json:"period"`
+		URL      string `json:"url"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		bad(w, "invalid json")
+		return
+	}
+	chart, err := s.rank.CreateChart(model.RankChart{
+		Name: body.Name, Provider: body.Provider, Engine: body.Engine,
+		Kind: body.Kind, Period: body.Period, URLTemplate: body.URL,
+	})
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "chart": chart})
+}
+
+func (s *Server) handleChartToggle(w http.ResponseWriter, r *http.Request) {
+	if s.rank == nil {
+		bad(w, "榜单服务未启用")
+		return
+	}
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := decodeJSON(r, &body); err != nil || body.Enabled == nil {
+		bad(w, "enabled 必填")
+		return
+	}
+	chart, ok, err := s.rank.SetEnabled(r.PathValue("id"), *body.Enabled)
+	if err != nil || !ok {
+		bad(w, "榜单不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "chart": chart})
+}
+
+func (s *Server) handleChartInbox(w http.ResponseWriter, r *http.Request) {
+	if s.rank == nil {
+		bad(w, "榜单服务未启用")
+		return
+	}
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := decodeJSON(r, &body); err != nil || body.Token == "" {
+		bad(w, "token 必填")
+		return
+	}
+	id := r.PathValue("id")
+	entry, ok, err := s.rank.Entry(id, body.Token)
+	if err != nil || !ok {
+		bad(w, "榜单里没有这个条目")
+		return
+	}
+	provider, _, _ := identity.ParseToken(entry.Token)
+	saved, err := s.st.UpsertLinkCandidates([]model.LinkCandidate{{
+		BatchID: "chart:" + id, URL: entry.PageURL, PageURL: entry.PageURL,
+		Source: provider, Title: entry.Title, Token: entry.Token, UID: entry.UID,
+		Status: "pending",
+	}})
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "item": saved})
 }
 
 func (s *Server) handleChartSnapshots(w http.ResponseWriter, r *http.Request) {

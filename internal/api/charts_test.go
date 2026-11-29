@@ -46,4 +46,29 @@ func TestChartsAPI(t *testing.T) {
 	if row, ok, err := st.GetRow("youtube@a"); err != nil || !ok || row.Engine != "ytdlp" {
 		t.Fatalf("row=%+v ok=%v err=%v", row, ok, err)
 	}
+
+	page := getJSON(t, ts, "/api/charts/fake/latest?offset=1&limit=1")
+	entries, _ := page["snapshot"].(map[string]any)["entries"].([]any)
+	if len(entries) != 1 || page["total"] != float64(2) {
+		t.Fatalf("pagination = %v", page)
+	}
+	status, inbox := postJSONAccept(t, ts, "/api/charts/fake/inbox", map[string]any{"token": "youtube@b"})
+	if status != 200 || inbox["ok"] != true {
+		t.Fatalf("inbox status=%d body=%v", status, inbox)
+	}
+	candidates, err := st.ListLinkCandidates()
+	if err != nil || len(candidates) != 1 || candidates[0].Token != "youtube@b" {
+		t.Fatalf("candidates=%+v err=%v", candidates, err)
+	}
+
+	status, created := postJSONAccept(t, ts, "/api/charts", map[string]any{
+		"name": "Custom", "provider": "youtube", "engine": "ytdlp", "kind": "latest",
+		"url": "https://www.youtube.com/@YouTube/videos",
+	})
+	if status != 200 || created["chart"] == nil {
+		t.Fatalf("create status=%d body=%v", status, created)
+	}
+	if status, toggled := postJSONAccept(t, ts, "/api/charts/fake/toggle", map[string]any{"enabled": false}); status != 200 || toggled["chart"] == nil {
+		t.Fatalf("toggle status=%d body=%v", status, toggled)
+	}
 }

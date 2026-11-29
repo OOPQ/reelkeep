@@ -50,15 +50,29 @@ https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=origin
 
 ```text
 GET  /api/charts
-POST /api/charts/{id}/fetch       { "period": "...", "limit": 50 }
-GET  /api/charts/{id}/latest
+POST /api/charts                  { name, provider, engine, kind, period, url }
+POST /api/charts/{id}/fetch       { period, limit }
+POST /api/charts/{id}/toggle      { enabled }
+GET  /api/charts/{id}/latest?offset=&limit=
 GET  /api/charts/{id}/snapshots?limit=30
 GET  /api/charts/{id}/diff?from=&to=
-POST /api/charts/{id}/import      { "limit": 20 }
+POST /api/charts/{id}/import      { limit }
+POST /api/charts/{id}/inbox       { token }
 ```
 
 `import` 把最新快照的前 N 条写成 items 的最小行（`engine=ytdlp`，
 `origin=provider`，`URL=PageURL`），后续下载会由 yt-dlp 重新解析。
+
+`inbox` 把单条榜单条目写入链接收件箱，不会直接入库。
+
+## 自定义与选择
+
+- 榜单列表返回所有已注册定义（含已停用），前端可逐个启用/停用。
+- 自定义榜单目前支持：
+  - Bilibili：全站榜 / 原创榜；
+  - yt-dlp：任意频道/播放列表 URL，类型为 `latest`。
+- `LatestPage` 支持 `offset/limit`，快照总条数在 `total`。
+- 条目的 `coverUrl` 来自 Bilibili `pic` 或 yt-dlp thumbnail；前端懒加载并允许无 referer。
 
 ## 当前支持的站点
 

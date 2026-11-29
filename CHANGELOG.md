@@ -34,6 +34,7 @@
 - 新增 `/api/charts` 抓取、最新快照、历史、diff、导入条目
 - 新增 Bilibili 排行榜 JSON 适配（全站榜/原创榜）和 yt-dlp 列表榜单
 - 新增前端「榜单」页：抓取、查看、导入前 20 条
+- 榜单支持启用/停用、自定义 Bilibili/yt-dlp 榜单、封面、分页、单条入收件箱
 - 新增 `engine` / `origin` 元数据：ytdlp / rule / web / local，provider / imported / builtin
 - 新下载按 `media/<engine>/<provider>/<uid>.mp4` 分层；旧任务 engine 为空时保持旧路径
 - 封面/缩略图新文件按 uid 命名，旧 token 缓存仍可读取；快照继续按 token 命名并随迁移改名

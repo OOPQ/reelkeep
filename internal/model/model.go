@@ -134,13 +134,14 @@ type RankChart struct {
 
 // RankEntry 是某次榜单快照里的一个条目。
 type RankEntry struct {
-	Rank    int     `json:"rank"`
-	Token   string  `json:"token"`
-	UID     string  `json:"uid,omitempty"`
-	Title   string  `json:"title,omitempty"`
-	PageURL string  `json:"pageUrl,omitempty"`
-	Score   float64 `json:"score,omitempty"`
-	Extra   string  `json:"extra,omitempty"`
+	Rank     int     `json:"rank"`
+	Token    string  `json:"token"`
+	UID      string  `json:"uid,omitempty"`
+	Title    string  `json:"title,omitempty"`
+	PageURL  string  `json:"pageUrl,omitempty"`
+	CoverURL string  `json:"coverUrl,omitempty"`
+	Score    float64 `json:"score,omitempty"`
+	Extra    string  `json:"extra,omitempty"`
 }
 
 // RankSnapshot 是不可变的榜单抓取结果。

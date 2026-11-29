@@ -57,7 +57,7 @@ func (f *YtDlpFetcher) Fetch(ctx context.Context, chart model.RankChart, req Req
 		})
 		out = append(out, model.RankEntry{
 			Rank: i + 1, Token: identity.Token(provider, native), UID: identity.UID(provider, native),
-			Title: info.Title, PageURL: page, Extra: string(extra),
+			Title: info.Title, PageURL: page, CoverURL: strings.TrimSpace(info.Thumbnail), Extra: string(extra),
 		})
 	}
 	if len(out) == 0 {

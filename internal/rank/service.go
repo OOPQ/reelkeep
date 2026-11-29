@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/OOPQ/reelkeep/internal/identity"
 	"github.com/OOPQ/reelkeep/internal/model"
@@ -165,6 +166,80 @@ func (s *Service) Fetch(ctx context.Context, chartID string, req Request) (model
 
 func (s *Service) Latest(chartID string) (model.RankSnapshot, bool, error) {
 	return s.st.LatestRankSnapshot(chartID)
+}
+
+// LatestPage 返回最近快照的分页条目和总条数。
+func (s *Service) LatestPage(chartID string, offset, limit int) (model.RankSnapshot, int, bool, error) {
+	snap, ok, err := s.st.LatestRankSnapshot(chartID)
+	if err != nil || !ok {
+		return snap, 0, ok, err
+	}
+	total := len(snap.Entries)
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 20
+	}
+	page, err := s.st.RankEntriesPage(snap.ID, offset, limit)
+	if err != nil {
+		return snap, total, true, err
+	}
+	snap.Entries = page
+	return snap, total, true, nil
+}
+
+func (s *Service) Entry(chartID, token string) (model.RankEntry, bool, error) {
+	snap, ok, err := s.st.LatestRankSnapshot(chartID)
+	if err != nil || !ok {
+		return model.RankEntry{}, false, err
+	}
+	return s.st.RankEntryByToken(snap.ID, token)
+}
+
+func (s *Service) SetEnabled(chartID string, enabled bool) (model.RankChart, bool, error) {
+	c, ok, err := s.st.GetRankChart(chartID)
+	if err != nil || !ok {
+		return c, ok, err
+	}
+	c.Enabled = enabled
+	return c, true, s.st.SaveRankChart(c)
+}
+
+func (s *Service) CreateChart(c model.RankChart) (model.RankChart, error) {
+	c.Engine = strings.ToLower(strings.TrimSpace(c.Engine))
+	c.Provider = strings.ToLower(strings.TrimSpace(c.Provider))
+	c.Name = strings.TrimSpace(c.Name)
+	c.URLTemplate = strings.TrimSpace(c.URLTemplate)
+	if c.Name == "" || c.Provider == "" {
+		return c, fmt.Errorf("名称和平台不能为空")
+	}
+	switch c.Engine {
+	case "bilibili":
+		if c.URLTemplate == "" {
+			c.URLTemplate = bilibiliRankURL
+		}
+	case "ytdlp":
+		if c.URLTemplate == "" {
+			return c, fmt.Errorf("自定义 yt-dlp 榜单需要 URL")
+		}
+	default:
+		return c, fmt.Errorf("不支持的榜单引擎: %s", c.Engine)
+	}
+	if c.ID == "" {
+		c.ID = fmt.Sprintf("custom-%s-%d", c.Provider, time.Now().UnixNano())
+	}
+	if c.Kind == "" {
+		c.Kind = "numeric"
+		if c.Engine == "ytdlp" {
+			c.Kind = "latest"
+		}
+	}
+	c.Enabled = true
+	if err := s.st.SaveRankChart(c); err != nil {
+		return c, err
+	}
+	return c, nil
 }
 
 func (s *Service) Snapshots(chartID string, limit int) ([]model.RankSnapshot, error) {

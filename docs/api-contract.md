@@ -92,11 +92,14 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | GET | `/api/list-sources` | v2 列表源摘要（旧源以 legacy 形态出现） |
 | GET | `/api/providers` | Provider 引擎状态 + 列表源摘要 |
 | GET | `/api/charts` | 榜单定义 + 最近快照摘要 |
+| POST | `/api/charts` | 新增自定义 Bilibili/yt-dlp 榜单 |
 | POST | `/api/charts/{id}/fetch` | 抓取一次榜单，写入不可变快照 |
-| GET | `/api/charts/{id}/latest` | 最近一次快照和条目 |
+| POST | `/api/charts/{id}/toggle` | 启用/停用榜单 |
+| GET | `/api/charts/{id}/latest?offset=&limit=` | 最近一次快照的分页条目 |
 | GET | `/api/charts/{id}/snapshots` | 历史快照摘要 |
 | GET | `/api/charts/{id}/diff` | 两次快照的涨跌/新上榜/掉榜 |
 | POST | `/api/charts/{id}/import` | 把最新快照前 N 条写成最小 items |
+| POST | `/api/charts/{id}/inbox` | 把单条榜单条目加入链接收件箱 |
 | GET | `/api/sources/package?id=` | 完整源包 JSON |
 | POST | `/api/sources/import` | 导入/校验 |
 | POST | `/api/sources/enable` | 启用/禁用 |

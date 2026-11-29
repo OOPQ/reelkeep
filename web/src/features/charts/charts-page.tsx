@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BarChart3, RefreshCw } from 'lucide-react'
+import { BarChart3, ChevronLeft, ChevronRight, Inbox, Plus, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { post } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import { ApiError } from '@/components/api-error'
 
 type Chart = {
@@ -35,10 +36,12 @@ type ChartEntry = {
   token: string
   title?: string
   pageUrl?: string
+  coverUrl?: string
   score?: number
 }
 
 type ChartInfo = { chart: Chart; latest?: Snapshot }
+type LatestResponse = { ok: boolean; snapshot: Snapshot | null; total?: number }
 
 async function fetchJSON<T>(path: string): Promise<T> {
   const res = await fetch(path, { cache: 'no-store' })
@@ -46,25 +49,66 @@ async function fetchJSON<T>(path: string): Promise<T> {
   return res.json() as Promise<T>
 }
 
+function CoverThumb({ url, title }: { url?: string; title?: string }) {
+  const [bad, setBad] = React.useState(false)
+  React.useEffect(() => setBad(false), [url])
+  if (!url || bad) {
+    return (
+      <div className="flex size-10 items-center justify-center rounded bg-[color:var(--surface-2)] text-[color:var(--subtle)]">
+        <BarChart3 className="size-4" />
+      </div>
+    )
+  }
+  return (
+    <img
+      src={url}
+      alt={title || ''}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setBad(true)}
+      className="size-10 rounded object-cover"
+    />
+  )
+}
+
 export function ChartsPage() {
   const qc = useQueryClient()
+  const pageSize = 20
+  const [page, setPage] = React.useState(0)
+  const [selected, setSelected] = React.useState('')
+  const [busy, setBusy] = React.useState('')
+  const [importing, setImporting] = React.useState(false)
+  const [customOpen, setCustomOpen] = React.useState(false)
+  const [custom, setCustom] = React.useState({ name: '', provider: 'bilibili', period: 'all', url: '' })
+
   const chartsQuery = useQuery<{ ok: boolean; charts: ChartInfo[] }>({
     queryKey: ['charts'],
     queryFn: () => fetchJSON('/api/charts'),
     refetchInterval: 30000,
   })
   const charts = chartsQuery.data?.charts || []
-  const [selected, setSelected] = React.useState('')
-  const [busy, setBusy] = React.useState('')
-  const [importing, setImporting] = React.useState(false)
   const activeId = selected || charts[0]?.chart.id || ''
-  const latestQuery = useQuery<{ ok: boolean; snapshot: Snapshot | null }>({
-    queryKey: ['chart-latest', activeId],
-    queryFn: () => fetchJSON(`/api/charts/${encodeURIComponent(activeId)}/latest`),
+  const chart = charts.find(c => c.chart.id === activeId)?.chart
+
+  React.useEffect(() => {
+    setPage(0)
+  }, [activeId])
+
+  const latestQuery = useQuery<LatestResponse>({
+    queryKey: ['chart-latest', activeId, page],
+    queryFn: () =>
+      fetchJSON(
+        `/api/charts/${encodeURIComponent(activeId)}/latest?offset=${page * pageSize}&limit=${pageSize}`,
+      ),
     enabled: !!activeId,
   })
   const snapshot = latestQuery.data?.snapshot
-  const chart = charts.find(c => c.chart.id === activeId)?.chart
+  const total = latestQuery.data?.total ?? snapshot?.total ?? 0
+  const pages = Math.max(1, Math.ceil(total / pageSize))
+
+  React.useEffect(() => {
+    if (page > 0 && page >= pages) setPage(Math.max(0, pages - 1))
+  }, [page, pages])
 
   const runFetch = async (id: string) => {
     setBusy(id)
@@ -75,6 +119,7 @@ export function ChartsPage() {
       )
       if (!r.ok) throw new Error(r.error || '抓取失败')
       toast.success(r.unchanged ? '榜单没有变化' : `已抓取 ${r.snapshot?.total || 0} 条`)
+      setPage(0)
       await qc.invalidateQueries({ queryKey: ['charts'] })
       await qc.invalidateQueries({ queryKey: ['chart-latest', id] })
     } catch (e) {
@@ -102,14 +147,105 @@ export function ChartsPage() {
     }
   }
 
+  const toggleChart = async (id: string, enabled: boolean) => {
+    try {
+      const r = await post<{ ok: boolean; error?: string }>(`/api/charts/${encodeURIComponent(id)}/toggle`, {
+        enabled,
+      })
+      if (!r.ok) throw new Error(r.error || '更新失败')
+      await qc.invalidateQueries({ queryKey: ['charts'] })
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  const addInbox = async (entry: ChartEntry) => {
+    try {
+      const r = await post<{ ok: boolean; error?: string }>(
+        `/api/charts/${encodeURIComponent(activeId)}/inbox`,
+        { token: entry.token },
+      )
+      if (!r.ok) throw new Error(r.error || '加入收件箱失败')
+      toast.success('已加入收件箱')
+      await qc.invalidateQueries({ queryKey: ['state'] })
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  const createChart = async () => {
+    try {
+      const r = await post<{ ok: boolean; chart?: Chart; error?: string }>('/api/charts', {
+        name: custom.name,
+        provider: custom.provider,
+        engine: custom.provider === 'bilibili' ? 'bilibili' : 'ytdlp',
+        kind: custom.provider === 'bilibili' ? 'numeric' : 'latest',
+        period: custom.provider === 'bilibili' ? custom.period : '',
+        url: custom.provider === 'ytdlp' ? custom.url : '',
+      })
+      if (!r.ok || !r.chart) throw new Error(r.error || '创建失败')
+      setSelected(r.chart.id)
+      setCustomOpen(false)
+      setCustom({ name: '', provider: 'bilibili', period: 'all', url: '' })
+      await qc.invalidateQueries({ queryKey: ['charts'] })
+      toast.success('榜单已添加')
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
+    <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
       <Card className="overflow-hidden">
-        <div className="border-b border-[color:var(--border)] px-4 py-3">
-          <div className="text-[10px] tracking-[.9px] text-[color:var(--subtle)]">CHARTS</div>
-          <div className="mt-0.5 text-[13px] font-semibold">热门榜单</div>
+        <div className="flex items-center justify-between border-b border-[color:var(--border)] px-4 py-3">
+          <div>
+            <div className="text-[10px] tracking-[.9px] text-[color:var(--subtle)]">CHARTS</div>
+            <div className="mt-0.5 text-[13px] font-semibold">热门榜单</div>
+          </div>
+          <Button size="sm" variant="ghost" onClick={() => setCustomOpen(v => !v)}>
+            <Plus className="mr-1 size-3.5" />
+            自定义
+          </Button>
         </div>
-        <div className="max-h-[70vh] overflow-auto p-2">
+        {customOpen ? (
+          <div className="space-y-2 border-b border-[color:var(--border)] p-3">
+            <input
+              value={custom.name}
+              onChange={e => setCustom(c => ({ ...c, name: e.target.value }))}
+              placeholder="榜单名称"
+              className="h-8 w-full rounded border border-[color:var(--border)] bg-transparent px-2 text-[11px] outline-none"
+            />
+            <select
+              value={custom.provider}
+              onChange={e => setCustom(c => ({ ...c, provider: e.target.value }))}
+              className="h-8 w-full rounded border border-[color:var(--border)] bg-[color:var(--surface)] px-2 text-[11px] outline-none"
+            >
+              <option value="bilibili">Bilibili 排行榜</option>
+              <option value="ytdlp">yt-dlp 列表 URL</option>
+            </select>
+            {custom.provider === 'bilibili' ? (
+              <select
+                value={custom.period}
+                onChange={e => setCustom(c => ({ ...c, period: e.target.value }))}
+                className="h-8 w-full rounded border border-[color:var(--border)] bg-[color:var(--surface)] px-2 text-[11px] outline-none"
+              >
+                <option value="all">全站榜</option>
+                <option value="origin">原创榜</option>
+              </select>
+            ) : (
+              <input
+                value={custom.url}
+                onChange={e => setCustom(c => ({ ...c, url: e.target.value }))}
+                placeholder="https://... 列表/频道 URL"
+                className="h-8 w-full rounded border border-[color:var(--border)] bg-transparent px-2 text-[11px] outline-none"
+              />
+            )}
+            <Button size="sm" className="w-full" onClick={() => void createChart()}>
+              添加榜单
+            </Button>
+          </div>
+        ) : null}
+        <div className="max-h-[62vh] overflow-auto p-2">
           {chartsQuery.isLoading ? (
             <div className="space-y-2 p-2">
               <Skeleton className="h-10" />
@@ -121,28 +257,40 @@ export function ChartsPage() {
             charts.map(info => {
               const active = info.chart.id === activeId
               return (
-                <button
+                <div
                   key={info.chart.id}
-                  type="button"
-                  onClick={() => setSelected(info.chart.id)}
                   className={cn(
-                    'mb-1 flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left transition-colors',
-                    active
-                      ? 'bg-[color:var(--surface-2)] text-[color:var(--text)]'
-                      : 'text-[color:var(--muted)] hover:bg-[color:var(--surface-2)]',
+                    'mb-1 flex items-center gap-1 rounded-md px-1.5 py-1.5 transition-colors',
+                    active ? 'bg-[color:var(--surface-2)]' : 'hover:bg-[color:var(--surface-2)]',
                   )}
                 >
-                  <span className="min-w-0">
-                    <span className="block truncate text-[12px] font-medium">{info.chart.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(info.chart.id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <span
+                      className={cn(
+                        'block truncate text-[12px] font-medium',
+                        info.chart.enabled ? 'text-[color:var(--text)]' : 'text-[color:var(--subtle)]',
+                      )}
+                    >
+                      {info.chart.name}
+                    </span>
                     <span className="block truncate text-[9px] text-[color:var(--subtle)]">
                       {info.chart.provider} · {info.chart.kind}
                       {info.latest ? ` · ${info.latest.total} 条` : ''}
                     </span>
-                  </span>
+                  </button>
                   <Badge tone={info.latest?.status === 'ok' ? 'ok' : info.latest ? 'bad' : 'muted'}>
                     {info.latest?.status || '未抓取'}
                   </Badge>
-                </button>
+                  <Switch
+                    checked={info.chart.enabled}
+                    onCheckedChange={v => void toggleChart(info.chart.id, v === true)}
+                    aria-label="启用榜单"
+                  />
+                </div>
               )
             })
           )}
@@ -156,6 +304,7 @@ export function ChartsPage() {
             <div className="mt-0.5 flex items-center gap-2 text-[13px] font-semibold">
               {chart?.name || '榜单'}
               {snapshot ? <Badge tone="muted">{snapshot.capturedAt}</Badge> : null}
+              {chart && !chart.enabled ? <Badge tone="bad">已停用</Badge> : null}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -170,7 +319,7 @@ export function ChartsPage() {
             <Button
               size="sm"
               variant="outline"
-              disabled={!activeId || !!busy}
+              disabled={!activeId || !chart?.enabled || !!busy}
               onClick={() => activeId && void runFetch(activeId)}
             >
               <RefreshCw className={cn('mr-1.5 size-3.5', busy === activeId && 'animate-spin')} />
@@ -194,40 +343,75 @@ export function ChartsPage() {
             这个榜单还没有快照，点右上角“抓取”。
           </div>
         ) : (
-          <div className="max-h-[70vh] overflow-auto">
-            <table className="w-full text-left text-[11px]">
-              <thead className="sticky top-0 bg-[color:var(--surface)] text-[9px] uppercase tracking-[.8px] text-[color:var(--subtle)]">
-                <tr>
-                  <th className="w-12 px-4 py-2">#</th>
-                  <th className="px-2 py-2">标题</th>
-                  <th className="px-2 py-2">token</th>
-                  <th className="w-24 px-4 py-2 text-right">热度</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(snapshot.entries || []).map(e => (
-                  <tr key={`${e.rank}-${e.token}`} className="border-t border-[color:var(--border)]">
-                    <td className="px-4 py-2 tabular-nums text-[color:var(--subtle)]">{e.rank}</td>
-                    <td className="max-w-0 truncate px-2 py-2">
-                      {e.pageUrl ? (
-                        <a className="hover:underline" href={e.pageUrl} target="_blank" rel="noreferrer">
-                          {e.title || e.token}
-                        </a>
-                      ) : (
-                        e.title || e.token
-                      )}
-                    </td>
-                    <td className="max-w-[220px] truncate px-2 py-2 font-mono text-[10px] text-[color:var(--muted)]">
-                      {e.token}
-                    </td>
-                    <td className="px-4 py-2 text-right tabular-nums text-[color:var(--muted)]">
-                      {e.score ? Math.round(e.score).toLocaleString() : '—'}
-                    </td>
+          <>
+            <div className="max-h-[62vh] overflow-auto">
+              <table className="w-full text-left text-[11px]">
+                <thead className="sticky top-0 bg-[color:var(--surface)] text-[9px] uppercase tracking-[.8px] text-[color:var(--subtle)]">
+                  <tr>
+                    <th className="w-14 px-3 py-2">#</th>
+                    <th className="w-14 px-2 py-2">封面</th>
+                    <th className="px-2 py-2">标题</th>
+                    <th className="px-2 py-2">token</th>
+                    <th className="w-24 px-2 py-2 text-right">热度</th>
+                    <th className="w-12 px-3 py-2" />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {(snapshot.entries || []).map(e => (
+                    <tr key={`${e.rank}-${e.token}`} className="border-t border-[color:var(--border)]">
+                      <td className="px-3 py-2 tabular-nums text-[color:var(--subtle)]">{e.rank}</td>
+                      <td className="px-2 py-1.5">
+                        <CoverThumb url={e.coverUrl} title={e.title} />
+                      </td>
+                      <td className="max-w-0 truncate px-2 py-2">
+                        {e.pageUrl ? (
+                          <a className="hover:underline" href={e.pageUrl} target="_blank" rel="noreferrer">
+                            {e.title || e.token}
+                          </a>
+                        ) : (
+                          e.title || e.token
+                        )}
+                      </td>
+                      <td className="max-w-[200px] truncate px-2 py-2 font-mono text-[10px] text-[color:var(--muted)]">
+                        {e.token}
+                      </td>
+                      <td className="px-2 py-2 text-right tabular-nums text-[color:var(--muted)]">
+                        {e.score ? Math.round(e.score).toLocaleString() : '—'}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          title="加入收件箱"
+                          onClick={() => void addInbox(e)}
+                        >
+                          <Inbox className="size-3.5" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex items-center justify-between border-t border-[color:var(--border)] px-3 py-2 text-[10px] text-[color:var(--muted)]">
+              <span>
+                共 {total} 条 · 第 {page + 1}/{pages} 页
+              </span>
+              <div className="flex items-center gap-1">
+                <Button size="sm" variant="ghost" disabled={page <= 0} onClick={() => setPage(p => p - 1)}>
+                  <ChevronLeft className="size-3.5" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={page + 1 >= pages}
+                  onClick={() => setPage(p => p + 1)}
+                >
+                  <ChevronRight className="size-3.5" />
+                </Button>
+              </div>
+            </div>
+          </>
         )}
       </Card>
     </div>

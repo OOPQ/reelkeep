@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS rank_entries (
   uid TEXT NOT NULL DEFAULT '',
   title TEXT NOT NULL DEFAULT '',
   page_url TEXT NOT NULL DEFAULT '',
+  cover_url TEXT NOT NULL DEFAULT '',
   score REAL NOT NULL DEFAULT 0,
   extra TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (snapshot_id, rank)
@@ -49,7 +50,16 @@ CREATE TABLE IF NOT EXISTS rank_entries (
 CREATE INDEX IF NOT EXISTS idx_rank_entries_token ON rank_entries(token);
 CREATE INDEX IF NOT EXISTS idx_rank_entries_uid ON rank_entries(uid);
 `)
-	return err
+	if err != nil {
+		return err
+	}
+	if has, err := s.hasColumn("rank_entries", "cover_url"); err != nil {
+		return err
+	} else if !has {
+		_, err = s.db.Exec(`ALTER TABLE rank_entries ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''`)
+		return err
+	}
+	return nil
 }
 
 func (s *Store) SaveRankChart(c model.RankChart) error {
@@ -134,8 +144,8 @@ func (s *Store) SaveRankSnapshot(snap model.RankSnapshot) (int64, error) {
 	}
 	for _, e := range snap.Entries {
 		if _, err := tx.Exec(`INSERT INTO rank_entries
-			(snapshot_id,rank,token,uid,title,page_url,score,extra) VALUES (?,?,?,?,?,?,?,?)`,
-			id, e.Rank, e.Token, e.UID, e.Title, e.PageURL, e.Score, e.Extra); err != nil {
+			(snapshot_id,rank,token,uid,title,page_url,cover_url,score,extra) VALUES (?,?,?,?,?,?,?,?,?)`,
+			id, e.Rank, e.Token, e.UID, e.Title, e.PageURL, e.CoverURL, e.Score, e.Extra); err != nil {
 			return 0, err
 		}
 	}
@@ -186,8 +196,18 @@ func (s *Store) RankSnapshotByID(id int64) (model.RankSnapshot, bool, error) {
 }
 
 func (s *Store) loadRankEntries(snapshotID int64) ([]model.RankEntry, error) {
-	rows, err := s.db.Query(`SELECT rank,token,uid,title,page_url,score,extra
-		FROM rank_entries WHERE snapshot_id=? ORDER BY rank`, snapshotID)
+	return s.loadRankEntriesPage(snapshotID, 0, 0)
+}
+
+func (s *Store) loadRankEntriesPage(snapshotID int64, offset, limit int) ([]model.RankEntry, error) {
+	q := `SELECT rank,token,uid,title,page_url,cover_url,score,extra
+		FROM rank_entries WHERE snapshot_id=? ORDER BY rank`
+	args := []any{snapshotID}
+	if limit > 0 {
+		q += ` LIMIT ? OFFSET ?`
+		args = append(args, limit, offset)
+	}
+	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -195,12 +215,29 @@ func (s *Store) loadRankEntries(snapshotID int64) ([]model.RankEntry, error) {
 	var out []model.RankEntry
 	for rows.Next() {
 		var e model.RankEntry
-		if err := rows.Scan(&e.Rank, &e.Token, &e.UID, &e.Title, &e.PageURL, &e.Score, &e.Extra); err != nil {
+		if err := rows.Scan(&e.Rank, &e.Token, &e.UID, &e.Title, &e.PageURL, &e.CoverURL, &e.Score, &e.Extra); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// RankEntriesPage 返回某快照的分页条目。
+func (s *Store) RankEntriesPage(snapshotID int64, offset, limit int) ([]model.RankEntry, error) {
+	return s.loadRankEntriesPage(snapshotID, offset, limit)
+}
+
+// RankEntryByToken 返回某快照里指定 token 的条目。
+func (s *Store) RankEntryByToken(snapshotID int64, token string) (model.RankEntry, bool, error) {
+	var e model.RankEntry
+	err := s.db.QueryRow(`SELECT rank,token,uid,title,page_url,cover_url,score,extra
+		FROM rank_entries WHERE snapshot_id=? AND token=? LIMIT 1`, snapshotID, token).Scan(
+		&e.Rank, &e.Token, &e.UID, &e.Title, &e.PageURL, &e.CoverURL, &e.Score, &e.Extra)
+	if err == sql.ErrNoRows {
+		return e, false, nil
+	}
+	return e, err == nil, err
 }
 
 func (s *Store) ListRankSnapshots(chartID string, limit int) ([]model.RankSnapshot, error) {

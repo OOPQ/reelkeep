@@ -129,8 +129,9 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 - `GET /api/charts/{id}/snapshots`
 - `GET /api/charts/{id}/diff`
 - `POST /api/charts/{id}/import`
+- `POST /api/charts/{id}/inbox`
 
-Bilibili 使用公开排行榜 JSON API；`sources.json` 里有 `listUrl` 的源会生成 `ytdlp-<key>` 榜单（`kind=latest`）。详见 [docs/ranking-v3.md](docs/ranking-v3.md)。
+榜单页支持启用/停用、自定义 Bilibili/yt-dlp 榜单、分页、封面和单条入收件箱。Bilibili 使用公开排行榜 JSON API；`sources.json` 里有 `listUrl` 的源会生成 `ytdlp-<key>` 榜单（`kind=latest`）。详见 [docs/ranking-v3.md](docs/ranking-v3.md)。
 
 仓库自带两个已验证的源包，可直接导入：
 

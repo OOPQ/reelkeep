@@ -27,8 +27,8 @@ func TestServiceSnapshotAndDiff(t *testing.T) {
 	defer st.Close()
 	svc := New(st)
 	svc.Register("fake", fakeFetcher{entries: []model.RankEntry{
-		{Rank: 2, Token: "youtube@b", Title: "B"},
-		{Rank: 1, Token: "youtube@a", Title: "A"},
+		{Rank: 2, Token: "youtube@b", Title: "B", CoverURL: "https://img/b.jpg"},
+		{Rank: 1, Token: "youtube@a", Title: "A", CoverURL: "https://img/a.jpg"},
 	}})
 	chart := model.RankChart{ID: "fake-chart", Name: "Fake", Engine: "fake", Enabled: true}
 	if err := svc.EnsureCharts([]model.RankChart{chart}); err != nil {
@@ -40,6 +40,13 @@ func TestServiceSnapshotAndDiff(t *testing.T) {
 	}
 	if snap.Entries[0].Token != "youtube@a" || snap.Entries[0].Rank != 1 || snap.Entries[0].UID == "" {
 		t.Fatalf("normalized entries = %+v", snap.Entries)
+	}
+	if snap.Entries[0].CoverURL != "https://img/a.jpg" {
+		t.Fatalf("cover not persisted: %+v", snap.Entries[0])
+	}
+	stored, ok, err := svc.Latest("fake-chart")
+	if err != nil || !ok || stored.Entries[0].CoverURL != "https://img/a.jpg" {
+		t.Fatalf("stored cover = %+v ok=%v err=%v", stored.Entries, ok, err)
 	}
 
 	svc.Register("fake", fakeFetcher{entries: []model.RankEntry{
@@ -64,7 +71,7 @@ func TestServiceSnapshotAndDiff(t *testing.T) {
 }
 
 func TestBilibiliFetcher(t *testing.T) {
-	body := `{"code":0,"data":{"list":[{"aid":1,"bvid":"BV1xx","title":"A","stat":{"view":123},"owner":{"name":"up"}}]}}`
+	body := `{"code":0,"data":{"list":[{"aid":1,"bvid":"BV1xx","title":"A","pic":"http://i0.hdslb.com/a.jpg","stat":{"view":123},"owner":{"name":"up"}}]}}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Referer") == "" {
 			t.Error("missing referer")
@@ -80,7 +87,7 @@ func TestBilibiliFetcher(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("entries=%+v err=%v", entries, err)
 	}
-	if entries[0].Token != "bilibili@BV1xx" || entries[0].Score != 123 || entries[0].PageURL == "" {
+	if entries[0].Token != "bilibili@BV1xx" || entries[0].Score != 123 || entries[0].PageURL == "" || entries[0].CoverURL != "https://i0.hdslb.com/a.jpg" {
 		t.Fatalf("entry = %+v", entries[0])
 	}
 }

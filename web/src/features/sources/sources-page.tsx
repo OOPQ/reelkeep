@@ -65,6 +65,26 @@ type SourceItem = {
   deprecated?: boolean
 }
 
+type ProviderStatus = {
+  ok: boolean
+  ytdlp: {
+    available: boolean
+    version?: string
+    path?: string
+    jsRuntime?: string
+    cookiesSet?: boolean
+    error?: string
+  }
+  listSources?: Array<{
+    key: string
+    name: string
+    provider: string
+    tier?: string
+    replacement?: string
+    deprecated?: boolean
+  }>
+}
+
 type PreviewRow = {
   token: string
   title: string
@@ -116,6 +136,18 @@ export function SourcesPage() {
 
   const items = query.data?.items || []
   const refresh = () => query.refetch()
+
+  const providerQuery = useQuery<ProviderStatus>({
+    queryKey: ['providers'],
+    queryFn: async () => {
+      const res = await fetch('/api/providers', { cache: 'no-store' })
+      if (!res.ok) throw new Error('读取 Provider 状态失败')
+      return res.json()
+    },
+    refetchInterval: 30_000,
+  })
+  const provider = providerQuery.data
+  const listSources = provider?.listSources || []
 
   type Stat = { ok: number; blocked: number; challenge: number; failed: number }
   const statsQuery = useQuery<{ ok: boolean; items: Record<string, Stat> }>({
@@ -466,6 +498,44 @@ export function SourcesPage() {
 
   return (
     <div className="grid gap-3 p-4">
+      <Card className="p-4">
+        <SectionTitle
+          icon={Plug}
+          title="Provider 引擎"
+          sub="单条解析、封面、下载由 yt-dlp 接管；下面的列表源只负责榜单/分类"
+        />
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Badge tone={provider?.ytdlp?.available ? 'ok' : 'bad'}>
+            {provider?.ytdlp?.available ? 'yt-dlp 已就绪' : 'yt-dlp 未安装'}
+          </Badge>
+          {provider?.ytdlp?.version ? <Badge tone="muted">v{provider.ytdlp.version}</Badge> : null}
+          {provider?.ytdlp?.jsRuntime ? (
+            <Badge tone="ok">JS: {provider.ytdlp.jsRuntime.split(':')[0]}</Badge>
+          ) : provider?.ytdlp?.available ? (
+            <Badge tone="bad">未检测到 JS runtime</Badge>
+          ) : null}
+          {provider?.ytdlp?.cookiesSet ? <Badge tone="ok">Cookie 已配置</Badge> : null}
+          <Badge tone="muted">{listSources.length} 个列表源</Badge>
+          <Button size="sm" variant="outline" className="ml-auto" onClick={() => void providerQuery.refetch()} disabled={providerQuery.isFetching}>
+            <RefreshCw className={cn('size-3.5', providerQuery.isFetching && 'animate-spin')} />
+            刷新状态
+          </Button>
+        </div>
+        {provider?.ytdlp?.error ? (
+          <div className="mt-2 text-[9.5px] text-[color:var(--danger)]">{provider.ytdlp.error}</div>
+        ) : null}
+        {listSources.length ? (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {listSources.slice(0, 12).map(s => (
+              <Badge key={s.key} tone={s.deprecated ? 'bad' : s.tier === 'legacy' ? 'muted' : 'ok'}>
+                {s.name || s.key}
+                {s.replacement ? ` → ${s.replacement}` : ''}
+              </Badge>
+            ))}
+          </div>
+        ) : null}
+      </Card>
+
       <Card className="p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <SectionTitle

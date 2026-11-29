@@ -9,6 +9,9 @@
 - 新增 `source.ListSourceAdapter`：列表源产出 ItemRef 后逐条交给 Provider 详情器，单条失败不拖垮整轮
 - `POST /api/scrape` 支持 `listSource`：v2 列表源 -> Provider 详情 -> 现有入库
 - 源管理页显示 `旧版/已退役/建议替代` 标记
+- 源管理页新增 Provider 引擎状态卡：yt-dlp 版本、JS runtime、Cookie、列表源数量
+- `deprecated=true` 的源不再进入自动链接归类/抓取，但仍在源管理中可见并可手动处理
+- 新增隔离项目集成测试：`listSource -> Provider 详情 -> applyScrape` 全链路
 - 新增 `GET /api/list-sources` 与 `/api/state.listSources`；旧源以 `tier=legacy` 出现
 - `sources.json` / 源包支持可选 `provider`、`tier`、`replacement`、`deprecated`
 

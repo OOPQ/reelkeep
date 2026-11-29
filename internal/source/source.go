@@ -422,7 +422,7 @@ func (r *Registry) Enabled() []Manifest {
 	defer r.mu.RUnlock()
 	all := make([]Manifest, 0, len(r.manifests)+len(r.extra))
 	for _, m := range r.manifests {
-		if !m.Enabled {
+		if !m.Enabled || m.Deprecated {
 			continue
 		}
 		if _, imported := r.dynamic[m.Key]; imported {
@@ -430,7 +430,11 @@ func (r *Registry) Enabled() []Manifest {
 		}
 		all = append(all, m)
 	}
-	all = append(all, r.extra...)
+	for _, m := range r.extra {
+		if !m.Deprecated {
+			all = append(all, m)
+		}
+	}
 	sort.SliceStable(all, func(i, j int) bool {
 		ri, rj := sourceRank(all[i].Key), sourceRank(all[j].Key)
 		if ri != rj {

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +25,10 @@ func newTestManager(t *testing.T, reg *source.Registry, rows ...model.Row) (*Man
 	if err := paths.Ensure(); err != nil {
 		t.Fatal(err)
 	}
+	// 隔离外部工具：测试用假 mp4 不应触发自动封面，否则本机装了 ffmpeg 时
+	// 会去解析无效文件并让 TempDir 清理失败。
+	t.Setenv("PATH", "")
+	t.Setenv("REELKEEP_TOOL_DIR", filepath.Join(paths.Root, "tools"))
 	st, err := store.Open(paths.Database)
 	if err != nil {
 		t.Fatal(err)
@@ -237,5 +243,109 @@ func TestLegacyQueueMigration(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(paths.DataDir, ".queue.json.migrated")); err != nil {
 		t.Fatalf("旧文件应改名为 .migrated: %v", err)
+	}
+}
+
+func TestHTTPRejectsHTMLPage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, "<!DOCTYPE html><html><body>player page</body></html>")
+	}))
+	defer srv.Close()
+
+	row := model.Row{Token: "html1", Status: "new", Source: "demo", URL: srv.URL + "/watch"}
+	m, _, paths := newTestManager(t, source.EmptyRegistry(), row)
+	if _, err := m.Enqueue(model.DownloadTask{
+		Token: "html1", Source: "demo", URL: row.URL, Mode: "http", State: "queued",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, m, "html1", "failed", 20*time.Second)
+
+	var msg string
+	for _, it := range m.Info().Items {
+		if it.Token == "html1" {
+			msg = it.Error
+		}
+	}
+	if !strings.Contains(msg, "网页") {
+		t.Fatalf("应提示返回的是网页而不是视频: %q", msg)
+	}
+	if _, err := os.Stat(filepath.Join(paths.Content, "demo", "html1.mp4")); !os.IsNotExist(err) {
+		t.Fatal("网页内容不应被存成 mp4")
+	}
+}
+
+func TestNonMediaContentType(t *testing.T) {
+	bad := []string{"text/html", "text/html; charset=utf-8", "application/json", "text/xml"}
+	for _, ct := range bad {
+		if !nonMediaContentType(ct) {
+			t.Fatalf("%q 应判定为非媒体", ct)
+		}
+	}
+	ok := []string{"", "video/mp4", "application/octet-stream", "application/vnd.apple.mpegurl", "text/plain", "audio/mpeg"}
+	for _, ct := range ok {
+		if nonMediaContentType(ct) {
+			t.Fatalf("%q 不应判定为非媒体", ct)
+		}
+	}
+}
+
+func TestHTTPRejectsAdGif(t *testing.T) {
+	gif := []byte("GIF89a" + strings.Repeat("\x00", 64))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 广告位常见：伪装成 octet-stream，其实是 GIF。
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(gif)
+	}))
+	defer srv.Close()
+
+	row := model.Row{Token: "ad1", Status: "new", Source: "demo", URL: srv.URL + "/promo.mp4"}
+	m, _, paths := newTestManager(t, source.EmptyRegistry(), row)
+	if _, err := m.Enqueue(model.DownloadTask{
+		Token: "ad1", Source: "demo", URL: row.URL, Mode: "http", State: "queued",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, m, "ad1", "failed", 20*time.Second)
+
+	var msg string
+	for _, it := range m.Info().Items {
+		if it.Token == "ad1" {
+			msg = it.Error
+		}
+	}
+	if !strings.Contains(msg, "GIF") {
+		t.Fatalf("应识别出广告 GIF: %q", msg)
+	}
+	if _, err := os.Stat(filepath.Join(paths.Content, "demo", "ad1.mp4")); !os.IsNotExist(err) {
+		t.Fatal("广告 GIF 不应被存成 mp4")
+	}
+}
+
+func TestNonMediaMagic(t *testing.T) {
+	cases := []struct {
+		head []byte
+		bad  bool
+	}{
+		{[]byte("GIF89a......"), true},
+		{[]byte("GIF87a......"), true},
+		{[]byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A}, true},
+		{[]byte{0xFF, 0xD8, 0xFF, 0xE0}, true},
+		{[]byte("  <!DOCTYPE html><html>"), true},
+		{[]byte("  <html><body>"), true},
+		{[]byte(`{"data":1}`), true},
+		// 真实的视频头不应误杀。
+		{[]byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2'}, false},
+		{[]byte{0x1A, 0x45, 0xDF, 0xA3}, false},
+		{[]byte("#EXTM3U\n"), false},
+		{[]byte("FLV\x01"), false},
+		{[]byte{0x47, 0x40, 0x11, 0x10}, false},
+		{nil, false},
+	}
+	for _, c := range cases {
+		if kind, bad := nonMediaMagic(c.head); bad != c.bad {
+			t.Fatalf("nonMediaMagic(%q) = %q,%v，期望 bad=%v", c.head, kind, bad, c.bad)
+		}
 	}
 }

@@ -55,7 +55,7 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | POST | `/api/delete` | 移入回收站/删除 |
 | POST | `/api/restore` | 从回收站恢复 |
 | GET/POST | `/api/collections` | 合集 |
-| POST | `/api/config` | 代理/并发（1–16）/ffmpeg |
+| POST | `/api/config` | 代理/并发（1–16）/ffmpeg/yt-dlp/cookies.txt 路径/JS runtime |
 | POST | `/api/project/import` | 扫描 `media/` 补条目 |
 | POST | `/api/project/open` | 打开项目目录（拉起资源管理器） |
 | POST | `/api/import/local` | 外部文件夹导入 |
@@ -96,7 +96,9 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | GET | `/api/sources/export?id=` | 导出源包 |
 | POST | `/api/sources/test` | 抓取预览 |
 | GET/POST | `/api/sources/auth*` | 手动 Cookie / 状态 / 测试 |
-| POST | `/api/scrape` | 榜单抓取；`{url}` / `{urls}` 为链接抓取（批量） |
+| GET | `/api/ytdlp` | 本机 yt-dlp 是否可用、路径、版本、检测到的 JS runtime |
+| POST | `/api/ytdlp/install` | 下载并校验 yt-dlp 到工具目录 |
+| POST | `/api/scrape` | 榜单抓取；`{url}` / `{urls}` 为链接抓取（批量）；`source=ytdlp` 可强制通用解析 |
 | POST | `/api/refresh-url` | 重新解析播放地址（≤20 条） |
 | GET | `/api/diagnostics/scrape` | 抓取诊断列表 |
 | GET | `/api/diagnostics/scrape/file?run=&name=` | 诊断文件 |

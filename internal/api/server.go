@@ -22,6 +22,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/scan"
 	"github.com/OOPQ/reelkeep/internal/source"
 	"github.com/OOPQ/reelkeep/internal/store"
+	"github.com/OOPQ/reelkeep/internal/ytdlp"
 )
 
 // APIVersion 与旧版 /api/state 的 api 字段保持一致：前端靠它识别「后台还是旧进程」。
@@ -132,6 +133,8 @@ type Server struct {
 	srcMgr   SourceManager
 	dl       *download.Manager
 	settings config.Settings
+	ytdlp    *ytdlp.Client
+	ytMu     sync.Mutex
 	version  string
 	assets   fs.FS // dist 目录
 	started  time.Time
@@ -177,6 +180,19 @@ type Server struct {
 	picker       func() (string, error)
 	loginWin     func(id, loginURL string) error
 	loginCapture func(id string) (string, error)
+}
+
+// SetYtDlp 注入共享的 yt-dlp 客户端（启动器创建，设置页可改路径）。
+func (s *Server) SetYtDlp(c *ytdlp.Client) {
+	s.mu.Lock()
+	s.ytdlp = c
+	s.mu.Unlock()
+}
+
+func (s *Server) ytClient() *ytdlp.Client {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.ytdlp
 }
 
 // SetVersion 记录当前版本（更新检查用）。
@@ -690,6 +706,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dedupe/ignored", s.handleDedupeIgnored)
 	mux.HandleFunc("POST /api/dedupe/unignore", s.handleDedupeUnignore)
 	mux.HandleFunc("POST /api/ffmpeg/install", s.handleFFmpegInstall)
+	mux.HandleFunc("GET /api/ytdlp", s.handleYtDlpStatus)
+	mux.HandleFunc("POST /api/ytdlp/install", s.handleYtDlpInstall)
 	mux.HandleFunc("POST /api/collections", s.handleCollectionsWrite)
 	mux.HandleFunc("POST /api/log", s.handleClientLog)
 

@@ -90,9 +90,16 @@ func IsProject(root string) bool {
 
 // Settings 对应 项目\data\config.json。
 type Settings struct {
-	Proxy          string `json:"proxy"`
-	Concurrent     int    `json:"concurrent"`
-	FFmpegPath     string `json:"ffmpegPath"`
+	Proxy      string `json:"proxy"`
+	Concurrent int    `json:"concurrent"`
+	FFmpegPath string `json:"ffmpegPath"`
+	YtDlpPath  string `json:"ytDlpPath"`
+	// YtDlpCookies 是 Netscape cookies.txt 的路径。Reelkeep 只保存路径，
+	// 不读取文件内容；由 yt-dlp 自己解析。用于 YouTube/Bilibili 等登录内容。
+	YtDlpCookies string `json:"ytDlpCookies"`
+	// YtDlpJSRuntime 是 YouTube 等站点需要的 JS runtime：空/auto 自动查找，
+	// 也可以填 deno/bun/node，或直接填可执行文件路径。
+	YtDlpJSRuntime string `json:"ytDlpJsRuntime"`
 	RetryCount     int    `json:"retryCount"`
 	RetryDelay     int    `json:"retryDelay"`
 	TorrentLimitKB int    `json:"torrentLimitKB"`
@@ -117,7 +124,13 @@ type Settings struct {
 	QbtPass             string            `json:"qbtPass"`
 	// SourceIndexURL 是「可用源」索引地址（JSON）；空表示用内置默认。
 	SourceIndexURL string `json:"sourceIndexUrl"`
+	// YtDlpHandoff 控制热门站是否整条交给 yt-dlp（解析+下载）；nil 表示默认开启。
+	// 关掉后热门站也会在 yt-dlp 失败时回退网页解析，作为逃生开关。
+	YtDlpHandoff *bool `json:"ytDlpHandoff,omitempty"`
 }
+
+// YtdlpHandoffEnabled 返回热门站直通开关，缺省开启。
+func (s Settings) YtdlpHandoffEnabled() bool { return s.YtDlpHandoff == nil || *s.YtDlpHandoff }
 
 // DefaultSourceIndexURL 指向仓库里的公共源索引。
 const DefaultSourceIndexURL = "https://raw.githubusercontent.com/OOPQ/reelkeep/main/sources/index.json"
@@ -214,6 +227,9 @@ func SaveSettings(p Paths, s Settings) error {
 	}
 	if s.FFmpegPath != "" {
 		out["ffmpegPath"] = s.FFmpegPath
+	}
+	if s.YtDlpPath != "" {
+		out["ytDlpPath"] = s.YtDlpPath
 	}
 	if s.SourceIndexURL != "" {
 		out["sourceIndexUrl"] = s.SourceIndexURL

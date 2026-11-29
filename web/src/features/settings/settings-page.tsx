@@ -29,6 +29,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Switch } from '@/components/ui/switch'
 import { ApiError } from '@/components/api-error'
 
 export function SettingsPage() {
@@ -41,6 +42,11 @@ export function SettingsPage() {
   const [proxy, setProxy] = React.useState('')
   const [sourceIndex, setSourceIndex] = React.useState('')
   const [ffmpeg, setFfmpeg] = React.useState('')
+  const [ytdlp, setYtdlp] = React.useState('')
+  const [ytCookies, setYtCookies] = React.useState('')
+  const [ytJsRuntime, setYtJsRuntime] = React.useState('')
+  const [ytHandoff, setYtHandoff] = React.useState(true)
+  const [ytStatus, setYtStatus] = React.useState<{ available: boolean; version?: string; path?: string; error?: string; jsRuntime?: string; cookiesSet?: boolean } | null>(null)
   const [concurrent, setConcurrent] = React.useState('3')
   const [httpConnections, setHttpConnections] = React.useState('8')
   const [perSource, setPerSource] = React.useState('4')
@@ -80,6 +86,18 @@ export function SettingsPage() {
     }
   }
 
+  const loadYtStatus = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/ytdlp', { cache: 'no-store' })
+      if (!res.ok) return
+      setYtStatus(await res.json())
+    } catch { }
+  }, [])
+
+  React.useEffect(() => {
+    void loadYtStatus()
+  }, [loadYtStatus])
+
   React.useEffect(() => {
     fetch('/api/desktop', { cache: 'no-store' })
       .then(r => r.json())
@@ -95,6 +113,10 @@ export function SettingsPage() {
     setProxy(data.settings.proxy || '')
     setSourceIndex(data.settings.sourceIndexUrl || '')
     setFfmpeg(data.settings.ffmpegPath || '')
+    setYtdlp(data.settings.ytDlpPath || '')
+    setYtCookies(data.settings.ytDlpCookies || '')
+    setYtJsRuntime(data.settings.ytDlpJsRuntime || '')
+    setYtHandoff(data.settings.ytDlpHandoff !== false)
     setConcurrent(String(data.settings.concurrent || 3))
     setHttpConnections(String(data.settings.httpConnections || 8))
     setPerSource(String(data.settings.perSourceConcurrent || 4))
@@ -194,6 +216,22 @@ export function SettingsPage() {
     }
   }
 
+  const installYtDlp = async () => {
+    setBusy('ytdlp')
+    try {
+      const r = await post<{ ok: boolean; error?: string; path?: string; version?: string; already?: boolean }>('/api/ytdlp/install', {})
+      if (!r.ok) throw new Error(r.error || 'yt-dlp 下载失败')
+      if (r.path) setYtdlp(r.path)
+      toast.success(r.already ? `yt-dlp 已安装${r.version ? ' v' + r.version : ''}，无需重复下载` : 'yt-dlp 已安装，链接解析现在可用')
+      await loadYtStatus()
+      after()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const installFFmpeg = async () => {
     setBusy('ffmpeg')
     try {
@@ -214,6 +252,10 @@ export function SettingsPage() {
       const payload: Record<string, unknown> = {
         proxy: proxy.trim(),
         ffmpegPath: ffmpeg.trim(),
+        ytDlpPath: ytdlp.trim(),
+        ytDlpCookies: ytCookies.trim(),
+        ytDlpJsRuntime: ytJsRuntime.trim(),
+        ytDlpHandoff: ytHandoff,
         concurrent: Number(concurrent) || 3,
         httpConnections: Number(httpConnections) || 8,
         perSourceConcurrent: Number(perSource) || 4,
@@ -383,6 +425,45 @@ export function SettingsPage() {
                 <Download className={cn('size-3', busy === 'ffmpeg' && 'animate-pulse')} />
                 {busy === 'ffmpeg' ? '下载中…' : '自动下载 FFmpeg'}
               </Button>
+            </div>
+          </Field>
+          <Field label="yt-dlp 路径">
+            <Input value={ytdlp} onChange={e => setYtdlp(e.target.value)} placeholder="D:\tools\yt-dlp.exe（留空 = 自动查找 PATH/程序目录）" />
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-[9px] text-[color:var(--subtle)]">
+              <span className={cn('rounded px-1.5 py-0.5', ytStatus?.available ? 'bg-[color:color-mix(in_srgb,var(--success)_12%,transparent)] text-[color:var(--success)]' : 'bg-[color:color-mix(in_srgb,var(--warning)_12%,transparent)] text-[color:var(--warning)]')}>
+                {ytStatus?.available ? `已就绪${ytStatus.version ? ' v' + ytStatus.version : ''}` : '未找到'}
+              </span>
+              <span>用于解析「链接抓取」里的通用站点链接；未安装时热门站会提示安装，其他站点回退网页解析。只复用你有权限的内容，不绕过 DRM/付费墙。</span>
+              {ytStatus?.available ? (
+                <span className={cn('rounded px-1.5 py-0.5', ytStatus.jsRuntime ? 'bg-[color:color-mix(in_srgb,var(--success)_12%,transparent)] text-[color:var(--success)]' : 'bg-[color:color-mix(in_srgb,var(--warning)_12%,transparent)] text-[color:var(--warning)]')}>
+                  {ytStatus.jsRuntime ? `JS: ${ytStatus.jsRuntime.split(':')[0]}` : '未检测到 JS runtime（YouTube 需要 Deno/Bun）'}
+                </span>
+              ) : null}
+              <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" onClick={installYtDlp} disabled={busy === 'ytdlp'}>
+                <Download className={cn('size-3', busy === 'ytdlp' && 'animate-pulse')} />
+                {busy === 'ytdlp' ? '下载中…' : '自动下载 yt-dlp'}
+              </Button>
+            </div>
+            <label className="mt-2 flex cursor-pointer items-start gap-2 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-2">
+              <Switch checked={ytHandoff} onCheckedChange={v => setYtHandoff(v)} className="mt-0.5" aria-label="热门站交给 yt-dlp" />
+              <span className="min-w-0 text-[9.5px] leading-4 text-[color:var(--muted)]">
+                热门站交给 yt-dlp 解析并下载（推荐）
+                <span className="mt-0.5 block text-[9px] leading-4 text-[color:var(--subtle)]">
+                  YouTube / Vimeo / X / Twitch / Bilibili 等整条交给 yt-dlp，失败也不再回退网页解析，避免把页面上的广告/预告当成正片。关掉后仍按「yt-dlp → 网页解析」的旧顺序。
+                </span>
+              </span>
+            </label>
+          </Field>
+          <Field label="yt-dlp Cookie 文件（cookies.txt）">
+            <Input value={ytCookies} onChange={e => setYtCookies(e.target.value)} placeholder="D:\cookies\youtube.txt（可选；留空 = 不使用 Cookie）" />
+            <div className="mt-1 text-[9px] text-[color:var(--subtle)]">
+              只把路径交给 yt-dlp，Reelkeep 不读取文件内容。YouTube 年龄限制、Bilibili 高清等登录内容需要它；请用浏览器扩展导出 Netscape 格式 cookies.txt。
+            </div>
+          </Field>
+          <Field label="yt-dlp JS runtime（可选）">
+            <Input value={ytJsRuntime} onChange={e => setYtJsRuntime(e.target.value)} placeholder="留空 = 自动查找 Deno/Bun/Node；也可以填 D:\deno\deno.exe" />
+            <div className="mt-1 text-[9px] text-[color:var(--subtle)]">
+              YouTube 现在需要 JS runtime。安装 Deno 或 Bun 后留空即可自动检测；填 off 可关闭，填 deno/bun/node 可强制指定。
             </div>
           </Field>
           <Field label="Czkawka CLI 路径">

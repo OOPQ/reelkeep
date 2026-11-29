@@ -34,6 +34,9 @@ func (s *Server) handleFFmpegInstall(w http.ResponseWriter, r *http.Request) {
 		s.dl.SetSettings(download.Settings{
 			Concurrent:          cfg.Concurrent,
 			FFmpeg:              cfg.FFmpegPath,
+			YtDlp:               cfg.YtDlpPath,
+			YtDlpCookies:        cfg.YtDlpCookies,
+			YtDlpJSRuntime:      cfg.YtDlpJSRuntime,
 			Proxy:               cfg.Proxy,
 			RetryCount:          cfg.RetryCount,
 			RetryDelay:          time.Duration(cfg.RetryDelay) * time.Second,

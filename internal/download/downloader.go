@@ -1,6 +1,7 @@
 package download
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -121,6 +122,25 @@ func (m *Manager) runHTTPSingle(ctx context.Context, t *Task) error {
 			_ = resp.Body.Close()
 			return fmt.Errorf("HTTP %d", code)
 		}
+		// 状态码对了也可能是网页：播放器页面/错误页同样返回 200。
+		// 这类内容存成 .mp4 就是「文件名正常、打开没画面」的坏文件。
+		if ct := resp.Header.Get("Content-Type"); nonMediaContentType(ct) {
+			_ = resp.Body.Close()
+			_ = os.Remove(part)
+			return fmt.Errorf("这个地址返回的是网页/图片而不是视频（Content-Type: %s）：多半是播放器页面或页面上的广告/封面，请换直链或改用 yt-dlp 解析", ct)
+		}
+		// 有些广告位会 302 到一张 GIF/PNG，Content-Type 也可能写得不老实，
+		// 所以再看一眼文件头；只在从头下载时看（续传的 .part 已经是视频了）。
+		if offset == 0 {
+			br := bufio.NewReaderSize(resp.Body, 32*1024)
+			head, _ := br.Peek(16)
+			if kind, bad := nonMediaMagic(head); bad {
+				_ = resp.Body.Close()
+				_ = os.Remove(part)
+				return fmt.Errorf("地址返回的是%s而不是视频：多半是页面上的广告/占位图，请确认解析到的是正片地址", kind)
+			}
+			resp.Body = &peekedBody{Reader: br, closer: resp.Body}
+		}
 
 		flags := os.O_CREATE | os.O_WRONLY
 		if resp.StatusCode == http.StatusOK {
@@ -172,6 +192,57 @@ func (m *Manager) runHTTPSingle(ctx context.Context, t *Task) error {
 	}
 	return errors.New("重试次数用尽")
 }
+
+// nonMediaContentType 判断响应是不是网页/图片，而不是音视频文件。
+// text/plain 不拦：m3u8 清单经常就是这个类型。
+func nonMediaContentType(ct string) bool {
+	ct = strings.ToLower(strings.TrimSpace(ct))
+	if ct == "" {
+		return false
+	}
+	if i := strings.IndexByte(ct, ';'); i >= 0 {
+		ct = strings.TrimSpace(ct[:i])
+	}
+	switch ct {
+	case "text/html", "application/xhtml+xml", "application/json", "text/xml", "application/xml",
+		"text/css", "application/javascript", "text/javascript":
+		return true
+	}
+	if strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "font/") {
+		return true
+	}
+	return false
+}
+
+// nonMediaMagic 看开头字节，认出伪装成视频的图片/网页。
+// 广告位被选成播放地址时，下来的经常是 GIF/PNG/JPEG 占位图。
+func nonMediaMagic(head []byte) (kind string, bad bool) {
+	switch {
+	case bytes.HasPrefix(head, []byte("GIF87a")), bytes.HasPrefix(head, []byte("GIF89a")):
+		return "GIF 图片", true
+	case bytes.HasPrefix(head, []byte{0x89, 'P', 'N', 'G'}):
+		return "PNG 图片", true
+	case bytes.HasPrefix(head, []byte{0xFF, 0xD8, 0xFF}):
+		return "JPEG 图片", true
+	case bytes.HasPrefix(head, []byte("RIFF")) && len(head) >= 12 && string(head[8:12]) == "WEBP":
+		return "WebP 图片", true
+	}
+	trimmed := bytes.ToLower(bytes.TrimLeft(head, " \t\r\n"))
+	for _, p := range [][]byte{[]byte("<!doctype"), []byte("<html"), []byte("<head"), []byte("<?xml"), []byte("{\"")} {
+		if bytes.HasPrefix(trimmed, p) {
+			return "网页/接口内容", true
+		}
+	}
+	return "", false
+}
+
+// peekedBody 是把 Peek 过的 bufio.Reader 重新接回 resp.Body。
+type peekedBody struct {
+	*bufio.Reader
+	closer io.Closer
+}
+
+func (p *peekedBody) Close() error { return p.closer.Close() }
 
 func retryWait(base time.Duration, attempt int) time.Duration {
 	d := base * time.Duration(attempt+1)

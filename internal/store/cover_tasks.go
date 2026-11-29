@@ -17,15 +17,17 @@ type CoverTask struct {
 
 func (s *Store) EnsureCoverTask(token, url string) error {
 	now := time.Now().Format("2006-01-02 15:04:05")
+	// 新任务的 next_at 留空：ClaimCoverTasks 按 next_at 升序取，空串排最前，
+	// 同一次抓取新加的条目会先出封面，不会排在几百条历史任务后面。
 	_, err := s.db.Exec(`INSERT INTO cover_tasks(token,url,status,attempts,next_at,created_at,updated_at)
-		VALUES(?,?,'pending',0,?,?,?)
+		VALUES(?,?,'pending',0,'',?,?)
 		ON CONFLICT(token) DO UPDATE SET
 			url=CASE WHEN excluded.url <> '' THEN excluded.url ELSE cover_tasks.url END,
 			status=CASE WHEN cover_tasks.status='done' THEN 'pending' ELSE cover_tasks.status END,
 			attempts=CASE WHEN cover_tasks.status='done' THEN 0 ELSE cover_tasks.attempts END,
 			next_at=CASE WHEN cover_tasks.status='done' THEN excluded.next_at ELSE cover_tasks.next_at END,
 			updated_at=excluded.updated_at`,
-		token, url, now, now, now)
+		token, url, now, now)
 	return err
 }
 

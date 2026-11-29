@@ -160,6 +160,10 @@ jobs:
       - name: Install NSIS
         run: choco install nsis --no-progress -y
 
+      - name: Bundle yt-dlp
+        shell: pwsh
+        run: ./scripts/fetch-ytdlp.ps1
+
       - name: Build installer
         shell: pwsh
         run: ./scripts/installer.ps1 -SkipBuild

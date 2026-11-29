@@ -22,8 +22,10 @@ import (
 	"github.com/OOPQ/reelkeep/internal/download"
 	"github.com/OOPQ/reelkeep/internal/jsonx"
 	"github.com/OOPQ/reelkeep/internal/model"
+	autosource "github.com/OOPQ/reelkeep/internal/source/auto"
 	websource "github.com/OOPQ/reelkeep/internal/source/web"
 	"github.com/OOPQ/reelkeep/internal/store"
+	"github.com/OOPQ/reelkeep/internal/ytdlp"
 	"github.com/OOPQ/reelkeep/web"
 )
 
@@ -90,6 +92,9 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"proxy":               cfg.Proxy,
 			"concurrent":          cfg.Concurrent,
 			"ffmpegPath":          cfg.FFmpegPath,
+			"ytDlpPath":           cfg.YtDlpPath,
+			"ytDlpCookies":        cfg.YtDlpCookies,
+			"ytDlpJsRuntime":      cfg.YtDlpJSRuntime,
 			"retryCount":          cfg.RetryCount,
 			"retryDelay":          cfg.RetryDelay,
 			"httpLimitKB":         cfg.HTTPLimitKB,
@@ -103,6 +108,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"dedupeProtectedDirs": cfg.DedupeProtectedDirs,
 			"dedupeReferenceOnly": cfg.DedupeReferenceOnly,
 			"sourceIndexUrl":      cfg.SourceIndexURL,
+			"ytDlpHandoff":        cfg.YtdlpHandoffEnabled(),
 		},
 		"sources": s.reg.Enabled(),
 		"media": map[string]any{
@@ -853,6 +859,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		Proxy               *string   `json:"proxy"`
 		Concurrent          *int      `json:"concurrent"`
 		FFmpegPath          *string   `json:"ffmpegPath"`
+		YtDlpPath           *string   `json:"ytDlpPath"`
+		YtDlpCookies        *string   `json:"ytDlpCookies"`
+		YtDlpJSRuntime      *string   `json:"ytDlpJsRuntime"`
 		RetryCount          *int      `json:"retryCount"`
 		RetryDelay          *int      `json:"retryDelay"`
 		HTTPLimitKB         *int      `json:"httpLimitKB"`
@@ -871,6 +880,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		QbtUser             *string   `json:"qbtUser"`
 		QbtPass             *string   `json:"qbtPass"`
 		SourceIndexURL      *string   `json:"sourceIndexUrl"`
+		YtDlpHandoff        *bool     `json:"ytDlpHandoff"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
@@ -913,6 +923,48 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		cfg.FFmpegPath = p
+	}
+	if body.YtDlpPath != nil {
+		p := strings.TrimSpace(*body.YtDlpPath)
+		if p == "" {
+			p = ytdlp.Find("")
+		} else if st, err := os.Stat(p); err != nil || st.IsDir() {
+			bad(w, "yt-dlp 路径不存在："+p)
+			return
+		}
+		cfg.YtDlpPath = p
+	}
+	if body.YtDlpCookies != nil {
+		p := strings.TrimSpace(*body.YtDlpCookies)
+		if p != "" {
+			// 只检查路径存在，不读取内容：Cookie 由 yt-dlp 自己解析。
+			if st, err := os.Stat(p); err != nil || st.IsDir() {
+				bad(w, "yt-dlp Cookie 文件不存在："+p)
+				return
+			}
+		}
+		cfg.YtDlpCookies = p
+	}
+	if body.YtDlpJSRuntime != nil {
+		p := strings.TrimSpace(*body.YtDlpJSRuntime)
+		switch strings.ToLower(p) {
+		case "", "auto", "off", "deno", "bun", "node":
+		default:
+			raw := p
+			if i := strings.IndexByte(p, ':'); i > 0 && isRuntimeName(p[:i]) {
+				raw = strings.TrimSpace(p[i+1:])
+			}
+			if st, err := os.Stat(raw); err != nil || st.IsDir() {
+				bad(w, "JS runtime 路径不存在："+p)
+				return
+			}
+		}
+		cfg.YtDlpJSRuntime = p
+	}
+	if body.YtDlpHandoff != nil {
+		v := *body.YtDlpHandoff
+		cfg.YtDlpHandoff = &v
+		autosource.ConfigureHandoff(v)
 	}
 	if body.RetryCount != nil {
 		if *body.RetryCount < 1 || *body.RetryCount > 8 {
@@ -1046,24 +1098,46 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		s.srcMgr.SetProxy(cfg.Proxy)
 	}
 	websource.Configure(cfg.Proxy)
-	if s.dl != nil {
-		s.dl.SetSettings(download.Settings{
-			Concurrent:          cfg.Concurrent,
-			FFmpeg:              cfg.FFmpegPath,
-			Proxy:               cfg.Proxy,
-			RetryCount:          cfg.RetryCount,
-			RetryDelay:          time.Duration(cfg.RetryDelay) * time.Second,
-			TorrentLimitKB:      cfg.TorrentLimitKB,
-			HTTPLimitKB:         cfg.HTTPLimitKB,
-			HTTPConnections:     cfg.HTTPConnections,
-			PerSourceConcurrent: cfg.PerSourceConcurrent,
-			TorrentBackend:      cfg.TorrentBackend,
-			QbtURL:              cfg.QbtURL, QbtUser: cfg.QbtUser, QbtPass: cfg.QbtPass,
-		})
+	if c := s.ytClient(); c != nil {
+		c.SetPath(cfg.YtDlpPath)
+		c.SetProxy(cfg.Proxy)
+		c.SetCookies(cfg.YtDlpCookies)
+		c.SetJSRuntime(cfg.YtDlpJSRuntime)
 	}
+	s.applyDownloadSettings(cfg)
 	s.logbuf.Add("config", fmt.Sprintf("代理=%s 并发=%d", cfg.Proxy, cfg.Concurrent))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "proxy": cfg.Proxy, "concurrent": cfg.Concurrent,
+	})
+}
+
+func isRuntimeName(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "deno", "bun", "node":
+		return true
+	}
+	return false
+}
+
+func (s *Server) applyDownloadSettings(cfg config.Settings) {
+	if s.dl == nil {
+		return
+	}
+	s.dl.SetSettings(download.Settings{
+		Concurrent:          cfg.Concurrent,
+		FFmpeg:              cfg.FFmpegPath,
+		YtDlp:               cfg.YtDlpPath,
+		YtDlpCookies:        cfg.YtDlpCookies,
+		YtDlpJSRuntime:      cfg.YtDlpJSRuntime,
+		Proxy:               cfg.Proxy,
+		RetryCount:          cfg.RetryCount,
+		RetryDelay:          time.Duration(cfg.RetryDelay) * time.Second,
+		TorrentLimitKB:      cfg.TorrentLimitKB,
+		HTTPLimitKB:         cfg.HTTPLimitKB,
+		HTTPConnections:     cfg.HTTPConnections,
+		PerSourceConcurrent: cfg.PerSourceConcurrent,
+		TorrentBackend:      cfg.TorrentBackend,
+		QbtURL:              cfg.QbtURL, QbtUser: cfg.QbtUser, QbtPass: cfg.QbtPass,
 	})
 }
 

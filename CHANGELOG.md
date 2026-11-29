@@ -1,5 +1,39 @@
 # 更新日志
 
+## 未发布
+
+### 链接解析
+- 解析/下载改用 [go-ytdlp](https://github.com/lrstanley/go-ytdlp)：参数、`--dump-json` 输出和进度回调由库维护，格式选择交给 yt-dlp（`bv*+ba/b` + `requested_formats`），不再自己给格式打分
+- 热门站修复：自动检测 Deno/Bun/Node 并传 `--js-runtimes`；旧版 yt-dlp 不认该参数时自动去掉重试
+- 新增「yt-dlp Cookie 文件」设置：只保存 cookies.txt 路径，Reelkeep 不读取内容、不使用浏览器 Cookie；YouTube 年龄限制/Bilibili 高清等登录内容可用
+- 新增可选 yt-dlp 解析：设置里填写路径或自动下载（GitHub Release + SHA256 校验）
+- 未匹配内置源时优先 yt-dlp，失败回退网页解析；链接窗口可勾选「强制用 yt-dlp 解析」
+- 有音视频合一直链时交给现有下载器；分离音视频由 yt-dlp + ffmpeg 合并为 mp4
+- 下载队列显示 yt-dlp 任务进度；刷新地址会保留本地文件绑定/评分/状态
+- 自动下载/解析跟随 Windows 系统代理，修复 GitHub Release 直连超时
+- 网页解析静态 HTML 里找不到 `m3u8/mp4`（地址由 JS 生成、被 Cloudflare 挑战、播放器是 iframe）时，自动用本机 Chrome/Edge 渲染页面并截获网络请求，取出真正的播放地址；`REELKEEP_NO_BROWSER=1` 可关闭
+- `og:video` 指向播放器/嵌入页时不再当成视频直链，改用浏览器抓到的真实地址
+- 页面里只剩播放器地址（如 `youtube.com/embed/...`、`player.xxx.com/...`）时直接报错，不再把播放器页当视频下载
+- 主页面只有播放器 iframe 时自动跟进解析（最多 3 层），带父页 Referer，下载时用播放器页做 Referer
+- 播放地址判定只看 URL 的 path：广告/统计把 `/video.mp4` 塞进查询参数时不再被当成视频
+- 浏览器抓包跳过图片/字体/样式请求，广告 GIF/PNG 不再进入候选
+- 同一页多个 `<video>`（广告位排在正片前）时按信号打分：poster 与封面一致、JSON-LD 声明、m3u8 主清单加分，广告容器/广告路径重罚
+- 预览里可以「换一个播放地址」：显示所有候选和来源，选定后入库用你选的那个（`picks` 随抓取请求提交）
+- 热门站（YouTube / Vimeo / Dailymotion / Twitch / X / Reddit / TikTok / Instagram / Bilibili / Niconico 等）整条交给 yt-dlp：解析失败不再回退网页解析，避免把页面广告/预告当正片；设置里可关闭该直通（逃生开关）
+- 安装包可直接内置 yt-dlp（`scripts/fetch-ytdlp.ps1` 下载并校验 SHA256，NSIS 安装到程序目录），开箱即用，用户仍可在设置里换路径/更新
+- 修复「一直卡在解析」：链接抓取每条 3 分钟硬超时；浏览器嗅探总预算 60s/单次 30s，启动、CDP 连接、页面加载全部带超时；启动失败自动换一次性配置目录重试；预览接口到点后最多再等 2s 就返回，未完成的条目标「预览超时」，不再无限等（迟到结果丢弃）
+- 链接预览失败时给出可点动作：「更新 yt-dlp」（强制重装最新版并显示版本变化）、「用浏览器重试」（跳过 yt-dlp 重新解析）
+- yt-dlp 报错翻译成中文提示：PhantomJS/OpenLoad 遗留分支、需要登录、站点风控（412/403/429）、不支持的站点等
+
+### 下载
+- HTTP 下载校验响应 `Content-Type`：返回 `text/html`/JSON/XML（播放器页、错误页、接口）或 `image/*`、字体/CSS/JS 时直接失败，不再存成「能打开但没画面」的 mp4；已写入的 `.part` 会清掉
+- 再按文件头兜底：GIF/PNG/JPEG/WebP 图片或网页/JSON 内容即使伪装成 `application/octet-stream` 也会被识别并拒绝（广告位常 302 到一张 GIF），提示是页面上的广告/占位图而不是正片
+- 封面任务：新抓到的条目优先出封面（`next_at` 置空排到队首），队列一次唤醒连续消费多批，不再排在几百条历史任务后面等几十分钟
+
+### 桌面
+- 桌面壳启动失败时弹出错误框（含日志路径），不再双击后静默退出
+- 新增 `scripts/deploy.ps1`：构建后覆盖普通目录并重启桌面版，避免从低完整性工作区直接运行
+
 ## 1.2.1 — 2026-11-20
 
 ### 抓取

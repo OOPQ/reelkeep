@@ -60,6 +60,11 @@ Section "Install"
   File "..\reelkeep-desktop.exe"
   File "..\README.md"
   File "..\LICENSE"
+  ; 可选：把 yt-dlp 一起装进去（scripts\fetch-ytdlp.ps1 会放到 dist\）。
+  ; 程序会优先用安装目录里的这份，用户仍可在设置里换路径或更新。
+  !if /FileExists "..\dist\yt-dlp.exe"
+    File "..\dist\yt-dlp.exe"
+  !endif
   !if /FileExists "..\build\MicrosoftEdgeWebview2Setup.exe"
     File "..\build\MicrosoftEdgeWebview2Setup.exe"
   !endif
@@ -113,6 +118,7 @@ Section "Uninstall"
   Delete "$INSTDIR\${EXENAME}"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\yt-dlp.exe"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 

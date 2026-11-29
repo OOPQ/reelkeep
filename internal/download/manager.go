@@ -32,6 +32,9 @@ import (
 type Settings struct {
 	Concurrent     int
 	FFmpeg         string
+	YtDlp          string
+	YtDlpCookies   string
+	YtDlpJSRuntime string
 	Proxy          string
 	RetryCount     int
 	RetryDelay     time.Duration
@@ -322,6 +325,8 @@ func (m *Manager) run(ctx context.Context, t *Task) {
 	switch {
 	case strings.EqualFold(t.M.Mode, "hls"):
 		err = m.runHLS(ctx, t)
+	case strings.EqualFold(t.M.Mode, "ytdlp"):
+		err = m.runYtDlp(ctx, t)
 	case strings.EqualFold(t.M.Mode, "torrent"):
 		if strings.EqualFold(m.getSettings().TorrentBackend, "qbittorrent") {
 			err = m.runQbt(ctx, t)

@@ -9,7 +9,6 @@ import (
 	_ "embed"
 	"flag"
 	"fmt"
-	"log"
 	"net"
 	"os"
 	"os/signal"
@@ -32,12 +31,18 @@ var (
 )
 
 func main() {
+	defer func() {
+		if r := recover(); r != nil {
+			showFatal("Reelkeep 启动失败", fmt.Sprint(r))
+		}
+	}()
 	project := flag.String("project", "", "项目目录（数据单元）")
 	flag.Parse()
 
 	paths, err := boot.ResolveProject(*project)
 	if err != nil {
-		log.Fatal(err)
+		showFatal("Reelkeep 启动失败", err.Error())
+		return
 	}
 	logf, closeLog := boot.SetupLog(paths)
 	defer closeLog()
@@ -51,6 +56,7 @@ func main() {
 	})
 	if err != nil {
 		logf.Printf("启动失败: %v", err)
+		showFatal("Reelkeep 启动失败", fmt.Sprintf("%v\n\n日志：%s", err, filepath.Join(paths.DataDir, "logs", "console.log")))
 		return
 	}
 	// 已有实例：窗口直接指向它，不重复启动服务，也不在退出时关掉别人的服务
@@ -162,6 +168,7 @@ func main() {
 
 	if err := app.Run(); err != nil {
 		logf.Printf("窗口退出: %v", err)
+		showFatal("Reelkeep 窗口启动失败", fmt.Sprintf("%v\n\n日志：%s", err, filepath.Join(paths.DataDir, "logs", "console.log")))
 	}
 }
 

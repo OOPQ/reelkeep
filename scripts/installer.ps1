@@ -32,6 +32,18 @@ try {
         }
     }
 
+    # Bundle yt-dlp when possible: it is installed next to the app so popular
+    # sites work out of the box.
+    $ytdlp = Join-Path $dist 'yt-dlp.exe'
+    if (-not (Test-Path $ytdlp)) {
+        try {
+            & (Join-Path $PSScriptRoot 'fetch-ytdlp.ps1')
+            if ($LASTEXITCODE -ne 0) { throw "fetch-ytdlp.ps1 failed ($LASTEXITCODE)" }
+        } catch {
+            Write-Warning "yt-dlp bundle skipped: $($_.Exception.Message)"
+        }
+    }
+
     $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
     if (Get-Command makensis -ErrorAction SilentlyContinue) {
         $makensis = (Get-Command makensis).Source

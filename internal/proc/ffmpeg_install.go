@@ -20,8 +20,11 @@ const (
 	ffprobeWindowsURL = "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.0/ffprobe-win32-x64.gz"
 )
 
-// FFmpegBinDir 返回应用自己的工具目录。
-func FFmpegBinDir() string {
+// ToolBinDir 返回应用自己的外部工具目录（ffmpeg / yt-dlp / czkawka 等）。
+func ToolBinDir() string {
+	if dir := strings.TrimSpace(os.Getenv("REELKEEP_TOOL_DIR")); dir != "" {
+		return dir
+	}
 	base, err := os.UserConfigDir()
 	if err != nil || base == "" {
 		home, _ := os.UserHomeDir()
@@ -33,6 +36,9 @@ func FFmpegBinDir() string {
 	}
 	return filepath.Join(base, name, "bin")
 }
+
+// FFmpegBinDir 保留旧名字，等价于 ToolBinDir。
+func FFmpegBinDir() string { return ToolBinDir() }
 
 // InstallFFmpeg 下载 Windows 静态 ffmpeg + ffprobe 到应用工具目录。
 // 视频查重需要 ffprobe，因此两者一起安装；macOS/Linux 返回包管理器提示。

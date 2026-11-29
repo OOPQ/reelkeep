@@ -18,6 +18,7 @@
 - 创建开始菜单与桌面快捷方式，可在「应用和功能」里卸载
 - 卸载不会删除你的项目目录、外部源包和登录凭据
 - 需要 Microsoft Edge WebView2 Runtime（Win10/11 一般已自带；安装器会检测并提示）
+- 未做代码签名，Windows 可能提示「未知发布者 / Windows 已保护你的电脑」；点「更多信息 → 仍要运行」即可
 
 也可以直接用绿色版 `reelkeep-desktop.exe`，不需要安装。
 
@@ -33,7 +34,7 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 
 ## 快速开始
 
-需要 Go 1.26+（构建）。运行不需要 Node.js、不需要 PowerShell、不需要数据库服务。
+需要 Go 1.27+（构建）。运行不需要 Node.js、不需要 PowerShell、不需要数据库服务。
 
 ```powershell
 # 构建（Windows）
@@ -174,6 +175,29 @@ qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账
 
 > 下载内容来自第三方站点，是否可下载/保存请自行确认合规性；本程序只复用你账号已有权限，不绕过会员墙或 DRM。
 
+## yt-dlp 链接解析（可选）
+
+「链接抓取」除了内置源和网页解析，还可以调用本机 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 解析站点：
+
+- 设置 →「yt-dlp 路径」留空会自动查找 PATH、程序目录和 Reelkeep 工具目录；也可以点「自动下载 yt-dlp」从 GitHub Releases 安装并校验 SHA256
+- 解析参数、JSON 输出和下载进度交给 [go-ytdlp](https://github.com/lrstanley/go-ytdlp)（MIT），不再手写 `--dump-json` / 进度行解析；格式选择使用 yt-dlp 自己的 `bv*+ba/b`，以它返回的 `requested_formats` 为准
+- 未匹配到内置源时自动优先用 yt-dlp，失败再回退网页解析；链接窗口里也可以勾选「强制用 yt-dlp 解析」
+- 热门站（YouTube / Vimeo / Dailymotion / Twitch / X / Reddit / TikTok / Instagram / Bilibili / Niconico 等）整条交给 yt-dlp 解析并下载；失败直接报错，不回退网页解析，避免通用解析挑到页面上的广告/预告。设置里可以关掉这个直通
+- Windows 安装包会内置 yt-dlp（`scripts/fetch-ytdlp.ps1` 下载并校验 SHA256），开箱可用；也可以在设置里换路径或更新
+- 网页解析只看静态 HTML，很多站点的播放地址是 JS 现算的：拿不到 `m3u8/mp4` 时会自动用本机 Chrome/Edge 渲染页面并截获网络请求，取出真正的播放地址；`REELKEEP_NO_BROWSER=1` 可关闭这一步（不装浏览器也能用，只是这类站点会失败）
+- `og:video` 指向播放器/嵌入页（如 `player.xxx.com/embed/...`）时不会被当成视频直链，改为用浏览器抓真实地址
+- 主页面只有播放器 iframe 时会自动跟进解析（最多 3 层），并带上父页 Referer；很多站点的 embed 接口只认这个
+- 登录内容（YouTube 年龄限制/会员、Bilibili 高清等）可在设置里指定 Netscape 格式的 `cookies.txt`；**Reelkeep 只保存路径，不读取文件内容**，由 yt-dlp 自己解析，也不使用「从浏览器读取 Cookie」
+- YouTube 需要 JavaScript runtime：设置里留空会自动查找 Deno / Bun / Node，也可以直接填 `deno.exe` / `bun.exe` 的完整路径，或填 `off` 关闭
+- 链接预览失败时可以直接点「更新 yt-dlp」或「用浏览器重试」，不用去设置里来回切换
+- yt-dlp 的英文报错会翻译成中文提示：需要登录、缺少 JS runtime、站点风控（412/403/429）、地区限制、不支持的站点、以及已废弃的 PhantomJS/OpenLoad 分支
+- 有音视频合一的 HTTP/HLS 直链时，交给现有下载器（多连接/续传）；只有分离流时，下载队列会用 yt-dlp + ffmpeg 合并为 mp4
+- 代理沿用设置里的代理；留空跟随 Windows 系统代理（环境变量），自动安装暂不支持 socks5 代理
+- yt-dlp 是 Unlicense，本体不内嵌，按需下载；站点解析器更新频繁，失败时可在设置里重新安装/更新
+- 仍然只复用你有权限的内容，不绕过 DRM/付费墙
+
+![链接解析：yt-dlp 合并](docs/screenshots/ytdlp-link-preview.png)
+
 ## 查重（可选 Czkawka CLI）
 
 「查重」页用 [Czkawka](https://github.com/qarmin/czkawka) CLI 查找重复/相似媒体，Reelkeep 只负责路径映射、分组和删除选择：
@@ -265,6 +289,7 @@ internal/scan           媒体目录 → 台账回填（与旧版判定逐条对
 internal/dedupe         Czkawka CLI 封装：完全重复 / 相似封面 / 相似视频
 internal/source         源注册表（sources.json 控制启用/顺序/榜单）
 internal/rule           外部源包：加载/校验、安全抓取、HTML/JSON 提取、RuleSource
+internal/ytdlp          可选 yt-dlp 客户端：go-ytdlp 封装、查找/安装/解析/直链选择
 internal/download       下载器：多连接分片、队列、HTTP 续传、HLS、暂停/取消
 internal/cover          封面缩略图
 internal/secrets        登录凭据（Windows DPAPI）
@@ -307,7 +332,12 @@ cd ..
 
 .\scripts\build.ps1                        # CLI + 桌面版
 .\scripts\installer.ps1                    # Windows 安装器（需 NSIS）
+
+# 一键部署：构建后覆盖到普通目录并重启桌面版（推荐日常使用）
+.\scripts\deploy.ps1 -Project D:\project\pektino-project
 ```
+
+`deploy.ps1` 默认输出到 `D:\Reelkeep`（可用 `-Target` 改），会先关闭该目录下正在运行的桌面版，再覆盖 exe 和 `configs`，最后重新启动。**不要直接双击工作区里的 `reelkeep-desktop.exe`**：受控工作区可能给 exe 打上低完整性标签，Windows 会以低权限启动，导致写项目目录被拒绝、窗口无响应。
 
 构建脚本会把 `web/dist` 一起 embed；改了前端必须重新构建二进制。
 

@@ -92,6 +92,9 @@ export type AppSettings = {
   proxy?: string
   concurrent?: number
   ffmpegPath?: string
+  ytDlpPath?: string
+  ytDlpCookies?: string
+  ytDlpJsRuntime?: string
   retryCount?: number
   retryDelay?: number
   torrentLimitKB?: number
@@ -106,6 +109,7 @@ export type AppSettings = {
   dedupeProtectedDirs?: string[]
   dedupeReferenceOnly?: boolean
   sourceIndexUrl?: string
+  ytDlpHandoff?: boolean
   torrentBackend?: string
   qbtUrl?: string
   qbtUser?: string

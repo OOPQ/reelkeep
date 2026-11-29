@@ -260,15 +260,16 @@ func (s *Server) jobInfo() any {
 // handleScrape 启动一次抓取任务。
 func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Source      string   `json:"source"`
-		Rank        string   `json:"rank"`
-		URL         string   `json:"url"`
-		URLs        []string `json:"urls"`
-		Pages       []int    `json:"pages"`
-		Limit       int      `json:"limit"`
-		Skip        int      `json:"skip"`
-		SkipDeleted *bool    `json:"skipDeleted"`
-		Incremental *bool    `json:"incremental"`
+		Source      string            `json:"source"`
+		Rank        string            `json:"rank"`
+		URL         string            `json:"url"`
+		URLs        []string          `json:"urls"`
+		Picks       map[string]string `json:"picks"`
+		Pages       []int             `json:"pages"`
+		Limit       int               `json:"limit"`
+		Skip        int               `json:"skip"`
+		SkipDeleted *bool             `json:"skipDeleted"`
+		Incremental *bool             `json:"incremental"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
@@ -304,7 +305,7 @@ func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 		}
 		s.job = j
 		s.jobMu.Unlock()
-		go s.runScrapeURLs(ctx, j, targets, skipDeleted)
+		go s.runScrapeURLs(ctx, j, targets, skipDeleted, body.Picks)
 		s.logbuf.Add("scrape", fmt.Sprintf("开始链接抓取 %d 条", len(urls)))
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": j.info()})
 		return
@@ -527,6 +528,7 @@ type linkPreviewItem struct {
 	URL            string     `json:"url"`
 	OK             bool       `json:"ok"`
 	Error          string     `json:"error,omitempty"`
+	Hint           *linkHint  `json:"hint,omitempty"`
 	Source         string     `json:"source"`
 	Row            *model.Row `json:"row,omitempty"`
 	Playlist       bool       `json:"playlist,omitempty"`
@@ -541,6 +543,59 @@ type linkPreviewItem struct {
 	Range          bool       `json:"range,omitempty"`
 	ProbeError     string     `json:"probeError,omitempty"`
 	Status         string     `json:"status,omitempty"`
+}
+
+// linkHint 把失败原因变成用户能点的动作（更新 yt-dlp / 换浏览器重试）。
+type linkHint struct {
+	Kind    string   `json:"kind"`
+	Text    string   `json:"text"`
+	Actions []string `json:"actions,omitempty"`
+}
+
+// classifyLinkError 按报错内容给出可操作提示；认不出来的不硬猜。
+func classifyLinkError(msg string) *linkHint {
+	lower := strings.ToLower(msg)
+	has := func(parts ...string) bool {
+		for _, p := range parts {
+			if strings.Contains(lower, p) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("phantomjs", "openload", "oload"):
+		return &linkHint{
+			Kind:    "ytdlp_legacy",
+			Text:    "这个链接走的是 yt-dlp 旧版 OpenLoad 分支，依赖已停更的 PhantomJS，装它也没用。先更新 yt-dlp；还不行就用浏览器重试。",
+			Actions: []string{"update_ytdlp", "retry_browser"},
+		}
+	case has("登录", "logged-in", "login required", "sign in"):
+		return &linkHint{
+			Kind:    "login",
+			Text:    "站点要求登录态。浏览器兜底用的是独立的无头浏览器，没有你本机的登录 Cookie；需要登录的站点请在设置里给 yt-dlp 配置 Cookie。",
+			Actions: []string{"retry_browser"},
+		}
+	case has("播放器地址"):
+		return &linkHint{
+			Kind:    "player_page",
+			Text:    "页面里只有播放器，没有直链。用浏览器重试会渲染页面并跟进 iframe 抓真正的流地址。",
+			Actions: []string{"retry_browser"},
+		}
+	case has("没有找到 m3u8/mp4"):
+		return &linkHint{
+			Kind:    "not_found",
+			Text:    "静态页面和浏览器都没抓到直链。可以换浏览器重试一次，或直接把播放地址粘进来。",
+			Actions: []string{"retry_browser"},
+		}
+	case has("412", "风控", "http 403", "http 429"):
+		return &linkHint{
+			Kind:    "blocked",
+			Text:    "站点风控拦截。稍后重试，或在设置里配置代理/Cookie。",
+			Actions: []string{"retry_browser"},
+		}
+	}
+	return nil
 }
 
 func (s *Server) probeLinkMedia(ctx context.Context, target linkTarget, row model.Row) (probed, online bool, size int64, contentType, mode string, ranges bool, errText string) {
@@ -559,6 +614,10 @@ func (s *Server) probeLinkMedia(ctx context.Context, target linkTarget, row mode
 		spec.Mode = "http"
 	}
 	mode = spec.Mode
+	if mode == "ytdlp" {
+		// 分离音视频交给 yt-dlp 合并下载，这里不做 HTTP 探测。
+		return false, false, 0, "", "ytdlp", false, ""
+	}
 	if strings.TrimSpace(spec.URL) == "" {
 		if errText == "" {
 			errText = "没有可探测的媒体地址"
@@ -669,6 +728,8 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 	items := make([]linkPreviewItem, len(targets))
+	var itemsMu sync.Mutex
+	itemsClosed := false
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
 	for i, target := range targets {
@@ -679,7 +740,11 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
 			case <-ctx.Done():
-				items[i] = linkPreviewItem{URL: target.URL, Source: target.Source, Error: "预览超时"}
+				itemsMu.Lock()
+				if !itemsClosed {
+					items[i] = linkPreviewItem{URL: target.URL, Source: target.Source, Error: "预览超时"}
+				}
+				itemsMu.Unlock()
 				return
 			}
 			item := linkPreviewItem{URL: target.URL, Source: target.Source}
@@ -698,11 +763,19 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 			}
 			if err != nil {
 				item.Error = err.Error()
-				items[i] = item
+				item.Hint = classifyLinkError(item.Error)
+				itemsMu.Lock()
+				if !itemsClosed {
+					items[i] = item
+				}
+				itemsMu.Unlock()
 				return
 			}
 			item.OK = true
 			item.Row = &row
+			if row.Source == "ytdlp" {
+				item.Source = "ytdlp"
+			}
 			// 只以第一条做重复判断；清单由后续 /api/scrape 统一入库。
 			if tk, ok := byToken[strings.ToLower(row.Token)]; ok {
 				item.Duplicate, item.DuplicateToken = true, tk
@@ -722,10 +795,33 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			item.Probed, item.Online, item.Size, item.ContentType, item.Mode, item.Range, item.ProbeError = s.probeLinkMedia(ctx, target, row)
-			items[i] = item
+			itemsMu.Lock()
+			if !itemsClosed {
+				items[i] = item
+			}
+			itemsMu.Unlock()
 		}(i, target)
 	}
-	wg.Wait()
+	// 单个链接卡住时不能让整个预览永远不返回：最多等到 ctx 超时（90s），
+	// 再把没跑完的条目标成「预览超时」。之后的迟到结果直接丢弃。
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+	}
+	itemsMu.Lock()
+	itemsClosed = true
+	for i := range items {
+		if !items[i].OK && items[i].Error == "" {
+			items[i].Error = "预览超时"
+		}
+	}
+	itemsMu.Unlock()
 	batch := "lb-" + time.Now().Format("20060102-150405")
 	candidates := make([]model.LinkCandidate, 0, len(items))
 	for _, item := range items {
@@ -756,8 +852,16 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "batchId": batch, "items": items})
 }
 
+// downloadKindForURL 按地址判断下载方式（HLS 还是普通 HTTP）。
+func downloadKindForURL(raw string) string {
+	if strings.Contains(strings.ToLower(raw), ".m3u8") {
+		return "hls"
+	}
+	return "http"
+}
+
 // runScrapeURLs 处理「链接抓取」：逐个链接抓取，最后一次性入库。
-func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []linkTarget, skipDeleted bool) {
+func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []linkTarget, skipDeleted bool, picks map[string]string) {
 	runID := time.Now().Format("20060102-150405") + "-" + sanitizeName(j.Source) + "-url"
 	j.logf("run=%s source=%s urls=%d", runID, j.Source, len(targets))
 
@@ -780,16 +884,19 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 		var got []model.Row
 		playlistName := ""
 		var err error
+		// 单条链接最多解析 3 分钟：某个站点一直不返回时不能把整批任务挂死。
+		linkCtx, linkCancel := context.WithTimeout(ctx, 3*time.Minute)
 		// 只有源包真的声明了 playlist 段才走清单抓取，否则按单条链接处理。
 		if usePlaylistScraper(target.Scraper) {
-			got, playlistName, err = target.Scraper.(source.PlaylistScraper).ScrapePlaylist(ctx, target.URL)
+			got, playlistName, err = target.Scraper.(source.PlaylistScraper).ScrapePlaylist(linkCtx, target.URL)
 		} else {
 			var row model.Row
-			row, err = target.Scraper.ScrapeURL(ctx, target.URL)
+			row, err = target.Scraper.ScrapeURL(linkCtx, target.URL)
 			if err == nil {
 				got = []model.Row{row}
 			}
 		}
+		linkCancel()
 		if err != nil {
 			failures++
 			failedURLs = append(failedURLs, target.URL)
@@ -804,6 +911,14 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 			continue
 		}
 		okURLs = append(okURLs, target.URL)
+		// 预览里手动换过播放地址时，用用户选的那个入库。
+		if pick := strings.TrimSpace(picks[target.URL]); pick != "" {
+			for i := range got {
+				got[i].URL = pick
+				got[i].DownloadKind = downloadKindForURL(pick)
+			}
+			j.logf("使用预览里选定的播放地址: %s", pick)
+		}
 		if s.srcMgr != nil {
 			s.srcMgr.RecordResult(target.Source, nil)
 		}
@@ -826,7 +941,8 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 		return
 	}
 	for i := range rows {
-		if j.Source == "other" || rows[i].Source == "other" {
+		// yt-dlp 解析出的行保留 ytdlp 来源；只有网页兜底结果归一到 other。
+		if rows[i].Source == "other" || (rows[i].Source == "web" && j.Source == "other") {
 			rows[i].Source = "other"
 			rows[i].Site = "other"
 			if strings.HasPrefix(rows[i].Token, "web@") {
@@ -884,6 +1000,7 @@ func (s *Server) handleRefreshURL(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	now := time.Now().Format("2006-01-02 15:04:05")
 	refreshed, failed := 0, 0
 	var errs []string
 	for _, tk := range body.Tokens {
@@ -902,14 +1019,14 @@ func (s *Server) handleRefreshURL(w http.ResponseWriter, r *http.Request) {
 		changed := false
 		if us, ok := src.(source.URLScraper); ok && row.PageURL != "" {
 			if nr, err := us.ScrapeURL(ctx, row.PageURL); err == nil {
-				row = nr
+				mergeScraped(&row, nr, now)
 				changed = true
 			} else {
 				errs = append(errs, tk+": "+err.Error())
 			}
 		} else if ref, ok := src.(source.Refresher); ok {
 			if nr, err := ref.Refresh(ctx, row); err == nil {
-				row = nr
+				mergeScraped(&row, nr, now)
 				changed = true
 			} else {
 				errs = append(errs, tk+": "+err.Error())
@@ -1028,6 +1145,7 @@ func mergeScraped(dst *model.Row, src model.Row, now string) {
 	setIf(&dst.Rank, src.Rank)
 	setIf(&dst.Page, src.Page)
 	setIf(&dst.DownloadKind, src.DownloadKind)
+	setIf(&dst.DownloadHeaders, src.DownloadHeaders)
 	dst.LastSeen = now
 	// Status / Fav / Rating / Note / PlayCount / LastPlay / File* / Recycled* 一律不动
 }

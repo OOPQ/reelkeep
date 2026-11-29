@@ -27,8 +27,11 @@ import (
 	"github.com/OOPQ/reelkeep/internal/proc"
 	"github.com/OOPQ/reelkeep/internal/rule"
 	"github.com/OOPQ/reelkeep/internal/source"
+	autosource "github.com/OOPQ/reelkeep/internal/source/auto"
 	websource "github.com/OOPQ/reelkeep/internal/source/web"
+	ytsource "github.com/OOPQ/reelkeep/internal/source/ytdlp"
 	"github.com/OOPQ/reelkeep/internal/store"
+	"github.com/OOPQ/reelkeep/internal/ytdlp"
 	"github.com/OOPQ/reelkeep/web"
 )
 
@@ -161,15 +164,27 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 			logf("自动检测到 ffmpeg: %s", ff)
 		}
 	}
+	ytClient := ytdlp.New(settings.YtDlpPath)
+	ytClient.SetProxy(settings.Proxy)
+	ytClient.SetCookies(settings.YtDlpCookies)
+	ytClient.SetJSRuntime(settings.YtDlpJSRuntime)
+	if strings.TrimSpace(settings.YtDlpPath) == "" && ytClient.Available() {
+		settings.YtDlpPath = ytClient.Path()
+		_ = config.SaveSettings(paths, settings)
+		logf("自动检测到 yt-dlp: %s", settings.YtDlpPath)
+	}
 	reg, err := source.NewRegistry(source.DefaultConfigPath())
 	if err != nil {
 		logf("源清单加载失败（抓取不可用）: %v", err)
 		reg = source.EmptyRegistry()
 	}
-	// 通用「链接抓取」源（原生实现）
+	// 通用「链接抓取」源（原生实现）：other 先试 yt-dlp，再回退网页解析。
 	reg.Register("web", websource.New)
-	reg.Register("other", websource.New)
+	ytAdapter := ytsource.New(ytClient)
+	reg.Register("ytdlp", func() source.Source { return ytAdapter })
+	reg.Register("other", func() source.Source { return autosource.New(ytAdapter) })
 	websource.Configure(settings.Proxy)
+	autosource.ConfigureHandoff(settings.YtdlpHandoffEnabled())
 	mgr := rule.NewManager(config.ImportedSourcesDir(), reg)
 	seedBuiltinSources()
 	mgr.SetProxy(settings.Proxy)
@@ -183,7 +198,8 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 	dl := download.NewManager(paths, st, reg, mgr.Cookie, nil, nil,
 		func(kind, msg string) { logf("[%s] %s", kind, msg) })
 	dl.SetSettings(download.Settings{
-		Concurrent: settings.Concurrent, FFmpeg: settings.FFmpegPath, Proxy: settings.Proxy,
+		Concurrent: settings.Concurrent, FFmpeg: settings.FFmpegPath, YtDlp: settings.YtDlpPath,
+		YtDlpCookies: settings.YtDlpCookies, YtDlpJSRuntime: settings.YtDlpJSRuntime, Proxy: settings.Proxy,
 		RetryCount: settings.RetryCount, RetryDelay: time.Duration(settings.RetryDelay) * time.Second,
 		TorrentLimitKB:      settings.TorrentLimitKB,
 		HTTPLimitKB:         settings.HTTPLimitKB,
@@ -194,6 +210,7 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 	})
 
 	srv := api.New(paths, st, reg, mgr, dl, settings, assets)
+	srv.SetYtDlp(ytClient)
 	srv.SetVersion(opt.Version)
 	if err := srv.Boot(); err != nil {
 		cleanup()

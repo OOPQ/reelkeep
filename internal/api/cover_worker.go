@@ -78,23 +78,34 @@ func (s *Server) seedCoverTasks() {
 }
 
 func (s *Server) runCoverQueue(ctx context.Context) {
-	if ctx.Err() != nil {
-		return
+	// 每次唤醒连续消费几批，而不是「一批 3 条、然后等 15 秒」：
+	// 条目多的时候（一次抓取几百条）旧实现要几十分钟才轮到新条目出封面。
+	const (
+		batch  = 6
+		rounds = 5
+	)
+	for round := 0; round < rounds; round++ {
+		if ctx.Err() != nil {
+			return
+		}
+		tasks, err := s.st.ClaimCoverTasks(time.Now().Format("2006-01-02 15:04:05"), batch)
+		if err != nil || len(tasks) == 0 {
+			return
+		}
+		var wg sync.WaitGroup
+		for _, task := range tasks {
+			task := task
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				s.processCoverTask(ctx, task)
+			}()
+		}
+		wg.Wait()
+		if len(tasks) < batch {
+			return
+		}
 	}
-	tasks, err := s.st.ClaimCoverTasks(time.Now().Format("2006-01-02 15:04:05"), 3)
-	if err != nil || len(tasks) == 0 {
-		return
-	}
-	var wg sync.WaitGroup
-	for _, task := range tasks {
-		task := task
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			s.processCoverTask(ctx, task)
-		}()
-	}
-	wg.Wait()
 }
 
 func (s *Server) processCoverTask(ctx context.Context, task store.CoverTask) {

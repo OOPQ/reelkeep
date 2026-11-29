@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, Download, FileVideo, Link2, RefreshCw } from 'lucide-react'
+import { Check, Download, FileVideo, Link2, RefreshCw, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Row, Source } from '@/types'
 import { post } from '@/lib/api'
@@ -173,6 +173,7 @@ type LinkPreviewItem = {
   url: string
   ok: boolean
   error?: string
+  hint?: { kind: string; text: string; actions?: string[] }
   source: string
   row?: Row
   playlist?: boolean
@@ -186,6 +187,27 @@ type LinkPreviewItem = {
   mode?: string
   range?: boolean
   probeError?: string
+}
+
+type MediaCandidate = { url: string; from?: string }
+
+// 解析 Web 源写进 row.extra 的候选列表（可能没有）。
+function parseCandidates(extra?: string): MediaCandidate[] {
+  if (!extra) return []
+  try {
+    const data = JSON.parse(extra) as { mediaCandidates?: MediaCandidate[] }
+    return Array.isArray(data?.mediaCandidates) ? data.mediaCandidates.filter(c => c?.url) : []
+  } catch {
+    return []
+  }
+}
+
+function shortHost(raw: string): string {
+  try {
+    return new URL(raw).hostname
+  } catch {
+    return ''
+  }
 }
 
 export function LinkScrapeDialog({
@@ -208,6 +230,67 @@ export function LinkScrapeDialog({
   const [previewing, setPreviewing] = React.useState(false)
   const [previewItems, setPreviewItems] = React.useState<LinkPreviewItem[]>([])
   const [previewSelected, setPreviewSelected] = React.useState<Set<string>>(new Set())
+  const [preferYtdlp, setPreferYtdlp] = React.useState(false)
+  // 用户在预览里手动换过的播放地址：pageURL -> mediaURL
+  const [picks, setPicks] = React.useState<Record<string, string>>({})
+  const [ytdlpVersion, setYtdlpVersion] = React.useState('')
+  const [updatingYtdlp, setUpdatingYtdlp] = React.useState(false)
+  const [retryingURL, setRetryingURL] = React.useState('')
+
+  // 只有遇到 yt-dlp 相关失败时才去查版本，避免每次打开都起子进程。
+  React.useEffect(() => {
+    if (!previewItems.some(item => item.hint?.kind === 'ytdlp_legacy')) return
+    let alive = true
+    fetch('/api/ytdlp', { cache: 'no-store' })
+      .then(res => res.json())
+      .then(data => { if (alive) setYtdlpVersion(String(data?.version || '')) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [previewItems])
+
+  const updateYtdlp = async () => {
+    setUpdatingYtdlp(true)
+    try {
+      const r = await post<{ ok: boolean; error?: string; version?: string; previousVersion?: string }>('/api/ytdlp/install?force=1', {})
+      if (!r.ok) throw new Error(r.error || '更新失败')
+      setYtdlpVersion(r.version || '')
+      if (r.previousVersion && r.version && r.previousVersion !== r.version) {
+        toast.success(`yt-dlp 已更新：${r.previousVersion} → ${r.version}`)
+      } else {
+        toast.success(`yt-dlp 已是最新${r.version ? `（${r.version}）` : ''}`)
+      }
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setUpdatingYtdlp(false)
+    }
+  }
+
+  // 跳过 yt-dlp，强制用「网页解析 + 浏览器渲染/iframe 跟进」重试这一条。
+  const retryWithBrowser = async (target: string) => {
+    setRetryingURL(target)
+    try {
+      const r = await post<{ ok: boolean; items?: LinkPreviewItem[]; error?: string }>('/api/linkgrabber/preview', {
+        urls: [target],
+        source: 'web',
+      })
+      if (!r.ok || !r.items?.length) throw new Error(r.error || '重试失败')
+      const next = { ...r.items[0], url: target }
+      setPreviewItems(prev => prev.map(item => (item.url === target ? next : item)))
+      setPreviewSelected(prev => {
+        const set = new Set(prev)
+        if (next.ok && !next.duplicate) set.add(target)
+        else set.delete(target)
+        return set
+      })
+      if (next.ok) toast.success('浏览器解析成功')
+      else toast.error(next.error || '还是没拿到直链')
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setRetryingURL('')
+    }
+  }
 
   const reset = () => {
     setUrl('')
@@ -218,6 +301,8 @@ export function LinkScrapeDialog({
     setPreviewing(false)
     setPreviewItems([])
     setPreviewSelected(new Set())
+    setPreferYtdlp(false)
+    setPicks({})
   }
   const close = () => { reset(); onOpenChange(false) }
 
@@ -236,7 +321,10 @@ export function LinkScrapeDialog({
     }
     setPreviewing(true)
     try {
-      const r = await post<{ ok: boolean; items?: LinkPreviewItem[]; error?: string }>('/api/linkgrabber/preview', { urls: links })
+      const r = await post<{ ok: boolean; items?: LinkPreviewItem[]; error?: string }>('/api/linkgrabber/preview', {
+        urls: links,
+        ...(preferYtdlp ? { source: 'ytdlp' } : {}),
+      })
       if (!r.ok || !r.items) throw new Error(r.error || '预览失败')
       setPreviewItems(r.items)
       setPreviewSelected(new Set(r.items.filter(item => item.ok && !item.duplicate).map(item => item.url)))
@@ -256,7 +344,11 @@ export function LinkScrapeDialog({
     }
     setBusy(true)
     try {
-      const r = await post<{ ok: boolean; error?: string }>('/api/scrape', { urls })
+      const r = await post<{ ok: boolean; error?: string }>('/api/scrape', {
+        urls,
+        ...(preferYtdlp ? { source: 'ytdlp' } : {}),
+        ...(Object.keys(picks).length ? { picks } : {}),
+      })
       if (!r.ok) throw new Error(r.error || '抓取失败')
       toast.success(urls.length > 1 ? `已提交 ${urls.length} 个链接` : '已开始抓取链接')
       try { sessionStorage.setItem('pektino.scrapePending', '1'); sessionStorage.setItem('pektino.scrapePendingAt', String(Date.now())) } catch { }
@@ -382,9 +474,36 @@ export function LinkScrapeDialog({
                             </span>
                           ) : null}
                           {item.mode === 'hls' ? <span className="shrink-0 rounded border border-[color:var(--border)] px-1.5 py-0.5 text-[8px] text-[color:var(--subtle)]">HLS</span> : null}
+                          {item.mode === 'ytdlp' ? <span className="shrink-0 rounded border border-[color:var(--border)] px-1.5 py-0.5 text-[8px] text-[color:var(--subtle)]">yt-dlp 合并</span> : null}
                           {item.playlist ? <span className="shrink-0 rounded border border-[color:var(--border)] px-1.5 py-0.5 text-[8px] text-[color:var(--subtle)]">清单 {item.playlistCount || 0} 条</span> : null}
                         </div>
                         <div className="mt-0.5 truncate text-[9px] text-[color:var(--subtle)]" title={item.url}>{item.url}</div>
+                        {(() => {
+                          const cands = parseCandidates(item.row?.extra)
+                          if (cands.length < 2) return null
+                          const chosen = picks[item.url] || item.row?.url || ''
+                          return (
+                            <div className="mt-1 flex items-center gap-1.5">
+                              <span className="shrink-0 text-[9px] text-[color:var(--subtle)]">播放地址</span>
+                              <select
+                                aria-label="选择播放地址"
+                                className="h-6 min-w-0 flex-1 truncate rounded border border-[color:var(--border)] bg-[color:var(--surface)] px-1 text-[9px]"
+                                value={chosen}
+                                onClick={e => e.stopPropagation()}
+                                onMouseDown={e => e.stopPropagation()}
+                                onChange={e => {
+                                  e.stopPropagation()
+                                  const value = e.target.value
+                                  setPicks(prev => ({ ...prev, [item.url]: value }))
+                                }}
+                              >
+                                {cands.map((c, i) => (
+                                  <option key={c.url} value={c.url}>{`#${i + 1} ${c.from || '候选'} · ${shortHost(c.url)}`}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )
+                        })()}
                         <div className="mt-0.5 flex flex-wrap gap-x-2 text-[9px] text-[color:var(--subtle)]">
                           <span>{item.row?.source || item.source || '—'}</span>
                           {item.row?.res ? <span>{item.row.res}</span> : null}
@@ -396,6 +515,40 @@ export function LinkScrapeDialog({
                           {item.probeError ? <span className="text-[color:var(--danger)]">{item.probeError}</span> : null}
                           {item.error ? <span className="text-[color:var(--danger)]">{item.error}</span> : null}
                         </div>
+                        {item.hint ? (
+                          <div className="mt-1 rounded border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2 py-1.5">
+                            <div className="text-[9.5px] leading-4 text-[color:var(--muted)]">{item.hint.text}</div>
+                            {item.hint.kind === 'ytdlp_legacy' && ytdlpVersion ? (
+                              <div className="mt-0.5 text-[9px] text-[color:var(--subtle)]">当前 yt-dlp：{ytdlpVersion}</div>
+                            ) : null}
+                            <div className="mt-1 flex flex-wrap gap-1.5">
+                              {item.hint.actions?.includes('update_ytdlp') ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 px-2 text-[9px]"
+                                  disabled={updatingYtdlp}
+                                  onClick={e => { e.preventDefault(); e.stopPropagation(); void updateYtdlp() }}
+                                >
+                                  {updatingYtdlp ? <RefreshCw className="size-3 animate-spin" /> : <Download className="size-3" />}
+                                  更新 yt-dlp
+                                </Button>
+                              ) : null}
+                              {item.hint.actions?.includes('retry_browser') ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 px-2 text-[9px]"
+                                  disabled={retryingURL === item.url}
+                                  onClick={e => { e.preventDefault(); e.stopPropagation(); void retryWithBrowser(item.url) }}
+                                >
+                                  {retryingURL === item.url ? <RefreshCw className="size-3 animate-spin" /> : <RotateCcw className="size-3" />}
+                                  用浏览器重试
+                                </Button>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : null}
                       </div>
                     </label>
                   )
@@ -411,6 +564,10 @@ export function LinkScrapeDialog({
                 placeholder={'每行一个链接，可一次粘贴多条\nhttps://example.com/v/1\nhttps://example.com/v/2'}
                 autoFocus
               />
+              <label className="flex items-center gap-2 text-[10px] text-[color:var(--muted)]">
+                <Checkbox checked={preferYtdlp} onCheckedChange={v => setPreferYtdlp(v === true)} />
+                强制用 yt-dlp 解析（已知源之外，或源解析失败时用；需要先安装 yt-dlp）
+              </label>
               <div className="text-[10px] leading-5 text-[color:var(--subtle)]">
                 支持一次粘贴多条链接，每行一条（也支持空格/逗号分隔）；已识别 {links.length} 条，最多 {MAX_SCRAPE_LINKS} 条。磁力链接暂不支持。
               </div>

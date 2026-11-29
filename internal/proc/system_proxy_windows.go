@@ -8,6 +8,9 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
+// SystemProxy 返回 Windows 当前用户配置的系统代理。
+func SystemProxy() string { return systemProxy() }
+
 func systemProxy() string {
 	k, err := registry.OpenKey(registry.CURRENT_USER,
 		`Software\Microsoft\Windows\CurrentVersion\Internet Settings`, registry.QUERY_VALUE)

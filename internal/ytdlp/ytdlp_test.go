@@ -114,6 +114,25 @@ func TestExtractCommandUsesYtDlpDefaults(t *testing.T) {
 	}
 }
 
+func TestMinimalCommandDropsNewFlags(t *testing.T) {
+	c := New("")
+	fake := filepath.Join(t.TempDir(), "yt-dlp.exe")
+	if err := os.WriteFile(fake, []byte("fake"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c.path = fake
+	built := c.minimalCommand("", "").BuildCommand(context.Background(), "https://example.com/watch?v=1")
+	joined := strings.Join(built.Args, " ")
+	if !strings.Contains(joined, "--format bv*+ba/b") {
+		t.Fatalf("minimal command missing format: %s", joined)
+	}
+	for _, unwanted := range []string{"--format-sort", "--no-colors", "--socket-timeout", "--retries"} {
+		if strings.Contains(joined, unwanted) {
+			t.Fatalf("minimal command should drop %s: %s", unwanted, joined)
+		}
+	}
+}
+
 func TestFromExtracted(t *testing.T) {
 	title := "Demo"
 	thumb := "https://example.com/cover.jpg"

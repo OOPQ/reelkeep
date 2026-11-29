@@ -97,13 +97,13 @@ func (a *Adapter) Refresh(ctx context.Context, r model.Row) (model.Row, error) {
 
 // RowFromInfo 把解析结果映射成台账行。
 func RowFromInfo(info yt.Info, rawURL string) (model.Row, error) {
+	if strings.EqualFold(strings.TrimSpace(info.HasDRM), "true") {
+		return model.Row{}, errors.New("该视频受 DRM 保护，Reelkeep 不支持下载")
+	}
 	direct, err := info.BestDirect()
 	needsMerge := errors.Is(err, yt.ErrNeedsMerge)
 	if err != nil && !needsMerge {
 		return model.Row{}, err
-	}
-	if strings.EqualFold(strings.TrimSpace(info.HasDRM), "true") {
-		return model.Row{}, errors.New("该视频受 DRM 保护，Reelkeep 不支持下载")
 	}
 	now := time.Now().Format("2006-01-02 15:04:05")
 	nativeID := strings.TrimSpace(info.ID)

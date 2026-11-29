@@ -261,6 +261,7 @@ func (s *Server) jobInfo() any {
 func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Source      string            `json:"source"`
+		ListSource  string            `json:"listSource"`
 		Rank        string            `json:"rank"`
 		URL         string            `json:"url"`
 		URLs        []string          `json:"urls"`
@@ -307,6 +308,63 @@ func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 		s.jobMu.Unlock()
 		go s.runScrapeURLs(ctx, j, targets, skipDeleted, body.Picks)
 		s.logbuf.Add("scrape", fmt.Sprintf("开始链接抓取 %d 条", len(urls)))
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": j.info()})
+		return
+	}
+	if body.ListSource != "" {
+		ls, ok := s.reg.GetList(body.ListSource)
+		if !ok {
+			bad(w, "未知列表源："+body.ListSource)
+			return
+		}
+		detailSrc, ok := s.reg.Get("ytdlp")
+		if !ok {
+			bad(w, "yt-dlp Provider 未启用，无法补全列表详情")
+			return
+		}
+		detail, ok := detailSrc.(source.URLScraper)
+		if !ok {
+			bad(w, "yt-dlp Provider 不支持详情解析")
+			return
+		}
+		skipDeleted := true
+		if body.SkipDeleted != nil {
+			skipDeleted = *body.SkipDeleted
+		}
+		incremental := true
+		if body.Incremental != nil {
+			incremental = *body.Incremental
+		}
+		pages := body.Pages
+		if len(pages) == 0 && body.Limit <= 0 {
+			pages = []int{1}
+		}
+		if len(pages) > 20 {
+			bad(w, "一次最多 20 页")
+			return
+		}
+		if body.Limit < 0 || body.Limit > 500 || body.Skip < 0 || (body.Limit == 0 && body.Skip > 0) {
+			bad(w, "抓取范围无效：单次最多 500 条；起点/终点不限，按自动翻页抓取")
+			return
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		j := &scrapeJob{
+			Source: body.ListSource, Rank: body.Rank, Pages: pages, Limit: body.Limit, Skip: body.Skip,
+			Total: body.Limit, Running: true, Started: time.Now(), Phase: "list", Cancel: cancel,
+		}
+		s.jobMu.Lock()
+		if s.job != nil && s.job.isRunning() {
+			s.jobMu.Unlock()
+			cancel()
+			bad(w, "已有抓取任务在跑，等它结束")
+			return
+		}
+		s.job = j
+		s.jobMu.Unlock()
+
+		src := &source.ListSourceAdapter{List: ls, Detail: detail}
+		go s.runScrape(ctx, j, src, skipDeleted, incremental)
+		s.logbuf.Add("scrape", fmt.Sprintf("开始列表抓取 %s / %s", body.ListSource, body.Rank))
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": j.info()})
 		return
 	}

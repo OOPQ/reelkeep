@@ -60,6 +60,9 @@ type SourceItem = {
   authUpdatedAt?: string
   loginUrl?: string
   checkUrl?: string
+  tier?: string
+  replacement?: string
+  deprecated?: boolean
 }
 
 type PreviewRow = {
@@ -606,6 +609,9 @@ export function SourcesPage() {
                   <Badge tone="muted">{item.id}</Badge>
                   <Badge tone="muted">v{item.version}</Badge>
                   {item.enabled ? <Badge tone="ok">启用</Badge> : <Badge tone="bad">已禁用</Badge>}
+                  {item.deprecated ? <Badge tone="bad">已退役</Badge> : null}
+                  {!item.deprecated && item.tier === 'legacy' ? <Badge tone="muted">旧版</Badge> : null}
+                  {item.replacement ? <Badge tone="muted">建议：{item.replacement}</Badge> : null}
                   {item.lastRunAt ? (
                     item.lastRunOk ? (
                       <Badge tone="ok">最近正常</Badge>

@@ -100,7 +100,7 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | GET/POST | `/api/sources/auth*` | 手动 Cookie / 状态 / 测试 |
 | GET | `/api/ytdlp` | 本机 yt-dlp 是否可用、路径、版本、检测到的 JS runtime |
 | POST | `/api/ytdlp/install` | 下载并校验 yt-dlp 到工具目录 |
-| POST | `/api/scrape` | 榜单抓取；`{url}` / `{urls}` 为链接抓取（批量）；`source=ytdlp` 可强制通用解析 |
+| POST | `/api/scrape` | 榜单抓取；`{url}` / `{urls}` 为链接抓取（批量）；`source=ytdlp` 可强制通用解析；`listSource` 走 v2 列表源 + Provider 详情 |
 | POST | `/api/refresh-url` | 重新解析播放地址（≤20 条） |
 | GET | `/api/diagnostics/scrape` | 抓取诊断列表 |
 | GET | `/api/diagnostics/scrape/file?run=&name=` | 诊断文件 |

@@ -44,6 +44,17 @@ type ChartEntry = {
 
 type ChartInfo = { chart: Chart; latest?: Snapshot }
 type LatestResponse = { ok: boolean; snapshot: Snapshot | null; total?: number }
+type CatalogItem = {
+  id: string
+  name: string
+  provider: string
+  engine: string
+  kind: string
+  period?: string
+  url: string
+  description?: string
+  added: boolean
+}
 
 async function fetchJSON<T>(path: string): Promise<T> {
   const res = await fetch(path, { cache: 'no-store' })
@@ -84,11 +95,17 @@ export function ChartsPage() {
   const [custom, setCustom] = React.useState({ name: '', provider: 'bilibili', period: 'all', url: '' })
   const [maintainOpen, setMaintainOpen] = React.useState(false)
   const [renameValue, setRenameValue] = React.useState('')
+  const [catalogQuery, setCatalogQuery] = React.useState('')
 
   const chartsQuery = useQuery<{ ok: boolean; charts: ChartInfo[] }>({
     queryKey: ['charts'],
     queryFn: () => fetchJSON('/api/charts'),
     refetchInterval: 30000,
+  })
+  const catalog = useQuery<{ ok: boolean; items: CatalogItem[] }>({
+    queryKey: ['chart-catalog', catalogQuery],
+    queryFn: () => fetchJSON(`/api/chart-catalog?q=${encodeURIComponent(catalogQuery)}`),
+    enabled: customOpen,
   })
   const charts = chartsQuery.data?.charts || []
   const activeId = selected || charts[0]?.chart.id || ''
@@ -246,6 +263,29 @@ export function ChartsPage() {
     }
   }
 
+  const addCatalog = async (item: CatalogItem) => {
+    try {
+      const r = await post<{ ok: boolean; chart?: Chart; error?: string }>('/api/charts', {
+        id: item.id,
+        name: item.name,
+        provider: item.provider,
+        engine: item.engine,
+        kind: item.kind,
+        period: item.period || '',
+        url: item.url,
+      })
+      if (!r.ok || !r.chart) throw new Error(r.error || '添加失败')
+      setSelected(r.chart.id)
+      setCustomOpen(false)
+      setCatalogQuery('')
+      await qc.invalidateQueries({ queryKey: ['charts'] })
+      await qc.invalidateQueries({ queryKey: ['chart-catalog'] })
+      toast.success('榜单已添加')
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
   const createChart = async () => {
     try {
       const r = await post<{ ok: boolean; chart?: Chart; error?: string }>('/api/charts', {
@@ -283,39 +323,83 @@ export function ChartsPage() {
         {customOpen ? (
           <div className="space-y-2 border-b border-[color:var(--border)] p-3">
             <input
-              value={custom.name}
-              onChange={e => setCustom(c => ({ ...c, name: e.target.value }))}
-              placeholder="榜单名称"
+              value={catalogQuery}
+              onChange={e => setCatalogQuery(e.target.value)}
+              placeholder="搜索支持的平台/榜单，如 B站、动画、YouTube"
+              autoFocus
               className="h-8 w-full rounded border border-[color:var(--border)] bg-transparent px-2 text-[11px] outline-none"
             />
-            <select
-              value={custom.provider}
-              onChange={e => setCustom(c => ({ ...c, provider: e.target.value }))}
-              className="h-8 w-full rounded border border-[color:var(--border)] bg-[color:var(--surface)] px-2 text-[11px] outline-none"
-            >
-              <option value="bilibili">Bilibili 排行榜</option>
-              <option value="ytdlp">yt-dlp 列表 URL</option>
-            </select>
-            {custom.provider === 'bilibili' ? (
-              <select
-                value={custom.period}
-                onChange={e => setCustom(c => ({ ...c, period: e.target.value }))}
-                className="h-8 w-full rounded border border-[color:var(--border)] bg-[color:var(--surface)] px-2 text-[11px] outline-none"
-              >
-                <option value="all">全站榜</option>
-                <option value="origin">原创榜</option>
-              </select>
-            ) : (
-              <input
-                value={custom.url}
-                onChange={e => setCustom(c => ({ ...c, url: e.target.value }))}
-                placeholder="https://... 列表/频道 URL"
-                className="h-8 w-full rounded border border-[color:var(--border)] bg-transparent px-2 text-[11px] outline-none"
-              />
-            )}
-            <Button size="sm" className="w-full" onClick={() => void createChart()}>
-              添加榜单
-            </Button>
+            <div className="max-h-56 space-y-1 overflow-auto">
+              {catalog.isLoading ? (
+                <div className="p-2 text-[10px] text-[color:var(--subtle)]">搜索中…</div>
+              ) : (catalog.data?.items || []).length === 0 ? (
+                <div className="p-2 text-[10px] text-[color:var(--subtle)]">没有匹配的榜单</div>
+              ) : (
+                (catalog.data?.items || []).map(item => (
+                  <div
+                    key={item.id}
+                    className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[color:var(--surface-2)]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11px]">{item.name}</div>
+                      <div className="truncate text-[9px] text-[color:var(--subtle)]">
+                        {item.provider} · {item.kind}
+                        {item.period ? ` · ${item.period}` : ''}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={item.added ? 'ghost' : 'outline'}
+                      disabled={item.added}
+                      onClick={() => void addCatalog(item)}
+                    >
+                      {item.added ? '已添加' : '添加'}
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+            <details className="pt-1">
+              <summary className="cursor-pointer text-[10px] text-[color:var(--subtle)]">
+                没有找到？手动添加自定义 URL
+              </summary>
+              <div className="mt-2 space-y-2">
+                <input
+                  value={custom.name}
+                  onChange={e => setCustom(c => ({ ...c, name: e.target.value }))}
+                  placeholder="榜单名称"
+                  className="h-8 w-full rounded border border-[color:var(--border)] bg-transparent px-2 text-[11px] outline-none"
+                />
+                <select
+                  value={custom.provider}
+                  onChange={e => setCustom(c => ({ ...c, provider: e.target.value }))}
+                  className="h-8 w-full rounded border border-[color:var(--border)] bg-[color:var(--surface)] px-2 text-[11px] outline-none"
+                >
+                  <option value="bilibili">Bilibili 排行榜</option>
+                  <option value="ytdlp">yt-dlp 列表 URL</option>
+                </select>
+                {custom.provider === 'bilibili' ? (
+                  <select
+                    value={custom.period}
+                    onChange={e => setCustom(c => ({ ...c, period: e.target.value }))}
+                    className="h-8 w-full rounded border border-[color:var(--border)] bg-[color:var(--surface)] px-2 text-[11px] outline-none"
+                  >
+                    <option value="all">全站榜</option>
+                    <option value="origin">原创榜</option>
+                  </select>
+                ) : (
+                  <input
+                    value={custom.url}
+                    onChange={e => setCustom(c => ({ ...c, url: e.target.value }))}
+                    placeholder="https://... 列表/频道 URL"
+                    className="h-8 w-full rounded border border-[color:var(--border)] bg-transparent px-2 text-[11px] outline-none"
+                  />
+                )}
+                <Button size="sm" className="w-full" onClick={() => void createChart()}>
+                  添加榜单
+                </Button>
+              </div>
+            </details>
           </div>
         ) : null}
         <div className="max-h-[62vh] overflow-auto p-2">

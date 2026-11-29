@@ -245,6 +245,10 @@ func (s *Service) CreateChart(c model.RankChart) (model.RankChart, error) {
 	}
 	if c.ID == "" {
 		c.ID = fmt.Sprintf("custom-%s-%d", c.Provider, time.Now().UnixNano())
+	} else if old, ok, err := s.st.GetRankChart(c.ID); err != nil {
+		return c, err
+	} else if ok && !old.Hidden {
+		return c, fmt.Errorf("榜单已存在: %s", c.ID)
 	}
 	if c.Kind == "" {
 		c.Kind = "numeric"

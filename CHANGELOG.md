@@ -36,6 +36,7 @@
 - 新增前端「榜单」页：抓取、查看、导入前 20 条
 - 榜单支持启用/停用、自定义 Bilibili/yt-dlp 榜单、封面、分页、单条入收件箱
 - 榜单支持改名、清空历史快照、删除（软删除，内置榜单重启不恢复）
+- 新增可枚举榜单目录与模糊搜索：Bilibili 全站/原创/分区榜、已配置的 yt-dlp 列表源
 - 榜单封面改为 16:9 缩略图，不再使用方形裁切
 - 新增 `engine` / `origin` 元数据：ytdlp / rule / web / local，provider / imported / builtin
 - 新下载按 `media/<engine>/<provider>/<uid>.mp4` 分层；旧任务 engine 为空时保持旧路径

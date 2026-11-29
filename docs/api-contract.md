@@ -92,6 +92,7 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | GET | `/api/list-sources` | v2 列表源摘要（旧源以 legacy 形态出现） |
 | GET | `/api/providers` | Provider 引擎状态 + 列表源摘要 |
 | GET | `/api/charts` | 榜单定义 + 最近快照摘要 |
+| GET | `/api/chart-catalog?q=` | 可枚举榜单目录，支持模糊搜索 |
 | POST | `/api/charts` | 新增自定义 Bilibili/yt-dlp 榜单 |
 | POST | `/api/charts/{id}/fetch` | 抓取一次榜单，写入不可变快照 |
 | POST | `/api/charts/{id}/toggle` | 启用/停用榜单 |

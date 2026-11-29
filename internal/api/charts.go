@@ -25,6 +25,36 @@ func (s *Server) handleCharts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "charts": charts})
 }
 
+func (s *Server) handleChartCatalog(w http.ResponseWriter, r *http.Request) {
+	if s.rank == nil {
+		bad(w, "榜单服务未启用")
+		return
+	}
+	items := rankpkg.BilibiliCatalog()
+	if s.reg != nil {
+		for _, ls := range s.reg.ListSources() {
+			if strings.TrimSpace(ls.ListURL) == "" {
+				continue
+			}
+			items = append(items, rankpkg.CatalogFromListSource(ls.Key, ls.Name, ls.Provider, ls.ListURL))
+		}
+	}
+	existing := map[string]bool{}
+	if charts, err := s.rank.ListCharts(); err == nil {
+		for _, c := range charts {
+			existing[c.Chart.ID] = true
+		}
+	}
+	for i := range items {
+		items[i].Added = existing[items[i].ID]
+	}
+	items = rankpkg.FilterCatalog(items, r.URL.Query().Get("q"))
+	if len(items) > 100 {
+		items = items[:100]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
+}
+
 func (s *Server) handleChartFetch(w http.ResponseWriter, r *http.Request) {
 	if s.rank == nil {
 		bad(w, "榜单服务未启用")
@@ -77,6 +107,7 @@ func (s *Server) handleChartCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		ID       string `json:"id"`
 		Name     string `json:"name"`
 		Provider string `json:"provider"`
 		Engine   string `json:"engine"`
@@ -89,7 +120,7 @@ func (s *Server) handleChartCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	chart, err := s.rank.CreateChart(model.RankChart{
-		Name: body.Name, Provider: body.Provider, Engine: body.Engine,
+		ID: body.ID, Name: body.Name, Provider: body.Provider, Engine: body.Engine,
 		Kind: body.Kind, Period: body.Period, URLTemplate: body.URL,
 	})
 	if err != nil {

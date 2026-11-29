@@ -62,6 +62,11 @@ func TestChartsAPI(t *testing.T) {
 		t.Fatalf("candidates=%+v err=%v", candidates, err)
 	}
 
+	catalog := getJSON(t, ts, "/api/chart-catalog?q=%E5%8A%A8%E7%94%BB")
+	if catalog["ok"] != true || len(catalog["items"].([]any)) == 0 {
+		t.Fatalf("catalog = %v", catalog)
+	}
+
 	status, created := postJSONAccept(t, ts, "/api/charts", map[string]any{
 		"name": "Custom", "provider": "youtube", "engine": "ytdlp", "kind": "latest",
 		"url": "https://www.youtube.com/@YouTube/videos",

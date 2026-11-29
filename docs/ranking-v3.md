@@ -50,7 +50,8 @@ https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=origin
 
 ```text
 GET  /api/charts
-POST /api/charts                  { name, provider, engine, kind, period, url }
+GET  /api/chart-catalog?q=         可枚举、模糊搜索的榜单目录
+POST /api/charts                  { id?, name, provider, engine, kind, period, url }
 POST /api/charts/{id}/fetch       { period, limit }
 POST /api/charts/{id}/toggle      { enabled }
 POST /api/charts/{id}/rename      { name }
@@ -71,9 +72,11 @@ POST /api/charts/{id}/inbox       { token }
 ## 自定义与选择
 
 - 榜单列表返回所有已注册定义（含已停用），前端可逐个启用/停用。
-- 自定义榜单目前支持：
-  - Bilibili：全站榜 / 原创榜；
-  - yt-dlp：任意频道/播放列表 URL，类型为 `latest`。
+- 新增榜单通过 `/api/chart-catalog` 枚举，支持中文/英文模糊搜索：
+  - Bilibili：全站榜、原创榜、动画/音乐/游戏等常用分区；
+  - yt-dlp：当前 `sources.json` 中配置的频道/列表 URL。
+- 也可以手动填任意 yt-dlp 列表 URL。
+- 创建目录内榜单时带 `id`，已存在的 `added=true`，前端禁用重复添加。
 - `LatestPage` 支持 `offset/limit`，快照总条数在 `total`。
 - 条目的 `coverUrl` 来自 Bilibili `pic` 或 yt-dlp thumbnail；前端 16:9 懒加载并允许无 referer。
 - 删除为软删除：`hidden=1`，`EnsureCharts` 重启时保留该状态，避免内置榜单被自动恢复。

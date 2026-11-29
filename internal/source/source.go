@@ -332,7 +332,8 @@ func (r *Registry) GetList(id string) (ListSource, bool) {
 func (r *Registry) ListSources() []ListSourceInfo {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	out := make([]ListSourceInfo, 0, len(r.manifests)+len(r.listDyn))
+	out := make([]ListSourceInfo, 0, len(r.manifests)+len(r.listCtors)+len(r.listDyn))
+	seen := make(map[string]bool, len(r.manifests))
 	for _, m := range r.manifests {
 		if !m.Enabled || !contains(m.Capabilities, "scrape") || len(m.Ranks) == 0 {
 			continue
@@ -345,13 +346,31 @@ func (r *Registry) ListSources() []ListSourceInfo {
 		if tier == "" {
 			tier = "legacy"
 		}
+		seen[m.Key] = true
 		out = append(out, ListSourceInfo{
 			Key: m.Key, Name: m.Name, Provider: provider, Tier: tier,
 			Replacement: m.Replacement, Deprecated: m.Deprecated,
 			Capabilities: append([]string{}, m.Capabilities...), Ranks: m.Ranks,
 		})
 	}
+	for key, ctor := range r.listCtors {
+		if seen[key] {
+			continue
+		}
+		ls := ctor()
+		if ls == nil {
+			continue
+		}
+		seen[key] = true
+		out = append(out, ListSourceInfo{
+			Key: key, Name: key, Provider: ls.Provider(), Tier: "builtin",
+			Capabilities: append([]string{}, ls.Capabilities()...),
+		})
+	}
 	for key, ls := range r.listDyn {
+		if seen[key] {
+			continue
+		}
 		out = append(out, ListSourceInfo{
 			Key: key, Name: key, Provider: ls.Provider(), Tier: "builtin",
 			Capabilities: append([]string{}, ls.Capabilities()...),

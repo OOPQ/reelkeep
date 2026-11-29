@@ -128,6 +128,7 @@ type RankChart struct {
 	URLTemplate string `json:"urlTemplate,omitempty"`
 	Config      string `json:"config,omitempty"`
 	Enabled     bool   `json:"enabled"`
+	Hidden      bool   `json:"hidden,omitempty"`
 	CreatedAt   string `json:"createdAt,omitempty"`
 	UpdatedAt   string `json:"updatedAt,omitempty"`
 }

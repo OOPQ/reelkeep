@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS rank_charts (
   url_template TEXT NOT NULL DEFAULT '',
   config TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1,
+  hidden INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT ''
 );
@@ -56,7 +57,14 @@ CREATE INDEX IF NOT EXISTS idx_rank_entries_uid ON rank_entries(uid);
 	if has, err := s.hasColumn("rank_entries", "cover_url"); err != nil {
 		return err
 	} else if !has {
-		_, err = s.db.Exec(`ALTER TABLE rank_entries ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''`)
+		if _, err = s.db.Exec(`ALTER TABLE rank_entries ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	if has, err := s.hasColumn("rank_charts", "hidden"); err != nil {
+		return err
+	} else if !has {
+		_, err = s.db.Exec(`ALTER TABLE rank_charts ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`)
 		return err
 	}
 	return nil
@@ -71,21 +79,22 @@ func (s *Store) SaveRankChart(c model.RankChart) error {
 		c.Kind = "numeric"
 	}
 	_, err := s.db.Exec(`INSERT INTO rank_charts
-		(id,name,provider,engine,kind,period,region,category,url_template,config,enabled,created_at,updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+		(id,name,provider,engine,kind,period,region,category,url_template,config,enabled,hidden,created_at,updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		  name=excluded.name, provider=excluded.provider, engine=excluded.engine,
 		  kind=excluded.kind, period=excluded.period, region=excluded.region,
 		  category=excluded.category, url_template=excluded.url_template,
-		  config=excluded.config, enabled=excluded.enabled, updated_at=excluded.updated_at`,
+		  config=excluded.config, enabled=excluded.enabled, hidden=excluded.hidden,
+		  updated_at=excluded.updated_at`,
 		c.ID, c.Name, c.Provider, c.Engine, c.Kind, c.Period, c.Region, c.Category,
-		c.URLTemplate, c.Config, boolInt(c.Enabled), now, now)
+		c.URLTemplate, c.Config, boolInt(c.Enabled), boolInt(c.Hidden), now, now)
 	return err
 }
 
 func (s *Store) ListRankCharts() ([]model.RankChart, error) {
-	rows, err := s.db.Query(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,enabled,created_at,updated_at
-		FROM rank_charts ORDER BY name, id`)
+	rows, err := s.db.Query(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,enabled,hidden,created_at,updated_at
+		FROM rank_charts WHERE hidden=0 ORDER BY name, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -93,12 +102,13 @@ func (s *Store) ListRankCharts() ([]model.RankChart, error) {
 	var out []model.RankChart
 	for rows.Next() {
 		var c model.RankChart
-		var enabled int
+		var enabled, hidden int
 		if err := rows.Scan(&c.ID, &c.Name, &c.Provider, &c.Engine, &c.Kind, &c.Period,
-			&c.Region, &c.Category, &c.URLTemplate, &c.Config, &enabled, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			&c.Region, &c.Category, &c.URLTemplate, &c.Config, &enabled, &hidden, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
 		c.Enabled = enabled != 0
+		c.Hidden = hidden != 0
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -106,10 +116,10 @@ func (s *Store) ListRankCharts() ([]model.RankChart, error) {
 
 func (s *Store) GetRankChart(id string) (model.RankChart, bool, error) {
 	var c model.RankChart
-	var enabled int
-	err := s.db.QueryRow(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,enabled,created_at,updated_at
+	var enabled, hidden int
+	err := s.db.QueryRow(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,enabled,hidden,created_at,updated_at
 		FROM rank_charts WHERE id=?`, id).Scan(&c.ID, &c.Name, &c.Provider, &c.Engine, &c.Kind,
-		&c.Period, &c.Region, &c.Category, &c.URLTemplate, &c.Config, &enabled, &c.CreatedAt, &c.UpdatedAt)
+		&c.Period, &c.Region, &c.Category, &c.URLTemplate, &c.Config, &enabled, &hidden, &c.CreatedAt, &c.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return c, false, nil
 	}
@@ -117,7 +127,60 @@ func (s *Store) GetRankChart(id string) (model.RankChart, bool, error) {
 		return c, false, err
 	}
 	c.Enabled = enabled != 0
+	c.Hidden = hidden != 0
 	return c, true, nil
+}
+
+// DeleteRankChart 软删除：隐藏并停用；purge=true 时同时清空快照。
+func (s *Store) DeleteRankChart(id string, purge bool) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE rank_charts SET hidden=1, enabled=0, updated_at=? WHERE id=?`,
+		time.Now().Format("2006-01-02 15:04:05"), id)
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, nil
+	}
+	if purge {
+		if _, err := tx.Exec(`DELETE FROM rank_entries WHERE snapshot_id IN (SELECT id FROM rank_snapshots WHERE chart_id=?)`, id); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(`DELETE FROM rank_snapshots WHERE chart_id=?`, id); err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
+}
+
+// ClearRankSnapshots 只清空榜单历史，保留榜单定义。
+func (s *Store) ClearRankSnapshots(id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM rank_entries WHERE snapshot_id IN (SELECT id FROM rank_snapshots WHERE chart_id=?)`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM rank_snapshots WHERE chart_id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) RenameRankChart(id, name string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE rank_charts SET name=?, updated_at=? WHERE id=? AND hidden=0`,
+		name, time.Now().Format("2006-01-02 15:04:05"), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 func (s *Store) SaveRankSnapshot(snap model.RankSnapshot) (int64, error) {

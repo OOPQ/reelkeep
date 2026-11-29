@@ -95,6 +95,9 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | POST | `/api/charts` | 新增自定义 Bilibili/yt-dlp 榜单 |
 | POST | `/api/charts/{id}/fetch` | 抓取一次榜单，写入不可变快照 |
 | POST | `/api/charts/{id}/toggle` | 启用/停用榜单 |
+| POST | `/api/charts/{id}/rename` | 榜单改名 |
+| POST | `/api/charts/{id}/clear` | 清空榜单历史快照 |
+| DELETE | `/api/charts/{id}?purge=1` | 软删除榜单并清空快照 |
 | GET | `/api/charts/{id}/latest?offset=&limit=` | 最近一次快照的分页条目 |
 | GET | `/api/charts/{id}/snapshots` | 历史快照摘要 |
 | GET | `/api/charts/{id}/diff` | 两次快照的涨跌/新上榜/掉榜 |

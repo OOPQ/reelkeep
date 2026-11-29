@@ -74,8 +74,9 @@ func (s *Service) EnsureCharts(charts []model.RankChart) error {
 		if old, ok, err := s.st.GetRankChart(c.ID); err != nil {
 			return err
 		} else if ok {
-			// 已存在的榜单只更新定义，保留用户启停状态。
+			// 已存在的榜单只更新定义，保留用户启停/删除状态。
 			c.Enabled = old.Enabled
+			c.Hidden = old.Hidden
 		} else if !c.Enabled {
 			c.Enabled = true
 		}
@@ -108,7 +109,7 @@ func (s *Service) Fetch(ctx context.Context, chartID string, req Request) (model
 	if err != nil {
 		return model.RankSnapshot{}, false, err
 	}
-	if !ok {
+	if !ok || chart.Hidden {
 		return model.RankSnapshot{}, false, fmt.Errorf("榜单不存在: %s", chartID)
 	}
 	if !chart.Enabled {
@@ -199,11 +200,27 @@ func (s *Service) Entry(chartID, token string) (model.RankEntry, bool, error) {
 
 func (s *Service) SetEnabled(chartID string, enabled bool) (model.RankChart, bool, error) {
 	c, ok, err := s.st.GetRankChart(chartID)
-	if err != nil || !ok {
-		return c, ok, err
+	if err != nil || !ok || c.Hidden {
+		return c, false, err
 	}
 	c.Enabled = enabled
 	return c, true, s.st.SaveRankChart(c)
+}
+
+func (s *Service) Delete(chartID string, purge bool) (bool, error) {
+	return s.st.DeleteRankChart(chartID, purge)
+}
+
+func (s *Service) ClearSnapshots(chartID string) error {
+	return s.st.ClearRankSnapshots(chartID)
+}
+
+func (s *Service) Rename(chartID, name string) (bool, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false, fmt.Errorf("名称不能为空")
+	}
+	return s.st.RenameRankChart(chartID, name)
 }
 
 func (s *Service) CreateChart(c model.RankChart) (model.RankChart, error) {

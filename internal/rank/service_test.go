@@ -68,6 +68,17 @@ func TestServiceSnapshotAndDiff(t *testing.T) {
 	if status["youtube@b"] != "up" || status["youtube@c"] != "new" || status["youtube@a"] != "out" {
 		t.Fatalf("diff = %+v", diff.Entries)
 	}
+
+	if ok, err := svc.Delete("fake-chart", true); err != nil || !ok {
+		t.Fatalf("delete ok=%v err=%v", ok, err)
+	}
+	if err := svc.EnsureCharts([]model.RankChart{chart}); err != nil {
+		t.Fatal(err)
+	}
+	charts, err := svc.ListCharts()
+	if err != nil || len(charts) != 0 {
+		t.Fatalf("deleted chart restored: %+v err=%v", charts, err)
+	}
 }
 
 func TestBilibiliFetcher(t *testing.T) {

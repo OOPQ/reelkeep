@@ -1,12 +1,14 @@
 import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { BarChart3, ChevronLeft, ChevronRight, Inbox, Plus, RefreshCw } from 'lucide-react'
+import { BarChart3, ChevronLeft, ChevronRight, Inbox, Plus, RefreshCw, Settings2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { post } from '@/lib/api'
+import { confirmAction } from '@/store/confirm'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { ApiError } from '@/components/api-error'
@@ -54,7 +56,7 @@ function CoverThumb({ url, title }: { url?: string; title?: string }) {
   React.useEffect(() => setBad(false), [url])
   if (!url || bad) {
     return (
-      <div className="flex size-10 items-center justify-center rounded bg-[color:var(--surface-2)] text-[color:var(--subtle)]">
+      <div className="flex aspect-video w-20 items-center justify-center rounded bg-[color:var(--surface-2)] text-[color:var(--subtle)]">
         <BarChart3 className="size-4" />
       </div>
     )
@@ -66,7 +68,7 @@ function CoverThumb({ url, title }: { url?: string; title?: string }) {
       loading="lazy"
       referrerPolicy="no-referrer"
       onError={() => setBad(true)}
-      className="size-10 rounded object-cover"
+      className="aspect-video w-20 rounded object-cover"
     />
   )
 }
@@ -80,6 +82,8 @@ export function ChartsPage() {
   const [importing, setImporting] = React.useState(false)
   const [customOpen, setCustomOpen] = React.useState(false)
   const [custom, setCustom] = React.useState({ name: '', provider: 'bilibili', period: 'all', url: '' })
+  const [maintainOpen, setMaintainOpen] = React.useState(false)
+  const [renameValue, setRenameValue] = React.useState('')
 
   const chartsQuery = useQuery<{ ok: boolean; charts: ChartInfo[] }>({
     queryKey: ['charts'],
@@ -168,6 +172,75 @@ export function ChartsPage() {
       if (!r.ok) throw new Error(r.error || '加入收件箱失败')
       toast.success('已加入收件箱')
       await qc.invalidateQueries({ queryKey: ['state'] })
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  const openMaintain = () => {
+    if (!chart) return
+    setRenameValue(chart.name)
+    setMaintainOpen(true)
+  }
+
+  const renameChart = async () => {
+    if (!activeId || !renameValue.trim()) return
+    try {
+      const r = await post<{ ok: boolean; error?: string }>(
+        `/api/charts/${encodeURIComponent(activeId)}/rename`,
+        { name: renameValue.trim() },
+      )
+      if (!r.ok) throw new Error(r.error || '改名失败')
+      toast.success('已改名')
+      setMaintainOpen(false)
+      await qc.invalidateQueries({ queryKey: ['charts'] })
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  const clearSnapshots = async () => {
+    if (!activeId || !chart) return
+    const ok = await confirmAction({
+      title: `清空「${chart.name}」的历史快照？`,
+      description: '榜单定义保留，下一次抓取会从空历史重新开始。',
+      confirmText: '清空',
+      danger: true,
+    })
+    if (!ok) return
+    try {
+      const r = await post<{ ok: boolean; error?: string }>(
+        `/api/charts/${encodeURIComponent(activeId)}/clear`,
+        {},
+      )
+      if (!r.ok) throw new Error(r.error || '清空失败')
+      toast.success('历史快照已清空')
+      setMaintainOpen(false)
+      setPage(0)
+      await qc.invalidateQueries({ queryKey: ['charts'] })
+      await qc.invalidateQueries({ queryKey: ['chart-latest', activeId] })
+    } catch (e) {
+      toast.error((e as Error).message)
+    }
+  }
+
+  const deleteChart = async () => {
+    if (!activeId || !chart) return
+    const ok = await confirmAction({
+      title: `删除榜单「${chart.name}」？`,
+      description: '会从榜单列表移除，并一并删除它的历史快照。内置榜单下次启动不会被自动恢复。',
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!ok) return
+    try {
+      const res = await fetch(`/api/charts/${encodeURIComponent(activeId)}?purge=1`, { method: 'DELETE' })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      toast.success('榜单已删除')
+      setMaintainOpen(false)
+      setSelected('')
+      setPage(0)
+      await qc.invalidateQueries({ queryKey: ['charts'] })
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -308,6 +381,10 @@ export function ChartsPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <Button size="sm" variant="ghost" disabled={!chart} onClick={openMaintain}>
+              <Settings2 className="mr-1 size-3.5" />
+              维护
+            </Button>
             <Button
               size="sm"
               variant="outline"
@@ -349,7 +426,7 @@ export function ChartsPage() {
                 <thead className="sticky top-0 bg-[color:var(--surface)] text-[9px] uppercase tracking-[.8px] text-[color:var(--subtle)]">
                   <tr>
                     <th className="w-14 px-3 py-2">#</th>
-                    <th className="w-14 px-2 py-2">封面</th>
+                    <th className="w-24 px-2 py-2">封面</th>
                     <th className="px-2 py-2">标题</th>
                     <th className="px-2 py-2">token</th>
                     <th className="w-24 px-2 py-2 text-right">热度</th>
@@ -414,6 +491,49 @@ export function ChartsPage() {
           </>
         )}
       </Card>
+
+      <Dialog open={maintainOpen} onOpenChange={setMaintainOpen}>
+        <DialogContent
+          title={`维护榜单 · ${chart?.name || ''}`}
+          description="改名、清空历史或删除榜单；删除内置榜单会同时停止自动恢复。"
+          className="w-[min(520px,calc(100vw-32px))]"
+        >
+          <div className="space-y-4 p-4">
+            <div className="space-y-1.5">
+              <div className="text-[10px] text-[color:var(--subtle)]">名称</div>
+              <div className="flex items-center gap-2">
+                <input
+                  value={renameValue}
+                  onChange={e => setRenameValue(e.target.value)}
+                  className="h-9 flex-1 rounded border border-[color:var(--border)] bg-transparent px-2 text-[12px] outline-none"
+                />
+                <Button size="sm" onClick={() => void renameChart()} disabled={!renameValue.trim()}>
+                  保存
+                </Button>
+              </div>
+            </div>
+            <div className="rounded-md border border-[color:var(--border)] p-3">
+              <div className="text-[11px] font-medium">清空历史快照</div>
+              <div className="mt-1 text-[10px] text-[color:var(--muted)]">
+                保留榜单定义，删除全部已抓取快照和条目。
+              </div>
+              <Button className="mt-2" size="sm" variant="outline" onClick={() => void clearSnapshots()}>
+                清空历史
+              </Button>
+            </div>
+            <div className="rounded-md border border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] p-3">
+              <div className="text-[11px] font-medium text-[color:var(--danger)]">删除榜单</div>
+              <div className="mt-1 text-[10px] text-[color:var(--muted)]">
+                从榜单页移除，并删除全部快照；内置榜单下次启动不会恢复。
+              </div>
+              <Button className="mt-2" size="sm" variant="danger" onClick={() => void deleteChart()}>
+                <Trash2 className="mr-1 size-3.5" />
+                删除榜单
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/OOPQ/reelkeep/internal/identity"
@@ -116,6 +117,64 @@ func (s *Server) handleChartToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "chart": chart})
+}
+
+func (s *Server) handleChartDelete(w http.ResponseWriter, r *http.Request) {
+	if s.rank == nil {
+		bad(w, "榜单服务未启用")
+		return
+	}
+	purge := r.URL.Query().Get("purge") == "1" || r.URL.Query().Get("purge") == "true"
+	id := r.PathValue("id")
+	if id == "" {
+		id = strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/charts/"), "/")
+	}
+	ok, err := s.rank.Delete(id, purge)
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	if !ok {
+		bad(w, "榜单不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleChartClear(w http.ResponseWriter, r *http.Request) {
+	if s.rank == nil {
+		bad(w, "榜单服务未启用")
+		return
+	}
+	if err := s.rank.ClearSnapshots(r.PathValue("id")); err != nil {
+		bad(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleChartRename(w http.ResponseWriter, r *http.Request) {
+	if s.rank == nil {
+		bad(w, "榜单服务未启用")
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		bad(w, "invalid json")
+		return
+	}
+	ok, err := s.rank.Rename(r.PathValue("id"), body.Name)
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	if !ok {
+		bad(w, "榜单不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleChartInbox(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
 	"github.com/OOPQ/reelkeep/internal/model"
@@ -70,5 +71,35 @@ func TestChartsAPI(t *testing.T) {
 	}
 	if status, toggled := postJSONAccept(t, ts, "/api/charts/fake/toggle", map[string]any{"enabled": false}); status != 200 || toggled["chart"] == nil {
 		t.Fatalf("toggle status=%d body=%v", status, toggled)
+	}
+	if status, cleared := postJSONAccept(t, ts, "/api/charts/fake/clear", nil); status != 200 || cleared["ok"] != true {
+		t.Fatalf("clear status=%d body=%v", status, cleared)
+	}
+	if latest := getJSON(t, ts, "/api/charts/fake/latest"); latest["snapshot"] != nil {
+		t.Fatalf("snapshot should be cleared: %v", latest)
+	}
+	if status, renamed := postJSONAccept(t, ts, "/api/charts/fake/rename", map[string]any{"name": "Renamed"}); status != 200 || renamed["ok"] != true {
+		t.Fatalf("rename status=%d body=%v", status, renamed)
+	}
+	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/charts/fake?purge=1", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 {
+		t.Fatalf("delete status=%d", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+	if list := getJSON(t, ts, "/api/charts"); func() bool {
+		for _, raw := range list["charts"].([]any) {
+			item, _ := raw.(map[string]any)
+			chart, _ := item["chart"].(map[string]any)
+			if chart["id"] == "fake" {
+				return true
+			}
+		}
+		return false
+	}() {
+		t.Fatalf("deleted chart still listed: %v", list)
 	}
 }

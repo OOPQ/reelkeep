@@ -53,6 +53,9 @@ GET  /api/charts
 POST /api/charts                  { name, provider, engine, kind, period, url }
 POST /api/charts/{id}/fetch       { period, limit }
 POST /api/charts/{id}/toggle      { enabled }
+POST /api/charts/{id}/rename      { name }
+POST /api/charts/{id}/clear       清空历史快照
+DELETE /api/charts/{id}?purge=1   软删除并清空快照
 GET  /api/charts/{id}/latest?offset=&limit=
 GET  /api/charts/{id}/snapshots?limit=30
 GET  /api/charts/{id}/diff?from=&to=
@@ -72,7 +75,8 @@ POST /api/charts/{id}/inbox       { token }
   - Bilibili：全站榜 / 原创榜；
   - yt-dlp：任意频道/播放列表 URL，类型为 `latest`。
 - `LatestPage` 支持 `offset/limit`，快照总条数在 `total`。
-- 条目的 `coverUrl` 来自 Bilibili `pic` 或 yt-dlp thumbnail；前端懒加载并允许无 referer。
+- 条目的 `coverUrl` 来自 Bilibili `pic` 或 yt-dlp thumbnail；前端 16:9 懒加载并允许无 referer。
+- 删除为软删除：`hidden=1`，`EnsureCharts` 重启时保留该状态，避免内置榜单被自动恢复。
 
 ## 当前支持的站点
 

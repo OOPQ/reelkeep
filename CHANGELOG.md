@@ -25,6 +25,7 @@
 - 新增 `reelkeep migrate token-v2 --project <dir> [--apply]`：dry-run 在数据库副本上执行，apply 前自动备份
 - 下载任务、链接候选、封面任务、删除记录、审计、种子文件同步迁移
 - `ledger.csv` 末尾追加 `uid` 列；`/api/rows` 行对象也带 `uid`
+- token 迁移同步重命名封面/缩略图/快照缓存文件，避免换 token 后旧封面丢失
 - 新增 `GET /api/providers`：yt-dlp 状态（版本/JS runtime/Cookie）与列表源摘要
 
 ### 链接解析

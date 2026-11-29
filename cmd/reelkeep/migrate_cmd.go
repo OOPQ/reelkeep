@@ -116,7 +116,11 @@ func runMigrateCommand(args []string) int {
 		fmt.Fprintln(os.Stderr, "迁移失败（事务已回滚）:", err)
 		return 1
 	}
-	fmt.Printf("迁移完成: %d 条，写入别名 %d 条\n", res.Migrated, res.Aliases)
+	renamed, ferrs := migrate.RenameTokenFiles(plan, []string{paths.Covers, paths.Thumbs}, paths.Snapshots)
+	for _, e := range ferrs {
+		fmt.Fprintln(os.Stderr, "缓存文件迁移警告:", e)
+	}
+	fmt.Printf("迁移完成: %d 条，写入别名 %d 条，缓存文件 %d 个\n", res.Migrated, res.Aliases, renamed)
 	return 0
 }
 

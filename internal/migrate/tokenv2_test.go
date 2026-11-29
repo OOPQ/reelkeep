@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -75,6 +76,31 @@ func TestTokenV2MigrationKeepsUIDAndRelations(t *testing.T) {
 	}
 	if res.Migrated == 0 {
 		t.Fatal("expected migrations")
+	}
+
+	// 按 token 命名的封面/缩略图/快照也要跟着迁移。
+	covers := t.TempDir()
+	thumbs := t.TempDir()
+	snaps := t.TempDir()
+	for _, dir := range []string{covers, thumbs} {
+		if err := os.WriteFile(filepath.Join(dir, "ytdlp@abc123.jpg"), []byte("img"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(snaps, "ytdlp@abc123_1.jpg"), []byte("snap"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	renamed, ferrs := RenameTokenFiles(plan, []string{covers, thumbs}, snaps)
+	if len(ferrs) != 0 || renamed != 3 {
+		t.Fatalf("renamed=%d errs=%v", renamed, ferrs)
+	}
+	for _, dir := range []string{covers, thumbs} {
+		if _, err := os.Stat(filepath.Join(dir, "youtube@abc123.jpg")); err != nil {
+			t.Fatalf("cover not renamed in %s: %v", dir, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(snaps, "youtube@abc123_1.jpg")); err != nil {
+		t.Fatalf("snapshot not renamed: %v", err)
 	}
 
 	// 旧 token 仍可解析；旧行已变成 provider@nativeID。

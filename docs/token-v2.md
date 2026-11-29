@@ -50,6 +50,7 @@ pektino@12345
 - `web@...` 保持
 - `local@` / `torrent@` / `magnet@` 保持
 - 更新 items、合集、标签、下载任务、链接候选、封面任务、删除记录、审计、种子文件
+- 重命名 `cache/covers`、`cache/thumbs`、`data/snapshots` 里按旧 token 命名的文件
 - 写 `token_aliases`
 
 ## 回滚

@@ -12,6 +12,8 @@
 - 源管理页新增 Provider 引擎状态卡：yt-dlp 版本、JS runtime、Cookie、列表源数量
 - `deprecated=true` 的源不再进入自动链接归类/抓取，但仍在源管理中可见并可手动处理
 - 新增隔离项目集成测试：`listSource -> Provider 详情 -> applyScrape` 全链路
+- 新增 `listUrl`/`listLimit` 清单字段：配置即可注册 yt-dlp 列表源，无需写 Go 代码
+- 新增完整闭环测试：`listSource -> Provider -> 下载 -> 扫盘回填`
 - 新增 `GET /api/list-sources` 与 `/api/state.listSources`；旧源以 `tier=legacy` 出现
 - `sources.json` / 源包支持可选 `provider`、`tier`、`replacement`、`deprecated`
 

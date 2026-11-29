@@ -22,7 +22,9 @@ func (fakeList) List(context.Context, source.ListRequest) ([]source.ItemRef, err
 	}, nil
 }
 
-type fakeDetail struct{}
+type fakeDetail struct {
+	mediaBase string
+}
 
 func (fakeDetail) ID() string                        { return "ytdlp" }
 func (fakeDetail) Capabilities() []string            { return []string{"scrape"} }
@@ -30,15 +32,19 @@ func (fakeDetail) HealthCheck(context.Context) error { return nil }
 func (fakeDetail) Scrape(context.Context, source.ScrapeRequest, func(model.Row) error) error {
 	return nil
 }
-func (fakeDetail) ScrapeURL(_ context.Context, rawURL string) (model.Row, error) {
+func (f fakeDetail) ScrapeURL(_ context.Context, rawURL string) (model.Row, error) {
 	u, _ := url.Parse(rawURL)
 	id := u.Query().Get("v")
 	if id == "" {
 		id = "unknown"
 	}
+	mediaURL := "https://cdn.example/" + id + ".mp4"
+	if f.mediaBase != "" {
+		mediaURL = f.mediaBase + "/" + id + ".mp4"
+	}
 	return model.Row{
 		Token: "youtube@" + id, Source: "youtube", SourceID: id,
-		Title: "Video " + id, URL: "https://cdn.example/" + id + ".mp4", PageURL: rawURL,
+		Title: "Video " + id, URL: mediaURL, PageURL: rawURL,
 	}, nil
 }
 

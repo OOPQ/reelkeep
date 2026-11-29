@@ -115,7 +115,7 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 
 条目身份统一为 `provider@nativeID`（如 `youtube@dQw4w9WgXcQ`），旧 token 通过 `token_aliases` 继续可用；详见 [docs/token-v2.md](docs/token-v2.md)。
 
-源管理正在向 v2 过渡：`GET /api/list-sources` 返回列表源摘要；旧源通过 `LegacyList` 继续作为列表源使用，后续详情/下载由 yt-dlp Provider 接管。新源只需产出 `provider/nativeID/pageURL`，不需要再实现详情和下载。`POST /api/scrape` 传 `listSource` 即可走「列表源 → Provider 详情 → 入库」；源管理页会显示旧版/已退役/建议替代。
+源管理正在向 v2 过渡：`GET /api/list-sources` 返回列表源摘要；旧源通过 `LegacyList` 继续作为列表源使用，后续详情/下载由 yt-dlp Provider 接管。新源只需产出 `provider/nativeID/pageURL`，不需要再实现详情和下载。`POST /api/scrape` 传 `listSource` 即可走「列表源 → Provider 详情 → 入库」；源管理页会显示旧版/已退役/建议替代。`sources.json` 的清单项支持 `listUrl` + `listLimit`，启动时会自动注册成 yt-dlp 列表源，不需要写 Go 代码。
 
 仓库自带两个已验证的源包，可直接导入：
 

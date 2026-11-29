@@ -60,6 +60,9 @@ type Manifest struct {
 	Tier        string `json:"tier,omitempty"`
 	Replacement string `json:"replacement,omitempty"`
 	Deprecated  bool   `json:"deprecated,omitempty"`
+	// ListURL/ListLimit 让配置里的 yt-dlp 列表源无需写代码即可注册。
+	ListURL   string `json:"listUrl,omitempty"`
+	ListLimit int    `json:"listLimit,omitempty"`
 }
 
 // ScrapeRequest 是一次抓取的参数（对应旧版 options）。
@@ -173,6 +176,8 @@ type manifestFile struct {
 	Tier          string   `json:"tier"`
 	Replacement   string   `json:"replacement"`
 	Deprecated    bool     `json:"deprecated"`
+	ListURL       string   `json:"listUrl"`
+	ListLimit     int      `json:"listLimit"`
 }
 
 // NewRegistry 从 sources.json 加载清单。
@@ -235,6 +240,8 @@ func NewRegistry(configPath string) (*Registry, error) {
 			Tier:          m.Tier,
 			Replacement:   m.Replacement,
 			Deprecated:    m.Deprecated,
+			ListURL:       m.ListURL,
+			ListLimit:     m.ListLimit,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -335,7 +342,7 @@ func (r *Registry) ListSources() []ListSourceInfo {
 	out := make([]ListSourceInfo, 0, len(r.manifests)+len(r.listCtors)+len(r.listDyn))
 	seen := make(map[string]bool, len(r.manifests))
 	for _, m := range r.manifests {
-		if !m.Enabled || !contains(m.Capabilities, "scrape") || len(m.Ranks) == 0 {
+		if !m.Enabled || !contains(m.Capabilities, "scrape") || (len(m.Ranks) == 0 && m.ListURL == "") {
 			continue
 		}
 		provider := m.Provider
@@ -350,7 +357,7 @@ func (r *Registry) ListSources() []ListSourceInfo {
 		out = append(out, ListSourceInfo{
 			Key: m.Key, Name: m.Name, Provider: provider, Tier: tier,
 			Replacement: m.Replacement, Deprecated: m.Deprecated,
-			Capabilities: append([]string{}, m.Capabilities...), Ranks: m.Ranks,
+			Capabilities: append([]string{}, m.Capabilities...), Ranks: m.Ranks, ListURL: m.ListURL,
 		})
 	}
 	for key, ctor := range r.listCtors {

@@ -47,6 +47,7 @@ type ListSourceInfo struct {
 	Deprecated   bool     `json:"deprecated,omitempty"`
 	Capabilities []string `json:"capabilities"`
 	Ranks        []Rank   `json:"ranks,omitempty"`
+	ListURL      string   `json:"listUrl,omitempty"`
 }
 
 // LegacyList 把旧 source.Source 适配成 ListSource。

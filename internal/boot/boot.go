@@ -183,6 +183,16 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 	ytAdapter := ytsource.New(ytClient)
 	reg.Register("ytdlp", func() source.Source { return ytAdapter })
 	reg.Register("other", func() source.Source { return autosource.New(ytAdapter) })
+	// 配置里声明 listUrl 的源直接注册成 v2 列表源，不需要写 Go 代码。
+	for _, m := range reg.Enabled() {
+		if strings.TrimSpace(m.ListURL) == "" {
+			continue
+		}
+		m := m
+		reg.RegisterList(m.Key, func() source.ListSource {
+			return ytsource.NewList(ytClient, m.Key, m.Name, m.ListURL, m.Provider, m.ListLimit)
+		})
+	}
 	websource.Configure(settings.Proxy)
 	autosource.ConfigureHandoff(settings.YtdlpHandoffEnabled())
 	mgr := rule.NewManager(config.ImportedSourcesDir(), reg)

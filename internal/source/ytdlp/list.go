@@ -30,6 +30,9 @@ type ListAdapter struct {
 
 // NewList 创建 yt-dlp 列表源。url 支持 {page} 占位符。
 func NewList(c lister, id, name, url, provider string, limit int) *ListAdapter {
+	if limit <= 0 {
+		limit = 50
+	}
 	return &ListAdapter{c: c, id: id, name: name, url: url, provider: provider, limit: limit}
 }
 

@@ -67,6 +67,13 @@ pektino@12345
 
 回滚前请先关闭 Reelkeep。
 
+## engine / origin
+
+- `engine`：`ytdlp` / `rule` / `web` / `local` / `torrent`
+- `origin`：`provider` / `imported` / `builtin` / `legacy`
+- 新下载路径：`media/<engine>/<provider>/<uid>.mp4`
+- token 仍是 `provider@nativeID`，不把 engine 写进 token；UI 可拼接显示 `ytdlp / youtube@...`
+
 ## 后续阶段
 
 1. Provider Engine：yt-dlp 单条解析/下载/封面/刷新。

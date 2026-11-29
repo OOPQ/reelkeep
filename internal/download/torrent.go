@@ -370,7 +370,7 @@ func (m *Manager) registerJobItem(token string, job model.TorrentJob, f model.To
 		m.logf("torrent", "写入媒体条目失败: "+err.Error())
 		return
 	}
-	m.autoCover(token, file)
+	m.autoCover(token, "", file)
 	if m.onRow != nil {
 		m.onRow(token)
 	}

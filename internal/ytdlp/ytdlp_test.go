@@ -133,6 +133,13 @@ func TestMinimalCommandDropsNewFlags(t *testing.T) {
 	}
 }
 
+func TestFromExtractedWithoutFormatDoesNotPanic(t *testing.T) {
+	info := fromExtracted(&goytdlp.ExtractedInfo{}, 0)
+	if info.ID != "" || info.HasDRM != "" {
+		t.Fatalf("unexpected info: %+v", info)
+	}
+}
+
 func TestFromExtracted(t *testing.T) {
 	title := "Demo"
 	thumb := "https://example.com/cover.jpg"

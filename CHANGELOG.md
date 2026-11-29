@@ -33,6 +33,9 @@
 - 新增 `engine` / `origin` 元数据：ytdlp / rule / web / local，provider / imported / builtin
 - 新下载按 `media/<engine>/<provider>/<uid>.mp4` 分层；旧任务 engine 为空时保持旧路径
 - 封面/缩略图新文件按 uid 命名，旧 token 缓存仍可读取；快照继续按 token 命名并随迁移改名
+- 修复无格式列表项导致的 `ExtractedFormat` 空指针崩溃
+- 修复 yt-dlp Cookie/JS runtime/handoff 与 qBittorrent 设置未写入 config.json 的问题
+- 自动首帧封面改为按 uid 命名；远端封面与缩略图也走 uid
 
 ### 链接解析
 - 解析/下载改用 [go-ytdlp](https://github.com/lrstanley/go-ytdlp)：参数、`--dump-json` 输出和进度回调由库维护，格式选择交给 yt-dlp（`bv*+ba/b` + `requested_formats`），不再自己给格式打分

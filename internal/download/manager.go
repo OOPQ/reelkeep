@@ -394,18 +394,22 @@ func (m *Manager) updateLedger(t *Task) {
 		m.logf("download", "回填台账失败: "+err.Error())
 		return
 	}
-	m.autoCover(t.M.Token, final)
+	m.autoCover(t.M.Token, t.M.UID, final)
 	if m.onRow != nil {
 		m.onRow(t.M.Token)
 	}
 }
 
 // autoCover 用视频第一帧生成本地封面；已有缓存封面则保留。
-func (m *Manager) autoCover(token, video string) {
+func (m *Manager) autoCover(token, uid, video string) {
 	if token == "" {
 		return
 	}
-	cover := filepath.Join(m.paths.Covers, token+".jpg")
+	key := strings.TrimSpace(uid)
+	if key == "" {
+		key = token
+	}
+	cover := filepath.Join(m.paths.Covers, key+".jpg")
 	if st, err := os.Stat(cover); err == nil && st.Size() > 1024 {
 		return
 	}

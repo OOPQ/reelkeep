@@ -294,7 +294,7 @@ complete:
 				FirstSeen:   time.Now().Format("2006-01-02 15:04:05"),
 				LastSeen:    time.Now().Format("2006-01-02 15:04:05"), Note: "auto:qbt",
 			}}); err == nil {
-				m.autoCover(token, path)
+				m.autoCover(token, "", path)
 				if m.onRow != nil {
 					m.onRow(token)
 				}

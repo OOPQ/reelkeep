@@ -224,6 +224,15 @@ func SaveSettings(p Paths, s Settings) error {
 		"dedupeProtectedDirs": s.DedupeProtectedDirs,
 		"dedupeReferenceOnly": s.DedupeReferenceOnly,
 		"uiPrefs":             s.UIPrefs,
+		"ytDlpCookies":        s.YtDlpCookies,
+		"ytDlpJsRuntime":      s.YtDlpJSRuntime,
+		"ytDlpHandoff":        s.YtDlpHandoff,
+		"torrentBackend":      s.TorrentBackend,
+		"qbtUrl":              s.QbtURL,
+		"qbtUser":             s.QbtUser,
+		"qbtPass":             s.QbtPass,
+		"torrentLimitKB":      s.TorrentLimitKB,
+		"httpLimitKB":         s.HTTPLimitKB,
 	}
 	if s.FFmpegPath != "" {
 		out["ffmpegPath"] = s.FFmpegPath

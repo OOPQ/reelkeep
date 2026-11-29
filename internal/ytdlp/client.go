@@ -587,6 +587,11 @@ func fromExtracted(e *goytdlp.ExtractedInfo, depth int) Info {
 	if e == nil {
 		return Info{}
 	}
+	// ExtractedInfo 嵌入 *ExtractedFormat；没有格式时直接访问 e.HasDRM 会空指针。
+	hasDRM := ""
+	if f := e.ExtractedFormat; f != nil {
+		hasDRM = drmString(f.HasDRM)
+	}
 	info := Info{
 		ID:           strings.TrimSpace(e.ID),
 		Title:        derefString(e.Title),
@@ -601,7 +606,7 @@ func fromExtracted(e *goytdlp.ExtractedInfo, depth int) Info {
 		Channel:      derefString(e.Channel),
 		ViewCount:    int64(derefFloat(e.ViewCount)),
 		Availability: availabilityString(e.Availability),
-		HasDRM:       drmString(e.HasDRM),
+		HasDRM:       hasDRM,
 		LiveStatus:   liveStatusString(e.LiveStatus),
 		LikeCount:    int64(derefFloat(e.LikeCount)),
 		URL:          derefString(e.URL),

@@ -24,6 +24,21 @@ func TestLoadSettingsWithBOM(t *testing.T) {
 	}
 }
 
+func TestSettingsYtDlpRoundTrip(t *testing.T) {
+	p := ForRoot(t.TempDir())
+	if err := p.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	want := Settings{YtDlpPath: "yt-dlp.exe", YtDlpJSRuntime: "node", YtDlpCookies: "cookies.txt"}
+	if err := SaveSettings(p, want); err != nil {
+		t.Fatal(err)
+	}
+	got := LoadSettings(p)
+	if got.YtDlpPath != want.YtDlpPath || got.YtDlpJSRuntime != want.YtDlpJSRuntime || got.YtDlpCookies != want.YtDlpCookies {
+		t.Fatalf("settings = %+v", got)
+	}
+}
+
 func TestDedupePreferencesPersist(t *testing.T) {
 	p := ForRoot(t.TempDir())
 	if err := p.Ensure(); err != nil {

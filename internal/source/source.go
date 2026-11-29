@@ -55,6 +55,11 @@ type Manifest struct {
 	LinkMatch []string `json:"linkMatch,omitempty"`
 	// LinkHosts 是额外的链接归类域名（比如 pektino 源也接 X/Twitter 链接）。
 	LinkHosts []string `json:"linkHosts,omitempty"`
+	// Provider 是该源产出的 provider（缺省用 key）；Tier 用于旧源分级。
+	Provider    string `json:"provider,omitempty"`
+	Tier        string `json:"tier,omitempty"`
+	Replacement string `json:"replacement,omitempty"`
+	Deprecated  bool   `json:"deprecated,omitempty"`
 }
 
 // ScrapeRequest 是一次抓取的参数（对应旧版 options）。
@@ -144,6 +149,8 @@ type Registry struct {
 	mu        sync.RWMutex
 	ctors     map[string]func() Source
 	dynamic   map[string]Source
+	listCtors map[string]func() ListSource
+	listDyn   map[string]ListSource
 	manifests []Manifest
 	extra     []Manifest
 }
@@ -162,6 +169,10 @@ type manifestFile struct {
 	SupportsPages *bool    `json:"supportsPages"`
 	Incremental   *bool    `json:"incremental"`
 	Ranks         []Rank   `json:"ranks"`
+	Provider      string   `json:"provider"`
+	Tier          string   `json:"tier"`
+	Replacement   string   `json:"replacement"`
+	Deprecated    bool     `json:"deprecated"`
 }
 
 // NewRegistry 从 sources.json 加载清单。
@@ -220,6 +231,10 @@ func NewRegistry(configPath string) (*Registry, error) {
 			SupportsPages: supportsPages,
 			Incremental:   incremental,
 			Ranks:         ranks,
+			Provider:      m.Provider,
+			Tier:          m.Tier,
+			Replacement:   m.Replacement,
+			Deprecated:    m.Deprecated,
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -228,12 +243,19 @@ func NewRegistry(configPath string) (*Registry, error) {
 		}
 		return out[i].Key < out[j].Key
 	})
-	return &Registry{ctors: map[string]func() Source{}, manifests: out}, nil
+	return &Registry{
+		ctors: map[string]func() Source{}, dynamic: map[string]Source{},
+		listCtors: map[string]func() ListSource{}, listDyn: map[string]ListSource{},
+		manifests: out,
+	}, nil
 }
 
 // EmptyRegistry 在 sources.json 缺失时使用：前端仍能浏览台账，只是不能抓取。
 func EmptyRegistry() *Registry {
-	return &Registry{ctors: map[string]func() Source{}, dynamic: map[string]Source{}}
+	return &Registry{
+		ctors: map[string]func() Source{}, dynamic: map[string]Source{},
+		listCtors: map[string]func() ListSource{}, listDyn: map[string]ListSource{},
+	}
 }
 
 // Register 注册一个源的构造函数（在各适配器的 init 里调用）。
@@ -241,6 +263,111 @@ func (r *Registry) Register(id string, ctor func() Source) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.ctors[strings.ToLower(id)] = ctor
+}
+
+// RegisterList 注册一个 v2 列表源构造函数。
+func (r *Registry) RegisterList(id string, ctor func() ListSource) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.listCtors == nil {
+		r.listCtors = map[string]func() ListSource{}
+	}
+	r.listCtors[strings.ToLower(id)] = ctor
+}
+
+// AddList 挂载一个运行时列表源（后续可从源包/插件加载）。
+func (r *Registry) AddList(id string, ls ListSource) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.listDyn == nil {
+		r.listDyn = map[string]ListSource{}
+	}
+	r.listDyn[strings.ToLower(id)] = ls
+}
+
+// GetList 按 id 取列表源；没有 v2 实现时，把已启用的旧源包装成 LegacyList。
+func (r *Registry) GetList(id string) (ListSource, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	key := strings.ToLower(id)
+	if ctor, ok := r.listCtors[key]; ok {
+		return ctor(), true
+	}
+	if ls, ok := r.listDyn[key]; ok {
+		return ls, true
+	}
+	// 旧源兼容：有 ranks + scrape 能力的 manifest 可以当列表源使用。
+	all := append(append([]Manifest{}, r.manifests...), r.extra...)
+	for _, m := range all {
+		if m.Key != key || !m.Enabled || !contains(m.Capabilities, "scrape") || len(m.Ranks) == 0 {
+			continue
+		}
+		var src Source
+		if ctor, ok := r.ctors[key]; ok {
+			src = ctor()
+		} else if s, ok := r.dynamic[key]; ok {
+			src = s
+		}
+		if src == nil {
+			return nil, false
+		}
+		provider := m.Provider
+		if provider == "" {
+			provider = m.Key
+		}
+		tier := m.Tier
+		if tier == "" {
+			tier = "legacy"
+		}
+		return &LegacyList{
+			Src: src, Key: m.Key, Name: m.Name, ProviderID: provider,
+			Tier: tier, Replacement: m.Replacement, Deprecated: m.Deprecated, Ranks: m.Ranks,
+		}, true
+	}
+	return nil, false
+}
+
+// ListSources 返回可作为 v2 列表源使用的已启用源。
+// 现阶段主要是把旧源包装成 LegacyList；后续 ytdlp-list/rule-list 会走 RegisterList。
+func (r *Registry) ListSources() []ListSourceInfo {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]ListSourceInfo, 0, len(r.manifests)+len(r.listDyn))
+	for _, m := range r.manifests {
+		if !m.Enabled || !contains(m.Capabilities, "scrape") || len(m.Ranks) == 0 {
+			continue
+		}
+		provider := m.Provider
+		if provider == "" {
+			provider = m.Key
+		}
+		tier := m.Tier
+		if tier == "" {
+			tier = "legacy"
+		}
+		out = append(out, ListSourceInfo{
+			Key: m.Key, Name: m.Name, Provider: provider, Tier: tier,
+			Replacement: m.Replacement, Deprecated: m.Deprecated,
+			Capabilities: append([]string{}, m.Capabilities...), Ranks: m.Ranks,
+		})
+	}
+	for key, ls := range r.listDyn {
+		out = append(out, ListSourceInfo{
+			Key: key, Name: key, Provider: ls.Provider(), Tier: "builtin",
+			Capabilities: append([]string{}, ls.Capabilities()...),
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
+func contains(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
 }
 
 // Add 挂载一个运行时加载的源（外部源包）。同一 id 会覆盖。

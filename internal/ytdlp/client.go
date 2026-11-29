@@ -286,6 +286,54 @@ func (c *Client) Extract(ctx context.Context, rawURL string) (Info, error) {
 	return info, nil
 }
 
+// List 用 yt-dlp 的 --flat-playlist 枚举播放列表/频道/搜索页。
+// 返回的 Info 只保证 ID/标题/页面地址可用；详情由后续 Provider 解析补全。
+func (c *Client) List(ctx context.Context, rawURL string, limit int) ([]Info, error) {
+	if !c.Available() {
+		return nil, ErrNotInstalled
+	}
+	if _, err := ValidateURL(rawURL); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	c.mu.RLock()
+	proxy, cookies := c.proxy, c.cookies
+	c.mu.RUnlock()
+	js := c.JSRuntime()
+
+	infos, result, err := c.listExtract(ctx, rawURL, proxy, cookies, js, limit)
+	if err != nil {
+		if _, ok := goytdlp.IsParsingError(err); ok && js != "" {
+			infos, result, err = c.listExtract(ctx, rawURL, proxy, cookies, "", limit)
+		}
+	}
+	if err != nil {
+		return nil, extractError(result, err)
+	}
+	infos = goytdlp.FlattenExtractedInfo(infos)
+	out := make([]Info, 0, len(infos))
+	for _, e := range infos {
+		if e == nil {
+			continue
+		}
+		out = append(out, fromExtracted(e, 0))
+	}
+	return out, nil
+}
+
+func (c *Client) listExtract(ctx context.Context, rawURL, proxy, cookies, js string, limit int) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
+	cmd := c.baseCommand(proxy, cookies).FlatPlaylist()
+	if limit > 0 {
+		cmd.PlaylistEnd(limit)
+	}
+	if js != "" {
+		cmd.JsRuntimes(js)
+	}
+	return cmd.ExtractInfo(ctx, rawURL)
+}
+
 // extract 调用 go-ytdlp 的 --dump-json，返回解析后的 ExtractedInfo 列表。
 func (c *Client) extract(ctx context.Context, rawURL, proxy, cookies, js string) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
 	cmd := c.command(proxy, cookies)
@@ -295,14 +343,12 @@ func (c *Client) extract(ctx context.Context, rawURL, proxy, cookies, js string)
 	return cmd.ExtractInfo(ctx, rawURL)
 }
 
-// command 构造解析用的 yt-dlp 命令。格式选择交给 yt-dlp 的 bv*+ba/b；
-// 我们只关心最终 requested_formats，不再自己给格式打分。
-func (c *Client) command(proxy, cookies string) *goytdlp.Command {
+// baseCommand 构造 yt-dlp 命令的公共部分（不决定单条还是列表）。
+func (c *Client) baseCommand(proxy, cookies string) *goytdlp.Command {
 	cmd := goytdlp.New().
 		SetExecutable(c.Path()).
 		IgnoreConfig().
 		NoWarnings().
-		NoPlaylist().
 		SocketTimeout(20).
 		Retries("2").
 		Format("bv*+ba/b").
@@ -323,6 +369,12 @@ func (c *Client) command(proxy, cookies string) *goytdlp.Command {
 		SetEnvVar("TMPDIR", tmp).
 		SetEnvVar("PYTHONIOENCODING", "utf-8")
 	return cmd
+}
+
+// command 构造单条解析命令。格式选择交给 yt-dlp 的 bv*+ba/b；
+// 我们只关心最终 requested_formats，不再自己给格式打分。
+func (c *Client) command(proxy, cookies string) *goytdlp.Command {
+	return c.baseCommand(proxy, cookies).NoPlaylist()
 }
 
 // firstPlayable 从解析结果里挑第一个真正带视频流/直链的条目。

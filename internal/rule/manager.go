@@ -56,6 +56,9 @@ type ItemView struct {
 	AuthUpdatedAt  string        `json:"authUpdatedAt,omitempty"`
 	LoginURL       string        `json:"loginUrl,omitempty"`
 	CheckURL       string        `json:"checkUrl,omitempty"`
+	Tier           string        `json:"tier,omitempty"`
+	Replacement    string        `json:"replacement,omitempty"`
+	Deprecated     bool          `json:"deprecated,omitempty"`
 }
 
 type indexFile struct {
@@ -292,6 +295,14 @@ func (m *Manager) List() []ItemView {
 			checkURL = absoluteURL(p.BaseURL, subst(p.Auth.Check.URL, map[string]string{"baseUrl": p.BaseURL}))
 		}
 		hasAuth, authAt := m.secrets.Info(p.ID)
+		tier, replacement, deprecated := "legacy", "", false
+		if man, ok := m.reg.Manifest(p.ID); ok {
+			if man.Tier != "" {
+				tier = man.Tier
+			}
+			replacement = man.Replacement
+			deprecated = man.Deprecated
+		}
 		out = append(out, ItemView{
 			ID: p.ID, Name: p.Name, Version: p.Version, Author: p.Author,
 			Description: p.Description, BaseURL: p.BaseURL, Hosts: hosts,
@@ -300,6 +311,7 @@ func (m *Manager) List() []ItemView {
 			LastRunAt: it.LastRunAt, LastRunOK: it.LastRunOK, LastError: it.LastError,
 			AuthType: authType, AuthConfigured: hasAuth, AuthUpdatedAt: authAt,
 			LoginURL: loginURL, CheckURL: checkURL,
+			Tier: tier, Replacement: replacement, Deprecated: deprecated,
 		})
 	}
 	return out

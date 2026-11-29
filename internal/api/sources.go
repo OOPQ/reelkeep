@@ -67,6 +67,15 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
 }
 
+// handleListSources 返回 v2 列表源摘要（旧源目前以 legacy 形式出现）。
+func (s *Server) handleListSources(w http.ResponseWriter, r *http.Request) {
+	items := s.reg.ListSources()
+	if items == nil {
+		items = []source.ListSourceInfo{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
+}
+
 func (s *Server) handleSourceImport(w http.ResponseWriter, r *http.Request) {
 	if s.srcMgr == nil {
 		bad(w, "源管理器未启用")

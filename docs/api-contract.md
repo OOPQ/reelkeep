@@ -89,6 +89,7 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/sources` | 源列表摘要（不是完整源包） |
+| GET | `/api/list-sources` | v2 列表源摘要（旧源以 legacy 形态出现） |
 | GET | `/api/sources/package?id=` | 完整源包 JSON |
 | POST | `/api/sources/import` | 导入/校验 |
 | POST | `/api/sources/enable` | 启用/禁用 |

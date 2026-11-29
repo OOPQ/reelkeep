@@ -110,7 +110,8 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"sourceIndexUrl":      cfg.SourceIndexURL,
 			"ytDlpHandoff":        cfg.YtdlpHandoffEnabled(),
 		},
-		"sources": s.reg.Enabled(),
+		"sources":     s.reg.Enabled(),
+		"listSources": s.reg.ListSources(),
 		"media": map[string]any{
 			"base": fmt.Sprintf("http://127.0.0.1:%d/media", mediaPort),
 			"key":  key,

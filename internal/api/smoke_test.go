@@ -37,6 +37,7 @@ func TestHTTPContractSmoke(t *testing.T) {
 		{"collections list", "GET", "/api/collections", nil, 200},
 		{"collections create", "POST", "/api/collections", map[string]any{"name": "Smoke", "color": "#3b82f6"}, 0},
 		{"sources list", "GET", "/api/sources", nil, 0},
+		{"list sources", "GET", "/api/list-sources", nil, 200},
 		{"source package", "GET", "/api/sources/package?id=missing", nil, 0},
 		{"source export", "GET", "/api/sources/export?id=missing", nil, 0},
 		{"source auth", "GET", "/api/sources/auth?id=missing", nil, 0},

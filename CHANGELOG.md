@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 列表源 / 旧源兼容
+- 新增 `source.ListSource`：列表源只返回 `ItemRef`（provider/nativeID/pageURL），不再负责详情/下载
+- 新增 `source.LegacyList`：旧 `source.Source` 自动包装成列表源，旧源包无需改动
+- 新增 `source/ytdlp.ListAdapter`：用 `--flat-playlist` 枚举播放列表/频道，支持 `{page}` 模板
+- 新增 `GET /api/list-sources` 与 `/api/state.listSources`；旧源以 `tier=legacy` 出现
+- `sources.json` / 源包支持可选 `provider`、`tier`、`replacement`、`deprecated`
+
 ### 数据身份 / 迁移
 - 新增 Provider 身份：`provider@nativeID`（如 `youtube@dQw4w9WgXcQ`），`source/source_id` 分别存 provider/nativeID
 - 新增 `internal/identity`：provider 归一化、token 解析、稳定 UID

@@ -41,13 +41,17 @@ func (s *Server) handleChartCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	existing := map[string]bool{}
+	existingURL := map[string]bool{}
 	if charts, err := s.rank.ListCharts(); err == nil {
 		for _, c := range charts {
 			existing[c.Chart.ID] = true
+			if u := strings.TrimSpace(c.Chart.URLTemplate); u != "" {
+				existingURL[u] = true
+			}
 		}
 	}
 	for i := range items {
-		items[i].Added = existing[items[i].ID]
+		items[i].Added = existing[items[i].ID] || existingURL[strings.TrimSpace(items[i].URL)]
 	}
 	items = rankpkg.FilterCatalog(items, r.URL.Query().Get("q"))
 	if len(items) > 100 {

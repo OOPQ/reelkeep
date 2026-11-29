@@ -71,6 +71,23 @@ POST /api/charts/{id}/inbox       { token }
 
 `inbox` 把单条榜单条目写入链接收件箱，不会直接入库。
 
+## 支持平台目录
+
+```text
+GET  /api/platforms?q=tiktok
+POST /api/platforms/tiktok/install
+```
+
+平台目录是产品级静态目录，不依赖当前项目的 `sources.json`：
+
+- YouTube：官方频道 + 在线频道搜索
+- Bilibili：全站/原创/分区榜
+- TikTok：官方账号 @tiktok
+- Vimeo：Staff Picks
+- Twitch / X / Instagram / Facebook / Dailymotion / SoundCloud：单链接（部分需要 Cookie）
+
+`install` 会自动创建该平台的默认榜单；没有默认榜单的平台标记为已引入，但只支持单条链接。
+
 ## 自定义与选择
 
 - 榜单列表返回所有已注册定义（含已停用），前端可逐个启用/停用。

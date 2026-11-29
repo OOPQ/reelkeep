@@ -56,6 +56,20 @@ type CatalogItem = {
   added: boolean
 }
 
+type PlatformInfo = {
+  id: string
+  name: string
+  aliases?: string[]
+  engine: string
+  description?: string
+  auth?: string
+  capabilities?: string[]
+  defaultCharts?: Array<{ id: string; name: string; kind: string; url: string; period?: string }>
+  installed: boolean
+  configured: boolean
+  chartCount: number
+}
+
 async function fetchJSON<T>(path: string): Promise<T> {
   const res = await fetch(path, { cache: 'no-store' })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -97,6 +111,7 @@ export function ChartsPage() {
   const [renameValue, setRenameValue] = React.useState('')
   const [catalogQuery, setCatalogQuery] = React.useState('')
   const [discoverOn, setDiscoverOn] = React.useState(false)
+  const [platformBusy, setPlatformBusy] = React.useState('')
 
   const chartsQuery = useQuery<{ ok: boolean; charts: ChartInfo[] }>({
     queryKey: ['charts'],
@@ -106,6 +121,11 @@ export function ChartsPage() {
   const catalog = useQuery<{ ok: boolean; items: CatalogItem[] }>({
     queryKey: ['chart-catalog', catalogQuery],
     queryFn: () => fetchJSON(`/api/chart-catalog?q=${encodeURIComponent(catalogQuery)}`),
+    enabled: customOpen,
+  })
+  const platforms = useQuery<{ ok: boolean; platforms: PlatformInfo[] }>({
+    queryKey: ['platforms', catalogQuery],
+    queryFn: () => fetchJSON(`/api/platforms?q=${encodeURIComponent(catalogQuery)}`),
     enabled: customOpen,
   })
   const discover = useQuery<{ ok: boolean; items: CatalogItem[]; error?: string }>({
@@ -298,6 +318,31 @@ export function ChartsPage() {
     }
   }
 
+  const installPlatform = async (p: PlatformInfo) => {
+    setPlatformBusy(p.id)
+    try {
+      const r = await post<{ ok: boolean; error?: string; charts?: ChartInfo[] }>(
+        `/api/platforms/${encodeURIComponent(p.id)}/install`,
+        {},
+      )
+      if (!r.ok) throw new Error(r.error || '引入平台失败')
+      await qc.invalidateQueries({ queryKey: ['platforms'] })
+      await qc.invalidateQueries({ queryKey: ['charts'] })
+      await qc.invalidateQueries({ queryKey: ['chart-catalog'] })
+      await qc.invalidateQueries({ queryKey: ['chart-discover'] })
+      const first = r.charts?.[0]?.chart.id
+      if (first) setSelected(first)
+      toast.success(`${p.name} 已引入`)
+      if (!p.defaultCharts?.length) {
+        toast.info('这个平台目前只支持单条链接，请直接粘贴链接使用')
+      }
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setPlatformBusy('')
+    }
+  }
+
   const createChart = async () => {
     try {
       const r = await post<{ ok: boolean; chart?: Chart; error?: string }>('/api/charts', {
@@ -353,7 +398,52 @@ export function ChartsPage() {
             >
               {discover.isFetching ? '搜索网络中…' : '在线搜索 YouTube 频道'}
             </Button>
-            <div className="max-h-56 space-y-1 overflow-auto">
+            <div className="max-h-40 space-y-1 overflow-auto border-t border-[color:var(--border)] pt-2">
+              <div className="text-[9px] uppercase tracking-[.7px] text-[color:var(--subtle)]">平台</div>
+              {platforms.isLoading ? (
+                <div className="p-2 text-[10px] text-[color:var(--subtle)]">加载平台…</div>
+              ) : (platforms.data?.platforms || []).length === 0 ? (
+                <div className="p-2 text-[10px] text-[color:var(--subtle)]">没有匹配的平台</div>
+              ) : (
+                (platforms.data?.platforms || []).map(p => (
+                  <div
+                    key={p.id}
+                    className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[color:var(--surface-2)]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1">
+                        <span className="truncate text-[11px]">{p.name}</span>
+                        {p.installed ? (
+                          <Badge tone="ok">已引入</Badge>
+                        ) : p.configured ? (
+                          <Badge tone="muted">已配置</Badge>
+                        ) : null}
+                        {p.auth === 'required' ? <Badge tone="bad">需登录</Badge> : null}
+                      </div>
+                      <div className="truncate text-[9px] text-[color:var(--subtle)]">
+                        {p.defaultCharts?.length
+                          ? `默认 ${p.defaultCharts.length} 个榜单`
+                          : '仅支持单条链接'}
+                        {p.chartCount ? ` · 当前 ${p.chartCount} 个` : ''}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={p.installed ? 'ghost' : 'outline'}
+                      disabled={p.installed || platformBusy === p.id}
+                      onClick={() => void installPlatform(p)}
+                    >
+                      {p.installed ? '已引入' : platformBusy === p.id ? '引入中…' : '引入'}
+                    </Button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="max-h-56 space-y-1 overflow-auto border-t border-[color:var(--border)] pt-2">
+              <div className="text-[9px] uppercase tracking-[.7px] text-[color:var(--subtle)]">
+                榜单目录
+              </div>
               {catalog.isLoading ? (
                 <div className="p-2 text-[10px] text-[color:var(--subtle)]">搜索中…</div>
               ) : (catalog.data?.items || []).length === 0 ? (

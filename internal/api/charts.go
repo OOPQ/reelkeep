@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,51 @@ func (s *Server) handleChartCatalog(w http.ResponseWriter, r *http.Request) {
 	items = rankpkg.FilterCatalog(items, r.URL.Query().Get("q"))
 	if len(items) > 100 {
 		items = items[:100]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
+}
+
+// handleChartDiscover 在线发现「本地还没有」的频道：目前用 yt-dlp 搜索 YouTube，
+// 从视频结果里提取频道 URL。B 站分区榜是静态枚举，不需要远程搜索。
+func (s *Server) handleChartDiscover(w http.ResponseWriter, r *http.Request) {
+	if s.rank == nil {
+		bad(w, "榜单服务未启用")
+		return
+	}
+	platform := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("platform")))
+	if platform != "" && platform != "youtube" {
+		bad(w, "暂只支持在线搜索 YouTube 频道")
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		bad(w, "搜索词不能为空")
+		return
+	}
+	client := s.ytClient()
+	if client == nil || !client.Available() {
+		bad(w, "yt-dlp 未安装，无法在线发现频道")
+		return
+	}
+	limit := 12
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	// yt-dlp 的 URL 校验只接受 http/https，用 YouTube 搜索结果页而不是 ytsearch:。
+	searchURL := "https://www.youtube.com/results?search_query=" + url.QueryEscape(q)
+	infos, err := client.List(ctx, searchURL, limit*2)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	items := rankpkg.YouTubeChannelCatalog(infos, limit)
+	existing := map[string]bool{}
+	if charts, err := s.rank.ListCharts(); err == nil {
+		for _, c := range charts {
+			existing[c.Chart.ID] = true
+		}
+	}
+	for i := range items {
+		items[i].Added = existing[items[i].ID]
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
 }

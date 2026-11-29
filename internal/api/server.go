@@ -678,6 +678,7 @@ func (s *Server) Handler() http.Handler {
 	// 只读
 	mux.HandleFunc("GET /api/charts", s.handleCharts)
 	mux.HandleFunc("GET /api/chart-catalog", s.handleChartCatalog)
+	mux.HandleFunc("GET /api/chart-catalog/discover", s.handleChartDiscover)
 	mux.HandleFunc("POST /api/charts", s.handleChartCreate)
 	mux.HandleFunc("POST /api/charts/{id}/fetch", s.handleChartFetch)
 	mux.HandleFunc("POST /api/charts/{id}/import", s.handleChartImport)

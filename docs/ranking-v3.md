@@ -51,6 +51,8 @@ https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=origin
 ```text
 GET  /api/charts
 GET  /api/chart-catalog?q=         可枚举、模糊搜索的榜单目录
+GET  /api/chart-catalog/discover?q=&platform=youtube
+                                  在线发现本地没有的 YouTube 频道
 POST /api/charts                  { id?, name, provider, engine, kind, period, url }
 POST /api/charts/{id}/fetch       { period, limit }
 POST /api/charts/{id}/toggle      { enabled }
@@ -77,6 +79,7 @@ POST /api/charts/{id}/inbox       { token }
   - yt-dlp：当前 `sources.json` 中配置的频道/列表 URL。
 - 也可以手动填任意 yt-dlp 列表 URL。
 - 创建目录内榜单时带 `id`，已存在的 `added=true`，前端禁用重复添加。
+- 在线发现：用 YouTube 搜索结果页经 yt-dlp 提取 `channel_url`，去重成频道，再以 `频道URL/videos` 作为 `latest` 榜单。Bilibili 搜索 API 当前在部分网络返回 412，暂未接入；Bilibili 分区榜仍通过本地静态目录枚举。
 - `LatestPage` 支持 `offset/limit`，快照总条数在 `total`。
 - 条目的 `coverUrl` 来自 Bilibili `pic` 或 yt-dlp thumbnail；前端 16:9 懒加载并允许无 referer。
 - 删除为软删除：`hidden=1`，`EnsureCharts` 重启时保留该状态，避免内置榜单被自动恢复。

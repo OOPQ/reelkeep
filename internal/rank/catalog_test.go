@@ -1,6 +1,10 @@
 package rank
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/OOPQ/reelkeep/internal/ytdlp"
+)
 
 func TestBilibiliCatalogAndFilter(t *testing.T) {
 	items := BilibiliCatalog()
@@ -23,6 +27,20 @@ func TestBilibiliCatalogAndFilter(t *testing.T) {
 	}
 	if got := FilterCatalog(items, "zzzz"); len(got) != 0 {
 		t.Fatalf("unexpected matches: %+v", got)
+	}
+}
+
+func TestYouTubeChannelCatalog(t *testing.T) {
+	items := YouTubeChannelCatalog([]ytdlp.Info{
+		{Channel: "A", ChannelURL: "https://www.youtube.com/@a"},
+		{Channel: "A", ChannelURL: "https://www.youtube.com/@a"},
+		{Uploader: "B", UploaderURL: "https://www.youtube.com/@b"},
+	}, 10)
+	if len(items) != 2 {
+		t.Fatalf("items = %+v", items)
+	}
+	if items[0].URL != "https://www.youtube.com/@a/videos" || items[0].Provider != "youtube" {
+		t.Fatalf("first = %+v", items[0])
 	}
 }
 

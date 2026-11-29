@@ -96,6 +96,7 @@ export function ChartsPage() {
   const [maintainOpen, setMaintainOpen] = React.useState(false)
   const [renameValue, setRenameValue] = React.useState('')
   const [catalogQuery, setCatalogQuery] = React.useState('')
+  const [discoverOn, setDiscoverOn] = React.useState(false)
 
   const chartsQuery = useQuery<{ ok: boolean; charts: ChartInfo[] }>({
     queryKey: ['charts'],
@@ -106,6 +107,15 @@ export function ChartsPage() {
     queryKey: ['chart-catalog', catalogQuery],
     queryFn: () => fetchJSON(`/api/chart-catalog?q=${encodeURIComponent(catalogQuery)}`),
     enabled: customOpen,
+  })
+  const discover = useQuery<{ ok: boolean; items: CatalogItem[]; error?: string }>({
+    queryKey: ['chart-discover', catalogQuery],
+    queryFn: () =>
+      fetchJSON(
+        `/api/chart-catalog/discover?q=${encodeURIComponent(catalogQuery)}&platform=youtube`,
+      ),
+    enabled: customOpen && discoverOn && catalogQuery.trim().length > 0,
+    retry: false,
   })
   const charts = chartsQuery.data?.charts || []
   const activeId = selected || charts[0]?.chart.id || ''
@@ -278,8 +288,10 @@ export function ChartsPage() {
       setSelected(r.chart.id)
       setCustomOpen(false)
       setCatalogQuery('')
+      setDiscoverOn(false)
       await qc.invalidateQueries({ queryKey: ['charts'] })
       await qc.invalidateQueries({ queryKey: ['chart-catalog'] })
+      await qc.invalidateQueries({ queryKey: ['chart-discover'] })
       toast.success('榜单已添加')
     } catch (e) {
       toast.error((e as Error).message)
@@ -324,11 +336,23 @@ export function ChartsPage() {
           <div className="space-y-2 border-b border-[color:var(--border)] p-3">
             <input
               value={catalogQuery}
-              onChange={e => setCatalogQuery(e.target.value)}
+              onChange={e => {
+                setCatalogQuery(e.target.value)
+                setDiscoverOn(false)
+              }}
               placeholder="搜索支持的平台/榜单，如 B站、动画、YouTube"
               autoFocus
               className="h-8 w-full rounded border border-[color:var(--border)] bg-transparent px-2 text-[11px] outline-none"
             />
+            <Button
+              size="sm"
+              variant="outline"
+              className="w-full"
+              disabled={!catalogQuery.trim() || discover.isFetching}
+              onClick={() => setDiscoverOn(true)}
+            >
+              {discover.isFetching ? '搜索网络中…' : '在线搜索 YouTube 频道'}
+            </Button>
             <div className="max-h-56 space-y-1 overflow-auto">
               {catalog.isLoading ? (
                 <div className="p-2 text-[10px] text-[color:var(--subtle)]">搜索中…</div>
@@ -359,6 +383,44 @@ export function ChartsPage() {
                 ))
               )}
             </div>
+            {discoverOn ? (
+              <div className="space-y-1 border-t border-[color:var(--border)] pt-2">
+                <div className="text-[9px] uppercase tracking-[.7px] text-[color:var(--subtle)]">
+                  在线发现 · YouTube 频道
+                </div>
+                {discover.isFetching ? (
+                  <div className="p-2 text-[10px] text-[color:var(--subtle)]">搜索网络中…</div>
+                ) : discover.error ? (
+                  <div className="p-2 text-[10px] text-[color:var(--danger)]">
+                    {(discover.error as Error).message}
+                  </div>
+                ) : (discover.data?.items || []).length === 0 ? (
+                  <div className="p-2 text-[10px] text-[color:var(--subtle)]">没有找到频道</div>
+                ) : (
+                  (discover.data?.items || []).map(item => (
+                    <div
+                      key={item.id}
+                      className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[color:var(--surface-2)]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[11px]">{item.name}</div>
+                        <div className="truncate text-[9px] text-[color:var(--subtle)]">
+                          {item.description || item.provider}
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant={item.added ? 'ghost' : 'outline'}
+                        disabled={item.added}
+                        onClick={() => void addCatalog(item)}
+                      >
+                        {item.added ? '已添加' : '添加'}
+                      </Button>
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : null}
             <details className="pt-1">
               <summary className="cursor-pointer text-[10px] text-[color:var(--subtle)]">
                 没有找到？手动添加自定义 URL

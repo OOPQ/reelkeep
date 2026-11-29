@@ -77,7 +77,9 @@ type Info struct {
 	Duration         float64               `json:"duration"`
 	UploadDate       string                `json:"upload_date"`
 	Uploader         string                `json:"uploader"`
+	UploaderURL      string                `json:"uploader_url"`
 	Channel          string                `json:"channel"`
+	ChannelURL       string                `json:"channel_url"`
 	Availability     string                `json:"availability"`
 	HasDRM           string                `json:"has_drm"`
 	LiveStatus       string                `json:"live_status"`
@@ -603,7 +605,9 @@ func fromExtracted(e *goytdlp.ExtractedInfo, depth int) Info {
 		Duration:     derefFloat(e.Duration),
 		UploadDate:   derefString(e.UploadDate),
 		Uploader:     derefString(e.Uploader),
+		UploaderURL:  derefString(e.UploaderURL),
 		Channel:      derefString(e.Channel),
+		ChannelURL:   derefString(e.ChannelURL),
 		ViewCount:    int64(derefFloat(e.ViewCount)),
 		Availability: availabilityString(e.Availability),
 		HasDRM:       hasDRM,

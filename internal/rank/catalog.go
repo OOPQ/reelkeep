@@ -1,11 +1,14 @@
 package rank
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/OOPQ/reelkeep/internal/model"
+	"github.com/OOPQ/reelkeep/internal/ytdlp"
 )
 
 // CatalogItem 是「可新增榜单」的目录项。目录是静态可枚举的，
@@ -88,6 +91,46 @@ func FilterCatalog(items []CatalogItem, q string) []CatalogItem {
 		}
 		return out[i].Name < out[j].Name
 	})
+	return out
+}
+
+// YouTubeChannelCatalog 把 yt-dlp 搜索结果里的频道去重成可添加的榜单。
+func YouTubeChannelCatalog(infos []ytdlp.Info, limit int) []CatalogItem {
+	seen := map[string]bool{}
+	out := make([]CatalogItem, 0, len(infos))
+	for _, info := range infos {
+		channelURL := strings.TrimSpace(info.ChannelURL)
+		if channelURL == "" {
+			channelURL = strings.TrimSpace(info.UploaderURL)
+		}
+		if channelURL == "" {
+			continue
+		}
+		channelURL = strings.TrimRight(channelURL, "/")
+		if !strings.HasSuffix(channelURL, "/videos") {
+			channelURL += "/videos"
+		}
+		sum := sha1.Sum([]byte(channelURL))
+		id := "ytdlp-yt-" + hex.EncodeToString(sum[:6])
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		name := strings.TrimSpace(info.Channel)
+		if name == "" {
+			name = strings.TrimSpace(info.Uploader)
+		}
+		if name == "" {
+			name = "YouTube 频道"
+		}
+		out = append(out, CatalogItem{
+			ID: id, Name: name + " · 最新", Provider: "youtube", Engine: "ytdlp",
+			Kind: "latest", URL: channelURL, Description: "YouTube 频道 · 搜索",
+		})
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
 	return out
 }
 

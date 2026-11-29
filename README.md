@@ -131,7 +131,7 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 - `POST /api/charts/{id}/import`
 - `POST /api/charts/{id}/inbox`
 
-榜单页支持启用/停用、产品级全量平台目录（yt-dlp 约 1300+ 站点，精选平台置顶；即使当前项目没有配置 TikTok 也能搜索并一键引入）、可搜索的榜单目录（Bilibili 分区 + 已配置 yt-dlp 列表）、在线发现 YouTube 频道、手动自定义 URL、分页、封面和单条入收件箱。Bilibili 使用公开排行榜 JSON API；`sources.json` 里有 `listUrl` 的源会生成 `ytdlp-<key>` 榜单（`kind=latest`）。详见 [docs/ranking-v3.md](docs/ranking-v3.md)。
+榜单页支持启用/停用、产品级全量平台目录（yt-dlp 约 1300+ 站点，精选平台置顶；即使当前项目没有配置 TikTok 也能搜索并一键引入），并区分“榜单平台”和“仅单链接平台”；新增“平台”页管理已引入平台。、可搜索的榜单目录（Bilibili 分区 + 已配置 yt-dlp 列表）、在线发现 YouTube 频道、手动自定义 URL、分页、封面和单条入收件箱。Bilibili 使用公开排行榜 JSON API；`sources.json` 里有 `listUrl` 的源会生成 `ytdlp-<key>` 榜单（`kind=latest`）。详见 [docs/ranking-v3.md](docs/ranking-v3.md)。
 
 仓库自带两个已验证的源包，可直接导入：
 

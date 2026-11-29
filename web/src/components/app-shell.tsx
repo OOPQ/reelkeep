@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BarChart3,
   CircleHelp,
+  Globe2,
   Download,
   FolderOpen,
   HeartPulse,
@@ -44,6 +45,7 @@ const NAV = [
   { to: '/history', label: '历史', icon: History, key: 'history' },
   { to: '/queue', label: '下载队列', icon: Download, key: 'queue' },
   { to: '/charts', label: '榜单', icon: BarChart3, key: 'charts' },
+  { to: '/platforms', label: '平台', icon: Globe2, key: 'platforms' },
   { to: '/inbox', label: '收件箱', icon: Inbox, key: 'inbox' },
   { to: '/collections', label: '合集', icon: Layers, key: 'collections' },
   { to: '/tags', label: '标签', icon: Tags, key: 'tags' },
@@ -59,6 +61,7 @@ const PAGE_META: Record<string, { kicker: string; title: string }> = {
   '/history': { kicker: 'HISTORY', title: '浏览历史' },
   '/queue': { kicker: 'QUEUE', title: '下载队列' },
   '/charts': { kicker: 'CHARTS', title: '热门榜单' },
+  '/platforms': { kicker: 'PLATFORMS', title: '平台管理' },
   '/inbox': { kicker: 'INBOX', title: '链接收件箱' },
   '/collections': { kicker: 'COLLECTIONS', title: '合集' },
   '/tags': { kicker: 'TAGS', title: '标签' },

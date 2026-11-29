@@ -17,6 +17,7 @@ import { SettingsPage } from '@/features/settings/settings-page'
 import { BinPage } from '@/features/bin/bin-page'
 import { SourcesPage } from '@/features/sources/sources-page'
 import { ChartsPage } from '@/features/charts/charts-page'
+import { PlatformsPage } from '@/features/platforms/platforms-page'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -43,6 +44,7 @@ export default function App() {
               <Route index element={<LibraryPage />} />
               <Route path="queue" element={<QueuePage />} />
               <Route path="charts" element={<ChartsPage />} />
+              <Route path="platforms" element={<PlatformsPage />} />
         <Route path="inbox" element={<InboxPage />} />
               <Route path="collections" element={<CollectionsPage />} />
               <Route path="collections/:id" element={<CollectionsPage />} />

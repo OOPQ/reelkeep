@@ -75,7 +75,9 @@ POST /api/charts/{id}/inbox       { token }
 
 ```text
 GET  /api/platforms?q=tiktok&offset=0&limit=50
+GET  /api/platforms?installed=1&limit=2000
 POST /api/platforms/tiktok/install
+DELETE /api/platforms/tiktok
 ```
 
 平台目录是产品级目录，不依赖当前项目的 `sources.json`：
@@ -84,7 +86,12 @@ POST /api/platforms/tiktok/install
 - **其余平台**：运行 `yt-dlp --list-extractors` 枚举出的全部站点（约 1300+），以 `单链接` 能力出现，支持搜索和引入；
 - 首页先显示 50 个，可“加载更多”或“全部”；搜索始终覆盖全部目录。
 
-`install` 会自动创建推荐平台的默认榜单；没有默认榜单的站点标记为已引入，但只支持单条链接。
+平台有两种能力：
+
+- `mode=chart`：有默认榜单，install 会创建 `rank_charts`；
+- `mode=link`：没有榜单，install 只记录“链接支持已启用”，不会伪造榜单；前端提示到收件箱直接粘贴链接。
+
+`GET ?installed=1` 返回已引入平台，`DELETE` 只取消平台标记，不删除已经创建的榜单。前端“平台”页展示这两种状态。
 
 ## 自定义与选择
 

@@ -22,6 +22,7 @@ type Platform struct {
 	Auth          string         `json:"auth,omitempty"` // none | optional | required
 	Capabilities  []string       `json:"capabilities,omitempty"`
 	DefaultCharts []DefaultChart `json:"defaultCharts,omitempty"`
+	Mode          string         `json:"mode"` // chart | link
 	Featured      bool           `json:"featured,omitempty"`
 }
 
@@ -37,7 +38,7 @@ func Catalog() []Platform {
 		{
 			ID: "youtube", Name: "YouTube", Aliases: []string{"油管", "yt", "youtube"},
 			Engine: "ytdlp", Description: "频道/播放列表与单条视频", Auth: "optional",
-			Capabilities: []string{"list", "detail", "download"},
+			Capabilities: []string{"list", "detail", "download"}, Mode: "chart",
 			DefaultCharts: []DefaultChart{{
 				ID: "platform-youtube-official", Name: "YouTube 官方频道 · 最新",
 				Kind: "latest", URL: "https://www.youtube.com/@YouTube/videos",
@@ -46,7 +47,7 @@ func Catalog() []Platform {
 		{
 			ID: "bilibili", Name: "Bilibili", Aliases: []string{"B站", "哔哩哔哩", "b站"},
 			Engine: "bilibili", Description: "全站/原创/分区排行榜", Auth: "optional",
-			Capabilities: []string{"rank", "detail", "download"},
+			Capabilities: []string{"rank", "detail", "download"}, Mode: "chart",
 			DefaultCharts: []DefaultChart{
 				{ID: "bilibili-all", Name: "B站全站榜", Kind: "numeric", URL: "https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all", Period: "all"},
 				{ID: "bilibili-origin", Name: "B站原创榜", Kind: "numeric", URL: "https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=origin", Period: "origin"},
@@ -55,7 +56,7 @@ func Catalog() []Platform {
 		{
 			ID: "tiktok", Name: "TikTok", Aliases: []string{"抖音国际版", "tt", "tiktok"},
 			Engine: "ytdlp", Description: "账号视频列表", Auth: "optional",
-			Capabilities: []string{"list", "detail", "download"},
+			Capabilities: []string{"list", "detail", "download"}, Mode: "chart",
 			DefaultCharts: []DefaultChart{{
 				ID: "platform-tiktok-official", Name: "TikTok 官方账号 · 最新",
 				Kind: "latest", URL: "https://www.tiktok.com/@tiktok",
@@ -64,7 +65,7 @@ func Catalog() []Platform {
 		{
 			ID: "vimeo", Name: "Vimeo", Aliases: []string{"vimeo"},
 			Engine: "ytdlp", Description: "Staff Picks 与频道", Auth: "optional",
-			Capabilities: []string{"list", "detail", "download"},
+			Capabilities: []string{"list", "detail", "download"}, Mode: "chart",
 			DefaultCharts: []DefaultChart{{
 				ID: "platform-vimeo-staffpicks", Name: "Vimeo Staff Picks",
 				Kind: "latest", URL: "https://vimeo.com/channels/staffpicks",
@@ -128,6 +129,13 @@ func FindIn(list []Platform, id string) (Platform, bool) {
 func Merge(curated []Platform, extractors []string) []Platform {
 	for i := range curated {
 		curated[i].Featured = true
+		if curated[i].Mode == "" {
+			if len(curated[i].DefaultCharts) > 0 {
+				curated[i].Mode = "chart"
+			} else {
+				curated[i].Mode = "link"
+			}
+		}
 	}
 	skip := map[string]bool{}
 	for _, p := range curated {
@@ -156,7 +164,7 @@ func Merge(curated []Platform, extractors []string) []Platform {
 		}
 		seen[id] = true
 		out = append(out, Platform{
-			ID: id, Name: strings.TrimSpace(raw), Engine: "ytdlp",
+			ID: id, Name: strings.TrimSpace(raw), Engine: "ytdlp", Mode: "link",
 			Description: "yt-dlp 支持 · 单链接", Capabilities: []string{"detail", "download"},
 		})
 	}

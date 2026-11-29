@@ -683,6 +683,7 @@ func (s *Server) Handler() http.Handler {
 	// 只读
 	mux.HandleFunc("GET /api/platforms", s.handlePlatforms)
 	mux.HandleFunc("POST /api/platforms/{id}/install", s.handlePlatformInstall)
+	mux.HandleFunc("DELETE /api/platforms/{id}", s.handlePlatformUninstall)
 	mux.HandleFunc("GET /api/charts", s.handleCharts)
 	mux.HandleFunc("GET /api/chart-catalog", s.handleChartCatalog)
 	mux.HandleFunc("GET /api/chart-catalog/discover", s.handleChartDiscover)

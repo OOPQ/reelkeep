@@ -39,7 +39,7 @@ func (s *Server) platformCatalog(ctx context.Context) []platformpkg.Platform {
 	return s.platformList
 }
 
-func (s *Server) platformInfos(ctx context.Context, q string, offset, limit int) ([]platformpkg.Info, int, error) {
+func (s *Server) platformInfos(ctx context.Context, q string, offset, limit int, installedOnly bool) ([]platformpkg.Info, int, error) {
 	installed, err := s.st.ListPlatformInstalls()
 	if err != nil {
 		return nil, 0, err
@@ -53,6 +53,15 @@ func (s *Server) platformInfos(ctx context.Context, q string, offset, limit int)
 		}
 	}
 	all := platformpkg.FilterList(s.platformCatalog(ctx), q)
+	if installedOnly {
+		filtered := all[:0]
+		for _, p := range all {
+			if installed[p.ID] {
+				filtered = append(filtered, p)
+			}
+		}
+		all = filtered
+	}
 	total := len(all)
 	if offset < 0 {
 		offset = 0
@@ -81,7 +90,8 @@ func (s *Server) platformInfos(ctx context.Context, q string, offset, limit int)
 func (s *Server) handlePlatforms(w http.ResponseWriter, r *http.Request) {
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	items, total, err := s.platformInfos(r.Context(), r.URL.Query().Get("q"), offset, limit)
+	installedOnly := r.URL.Query().Get("installed") == "1"
+	items, total, err := s.platformInfos(r.Context(), r.URL.Query().Get("q"), offset, limit, installedOnly)
 	if err != nil {
 		bad(w, err.Error())
 		return
@@ -132,7 +142,7 @@ func (s *Server) handlePlatformInstall(w http.ResponseWriter, r *http.Request) {
 		bad(w, err.Error())
 		return
 	}
-	items, _, err := s.platformInfos(r.Context(), "", 0, 2000)
+	items, _, err := s.platformInfos(r.Context(), "", 0, 2000, false)
 	if err != nil {
 		bad(w, err.Error())
 		return
@@ -145,5 +155,25 @@ func (s *Server) handlePlatformInstall(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	charts, _ := s.rank.ListCharts()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "platform": info, "charts": charts})
+	platformCharts := make([]any, 0)
+	if p.Mode == "chart" {
+		for _, c := range charts {
+			if c.Chart.Provider == p.ID {
+				platformCharts = append(platformCharts, c)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "platform": info, "charts": platformCharts})
+}
+
+func (s *Server) handlePlatformUninstall(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		id = strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/platforms/"), "/")
+	}
+	if err := s.st.UninstallPlatform(id); err != nil {
+		bad(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import { BarChart3, ChevronLeft, ChevronRight, Inbox, Plus, RefreshCw, Settings2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { post } from '@/lib/api'
@@ -65,6 +66,7 @@ type PlatformInfo = {
   auth?: string
   capabilities?: string[]
   defaultCharts?: Array<{ id: string; name: string; kind: string; url: string; period?: string }>
+  mode: 'chart' | 'link'
   installed: boolean
   configured: boolean
   chartCount: number
@@ -101,6 +103,7 @@ function CoverThumb({ url, title }: { url?: string; title?: string }) {
 
 export function ChartsPage() {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const pageSize = 20
   const [page, setPage] = React.useState(0)
   const [selected, setSelected] = React.useState('')
@@ -336,10 +339,12 @@ export function ChartsPage() {
       await qc.invalidateQueries({ queryKey: ['chart-catalog'] })
       await qc.invalidateQueries({ queryKey: ['chart-discover'] })
       const first = r.charts?.[0]?.chart.id
-      if (first) setSelected(first)
-      toast.success(`${p.name} 已引入`)
-      if (!p.defaultCharts?.length) {
-        toast.info('这个平台目前只支持单条链接，请直接粘贴链接使用')
+      if (p.mode === 'chart' && first) setSelected(first)
+      if (p.mode === 'link') {
+        toast.success(`${p.name} 已启用单条链接支持`)
+        toast.info('这个平台没有榜单；请到收件箱直接粘贴链接')
+      } else {
+        toast.success(`${p.name} 已引入榜单`)
       }
     } catch (e) {
       toast.error((e as Error).message)
@@ -426,28 +431,48 @@ export function ChartsPage() {
                         <div className="flex items-center gap-1">
                           {p.featured ? <Badge tone="new">推荐</Badge> : null}
                           <span className="truncate text-[11px]">{p.name}</span>
+                          <Badge tone={p.mode === 'chart' ? 'muted' : 'default'}>
+                            {p.mode === 'chart' ? '榜单' : '单链接'}
+                          </Badge>
                           {p.installed ? (
-                            <Badge tone="ok">已引入</Badge>
+                            <Badge tone="ok">{p.mode === 'chart' ? '已引入' : '链接已启用'}</Badge>
                           ) : p.configured ? (
                             <Badge tone="muted">已配置</Badge>
                           ) : null}
                           {p.auth === 'required' ? <Badge tone="bad">需登录</Badge> : null}
                         </div>
                         <div className="truncate text-[9px] text-[color:var(--subtle)]">
-                          {p.defaultCharts?.length
-                            ? `默认 ${p.defaultCharts.length} 个榜单`
-                            : '仅支持单条链接'}
+                          {p.mode === 'chart'
+                            ? `默认 ${p.defaultCharts?.length || 0} 个榜单`
+                            : '无榜单，直接粘贴链接'}
                           {p.chartCount ? ` · 当前 ${p.chartCount} 个` : ''}
                         </div>
                       </div>
-                      <Button
-                        size="sm"
-                        variant={p.installed ? 'ghost' : 'outline'}
-                        disabled={p.installed || platformBusy === p.id}
-                        onClick={() => void installPlatform(p)}
-                      >
-                        {p.installed ? '已引入' : platformBusy === p.id ? '引入中…' : '引入'}
-                      </Button>
+                      {p.mode === 'link' ? (
+                        p.installed ? (
+                          <Button size="sm" variant="outline" onClick={() => navigate('/inbox')}>
+                            粘贴链接
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={platformBusy === p.id}
+                            onClick={() => void installPlatform(p)}
+                          >
+                            {platformBusy === p.id ? '启用中…' : '启用链接'}
+                          </Button>
+                        )
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant={p.installed ? 'ghost' : 'outline'}
+                          disabled={p.installed || platformBusy === p.id}
+                          onClick={() => void installPlatform(p)}
+                        >
+                          {p.installed ? '已引入' : platformBusy === p.id ? '引入中…' : '引入榜单'}
+                        </Button>
+                      )}
                     </div>
                   ))}
                   {(platforms.data?.platforms.length || 0) < (platforms.data?.total || 0) ? (

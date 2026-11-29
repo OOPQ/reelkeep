@@ -111,11 +111,12 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 # Token v2 迁移（先 dry-run，确认后 --apply；apply 前自动备份）
 .\reelkeep.exe migrate token-v2 --project D:\Reelkeep\demo
 .\reelkeep.exe migrate token-v2 --project D:\Reelkeep\demo --apply
+.\reelkeep.exe migrate token-v2 --project D:\Reelkeep\demo --rollback
 ```
 
 条目身份统一为 `provider@nativeID`（如 `youtube@dQw4w9WgXcQ`），旧 token 通过 `token_aliases` 继续可用；详见 [docs/token-v2.md](docs/token-v2.md)。
 
-源管理正在向 v2 过渡：`GET /api/list-sources` 返回列表源摘要；旧源通过 `LegacyList` 继续作为列表源使用，后续详情/下载由 yt-dlp Provider 接管。新源只需产出 `provider/nativeID/pageURL`，不需要再实现详情和下载。`POST /api/scrape` 传 `listSource` 即可走「列表源 → Provider 详情 → 入库」；源管理页会显示旧版/已退役/建议替代。`sources.json` 的清单项支持 `listUrl` + `listLimit`，启动时会自动注册成 yt-dlp 列表源，不需要写 Go 代码。
+源管理正在向 v2 过渡：`GET /api/list-sources` 返回列表源摘要；旧源通过 `LegacyList` 继续作为列表源使用，后续详情/下载由 yt-dlp Provider 接管。新源只需产出 `provider/nativeID/pageURL`，不需要再实现详情和下载。`POST /api/scrape` 传 `listSource` 即可走「列表源 → Provider 详情 → 入库」；源管理页会显示旧版/已退役/建议替代，并可点击列表源直接抓 3 条测试。`sources.json` 的清单项支持 `listUrl` + `listLimit`，启动时会自动注册成 yt-dlp 列表源，不需要写 Go 代码。
 
 仓库自带两个已验证的源包，可直接导入：
 
@@ -189,7 +190,7 @@ qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账
 
 - 设置 →「yt-dlp 路径」留空会自动查找 PATH、程序目录和 Reelkeep 工具目录；也可以点「自动下载 yt-dlp」从 GitHub Releases 安装并校验 SHA256
 - 解析参数、JSON 输出和下载进度交给 [go-ytdlp](https://github.com/lrstanley/go-ytdlp)（MIT），不再手写 `--dump-json` / 进度行解析；格式选择使用 yt-dlp 自己的 `bv*+ba/b`，以它返回的 `requested_formats` 为准
-- 未匹配到内置源时自动优先用 yt-dlp，失败再回退网页解析；链接窗口里也可以勾选「强制用 yt-dlp 解析」
+- 链接抓取全自动路由：已安装源优先，失败自动重试 yt-dlp / 网页解析；界面不再让用户选择解析引擎
 - 热门站（YouTube / Vimeo / Dailymotion / Twitch / X / Reddit / TikTok / Instagram / Bilibili / Niconico 等）整条交给 yt-dlp 解析并下载；失败直接报错，不回退网页解析，避免通用解析挑到页面上的广告/预告。设置里可以关掉这个直通
 - Windows 安装包会内置 yt-dlp（`scripts/fetch-ytdlp.ps1` 下载并校验 SHA256），开箱可用；也可以在设置里换路径或更新
 - 网页解析只看静态 HTML，很多站点的播放地址是 JS 现算的：拿不到 `m3u8/mp4` 时会自动用本机 Chrome/Edge 渲染页面并截获网络请求，取出真正的播放地址；`REELKEEP_NO_BROWSER=1` 可关闭这一步（不装浏览器也能用，只是这类站点会失败）
@@ -199,7 +200,7 @@ qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账
 - YouTube 需要 JavaScript runtime：设置里留空会自动查找 Deno / Bun / Node，也可以直接填 `deno.exe` / `bun.exe` 的完整路径，或填 `off` 关闭
 - 链接预览失败时可以直接点「更新 yt-dlp」或「用浏览器重试」，不用去设置里来回切换
 - yt-dlp 的英文报错会翻译成中文提示：需要登录、缺少 JS runtime、站点风控（412/403/429）、地区限制、不支持的站点、以及已废弃的 PhantomJS/OpenLoad 分支
-- 有音视频合一的 HTTP/HLS 直链时，交给现有下载器（多连接/续传）；只有分离流时，下载队列会用 yt-dlp + ffmpeg 合并为 mp4
+- Provider 行统一交给 yt-dlp 下载（台账里不保存签名直链）；Legacy 行继续走现有 HTTP/HLS 下载器
 - 代理沿用设置里的代理；留空跟随 Windows 系统代理（环境变量），自动安装暂不支持 socks5 代理
 - yt-dlp 是 Unlicense，本体不内嵌，按需下载；站点解析器更新频繁，失败时可在设置里重新安装/更新
 - 仍然只复用你有权限的内容，不绕过 DRM/付费墙

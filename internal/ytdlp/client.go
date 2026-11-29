@@ -78,6 +78,9 @@ type Info struct {
 	UploadDate       string                `json:"upload_date"`
 	Uploader         string                `json:"uploader"`
 	Channel          string                `json:"channel"`
+	Availability     string                `json:"availability"`
+	HasDRM           string                `json:"has_drm"`
+	LiveStatus       string                `json:"live_status"`
 	ViewCount        int64                 `json:"view_count"`
 	LikeCount        int64                 `json:"like_count"`
 	URL              string                `json:"url"`
@@ -259,10 +262,16 @@ func (c *Client) Extract(ctx context.Context, rawURL string) (Info, error) {
 
 	infos, result, err := c.extract(ctx, rawURL, proxy, cookies, js)
 	if err != nil {
-		// 旧版 yt-dlp 不认识 --js-runtimes；去掉这个新参数重试一次，
-		// 避免因为参数版本不匹配把本来能解析的链接判死。
-		if _, ok := goytdlp.IsParsingError(err); ok && js != "" {
-			infos, result, err = c.extract(ctx, rawURL, proxy, cookies, "")
+		if _, ok := goytdlp.IsParsingError(err); ok {
+			// 旧版 yt-dlp 不认识新参数：先去掉 --js-runtimes，再退到最小参数集。
+			if js != "" {
+				infos, result, err = c.extract(ctx, rawURL, proxy, cookies, "")
+			}
+			if err != nil {
+				if _, ok := goytdlp.IsParsingError(err); ok {
+					infos, result, err = c.extractMinimal(ctx, rawURL, proxy, cookies)
+				}
+			}
 		}
 	}
 	if err != nil {
@@ -305,8 +314,15 @@ func (c *Client) List(ctx context.Context, rawURL string, limit int) ([]Info, er
 
 	infos, result, err := c.listExtract(ctx, rawURL, proxy, cookies, js, limit)
 	if err != nil {
-		if _, ok := goytdlp.IsParsingError(err); ok && js != "" {
-			infos, result, err = c.listExtract(ctx, rawURL, proxy, cookies, "", limit)
+		if _, ok := goytdlp.IsParsingError(err); ok {
+			if js != "" {
+				infos, result, err = c.listExtract(ctx, rawURL, proxy, cookies, "", limit)
+			}
+			if err != nil {
+				if _, ok := goytdlp.IsParsingError(err); ok {
+					infos, result, err = c.listMinimal(ctx, rawURL, proxy, cookies, limit)
+				}
+			}
 		}
 	}
 	if err != nil {
@@ -334,12 +350,25 @@ func (c *Client) listExtract(ctx context.Context, rawURL, proxy, cookies, js str
 	return cmd.ExtractInfo(ctx, rawURL)
 }
 
+func (c *Client) listMinimal(ctx context.Context, rawURL, proxy, cookies string, limit int) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
+	cmd := c.minimalCommand(proxy, cookies).FlatPlaylist()
+	if limit > 0 {
+		cmd.PlaylistEnd(limit)
+	}
+	return cmd.ExtractInfo(ctx, rawURL)
+}
+
 // extract 调用 go-ytdlp 的 --dump-json，返回解析后的 ExtractedInfo 列表。
 func (c *Client) extract(ctx context.Context, rawURL, proxy, cookies, js string) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
 	cmd := c.command(proxy, cookies)
 	if js != "" {
 		cmd.JsRuntimes(js)
 	}
+	return cmd.ExtractInfo(ctx, rawURL)
+}
+
+func (c *Client) extractMinimal(ctx context.Context, rawURL, proxy, cookies string) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
+	cmd := c.minimalCommand(proxy, cookies).NoPlaylist()
 	return cmd.ExtractInfo(ctx, rawURL)
 }
 
@@ -375,6 +404,28 @@ func (c *Client) baseCommand(proxy, cookies string) *goytdlp.Command {
 // 我们只关心最终 requested_formats，不再自己给格式打分。
 func (c *Client) command(proxy, cookies string) *goytdlp.Command {
 	return c.baseCommand(proxy, cookies).NoPlaylist()
+}
+
+// minimalCommand 是旧版 yt-dlp 的兼容命令：只保留最老的参数。
+func (c *Client) minimalCommand(proxy, cookies string) *goytdlp.Command {
+	cmd := goytdlp.New().
+		SetExecutable(c.Path()).
+		IgnoreConfig().
+		NoWarnings().
+		Format("bv*+ba/b")
+	if proxy != "" {
+		cmd.Proxy(proxy)
+	}
+	if cookies != "" {
+		cmd.Cookies(cookies)
+	}
+	tmp := filepath.Join(proc.ToolBinDir(), "tmp")
+	_ = os.MkdirAll(tmp, 0o700)
+	cmd.SetEnvVar("TMP", tmp).
+		SetEnvVar("TEMP", tmp).
+		SetEnvVar("TMPDIR", tmp).
+		SetEnvVar("PYTHONIOENCODING", "utf-8")
+	return cmd
 }
 
 // firstPlayable 从解析结果里挑第一个真正带视频流/直链的条目。
@@ -549,6 +600,9 @@ func fromExtracted(e *goytdlp.ExtractedInfo, depth int) Info {
 		Uploader:     derefString(e.Uploader),
 		Channel:      derefString(e.Channel),
 		ViewCount:    int64(derefFloat(e.ViewCount)),
+		Availability: availabilityString(e.Availability),
+		HasDRM:       drmString(e.HasDRM),
+		LiveStatus:   liveStatusString(e.LiveStatus),
 		LikeCount:    int64(derefFloat(e.LikeCount)),
 		URL:          derefString(e.URL),
 		Ext:          strings.TrimSpace(e.Extension),
@@ -623,6 +677,32 @@ func formatFromExtracted(f *goytdlp.ExtractedFormat) Format {
 		FormatNote:     derefString(f.FormatNote),
 		HTTPHeaders:    f.HTTPHeaders,
 	}
+}
+
+func availabilityString(v *goytdlp.ExtractedAvailability) string {
+	if v == nil {
+		return ""
+	}
+	return string(*v)
+}
+
+func liveStatusString(v *goytdlp.ExtractedLiveStatus) string {
+	if v == nil {
+		return ""
+	}
+	return string(*v)
+}
+
+func drmString(v any) string {
+	switch x := v.(type) {
+	case bool:
+		if x {
+			return "true"
+		}
+	case string:
+		return strings.TrimSpace(x)
+	}
+	return ""
 }
 
 func derefString(v *string) string {

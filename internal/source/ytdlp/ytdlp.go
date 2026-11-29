@@ -102,6 +102,9 @@ func RowFromInfo(info yt.Info, rawURL string) (model.Row, error) {
 	if err != nil && !needsMerge {
 		return model.Row{}, err
 	}
+	if strings.EqualFold(strings.TrimSpace(info.HasDRM), "true") {
+		return model.Row{}, errors.New("该视频受 DRM 保护，Reelkeep 不支持下载")
+	}
 	now := time.Now().Format("2006-01-02 15:04:05")
 	nativeID := strings.TrimSpace(info.ID)
 	if nativeID == "" {
@@ -172,6 +175,9 @@ func RowFromInfo(info yt.Info, rawURL string) (model.Row, error) {
 		"channel":      strings.TrimSpace(info.Channel),
 		"webpageUrl":   page,
 		"needsMerge":   needsMerge,
+		"availability": strings.TrimSpace(info.Availability),
+		"hasDrm":       strings.TrimSpace(info.HasDRM),
+		"liveStatus":   strings.TrimSpace(info.LiveStatus),
 	}
 	if len(info.Subtitles) > 0 {
 		langs := make([]string, 0, len(info.Subtitles))
@@ -187,10 +193,12 @@ func RowFromInfo(info yt.Info, rawURL string) (model.Row, error) {
 	if b, err := json.Marshal(extra); err == nil {
 		extraJSON = string(b)
 	}
-	if needsMerge {
-		direct.URL = page
-		direct.Mode = "ytdlp"
-	}
+	// Provider 行统一走 yt-dlp 下载：不在台账里保存会过期的签名直链。
+	// 音视频合一也由 yt-dlp 在下载时重新解析，换网络/换时间都能续上。
+	direct.URL = page
+	direct.Mode = "ytdlp"
+	headers = map[string]string{}
+	headerJSON = ""
 	return model.Row{
 		Token:           token,
 		Status:          "new",

@@ -27,8 +27,8 @@ func TestRowFromInfo(t *testing.T) {
 	if row.Token != "example@abc123" || row.Source != "example" || row.SourceID != "abc123" {
 		t.Fatalf("token/source 不对: %+v", row)
 	}
-	if row.URL != "https://cdn.example.com/v.mp4" || row.DownloadKind != "http" {
-		t.Fatalf("下载地址不对: %+v", row)
+	if row.URL != info.WebpageURL || row.DownloadKind != "ytdlp" {
+		t.Fatalf("Provider 行应统一走 yt-dlp: %+v", row)
 	}
 	if row.Seconds != "125" || row.Duration != "02:05" || row.Res != "1280x720" {
 		t.Fatalf("时长/分辨率不对: %+v", row)
@@ -43,15 +43,8 @@ func TestRowFromInfo(t *testing.T) {
 	if extra["formatId"] != "18" {
 		t.Fatalf("extra formatId = %v", extra["formatId"])
 	}
-	var headers map[string]string
-	if err := json.Unmarshal([]byte(row.DownloadHeaders), &headers); err != nil {
-		t.Fatalf("headers 不是 JSON: %v", err)
-	}
-	if headers["User-Agent"] != "x" {
-		t.Fatalf("headers 不对: %v", headers)
-	}
-	if _, ok := headers["Cookie"]; ok {
-		t.Fatalf("Cookie 不应写进台账: %v", headers)
+	if row.DownloadHeaders != "" {
+		t.Fatalf("Provider 行不应保存直链 headers: %q", row.DownloadHeaders)
 	}
 }
 
@@ -67,6 +60,13 @@ func TestRowFromInfoProviderToken(t *testing.T) {
 	}
 	if row.Token != "youtube@dQw4w9WgXcQ" || row.Source != "youtube" || row.Site != "YouTube" {
 		t.Fatalf("provider token 不对: %+v", row)
+	}
+}
+
+func TestRowFromInfoRejectsDRM(t *testing.T) {
+	info := yt.Info{ID: "x", WebpageURL: "https://example.com/x", HasDRM: "true", Formats: []yt.Format{{URL: "https://cdn/v.mp4", VCodec: "avc1", ACodec: "mp4a"}}}
+	if _, err := RowFromInfo(info, info.WebpageURL); err == nil {
+		t.Fatal("DRM 视频应直接拒绝")
 	}
 }
 

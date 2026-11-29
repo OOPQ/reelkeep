@@ -230,7 +230,6 @@ export function LinkScrapeDialog({
   const [previewing, setPreviewing] = React.useState(false)
   const [previewItems, setPreviewItems] = React.useState<LinkPreviewItem[]>([])
   const [previewSelected, setPreviewSelected] = React.useState<Set<string>>(new Set())
-  const [preferYtdlp, setPreferYtdlp] = React.useState(false)
   // 用户在预览里手动换过的播放地址：pageURL -> mediaURL
   const [picks, setPicks] = React.useState<Record<string, string>>({})
   const [ytdlpVersion, setYtdlpVersion] = React.useState('')
@@ -301,7 +300,6 @@ export function LinkScrapeDialog({
     setPreviewing(false)
     setPreviewItems([])
     setPreviewSelected(new Set())
-    setPreferYtdlp(false)
     setPicks({})
   }
   const close = () => { reset(); onOpenChange(false) }
@@ -323,7 +321,6 @@ export function LinkScrapeDialog({
     try {
       const r = await post<{ ok: boolean; items?: LinkPreviewItem[]; error?: string }>('/api/linkgrabber/preview', {
         urls: links,
-        ...(preferYtdlp ? { source: 'ytdlp' } : {}),
       })
       if (!r.ok || !r.items) throw new Error(r.error || '预览失败')
       setPreviewItems(r.items)
@@ -346,7 +343,6 @@ export function LinkScrapeDialog({
     try {
       const r = await post<{ ok: boolean; error?: string }>('/api/scrape', {
         urls,
-        ...(preferYtdlp ? { source: 'ytdlp' } : {}),
         ...(Object.keys(picks).length ? { picks } : {}),
       })
       if (!r.ok) throw new Error(r.error || '抓取失败')
@@ -564,11 +560,8 @@ export function LinkScrapeDialog({
                 placeholder={'每行一个链接，可一次粘贴多条\nhttps://example.com/v/1\nhttps://example.com/v/2'}
                 autoFocus
               />
-              <label className="flex items-center gap-2 text-[10px] text-[color:var(--muted)]">
-                <Checkbox checked={preferYtdlp} onCheckedChange={v => setPreferYtdlp(v === true)} />
-                强制用 yt-dlp 解析（已知源之外，或源解析失败时用；需要先安装 yt-dlp）
-              </label>
               <div className="text-[10px] leading-5 text-[color:var(--subtle)]">
+                系统会自动选择解析方式：已安装源优先，失败时自动尝试 yt-dlp / 网页解析，不需要手动指定。
                 支持一次粘贴多条链接，每行一条（也支持空格/逗号分隔）；已识别 {links.length} 条，最多 {MAX_SCRAPE_LINKS} 条。磁力链接暂不支持。
               </div>
             </>

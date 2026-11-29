@@ -78,6 +78,7 @@ func dedupeScannedRows(rows []model.Row) (kept []model.Row, extraDirty []model.R
 		}
 	}
 	canonical := map[string]int{}
+	canonicalLower := map[string]int{}
 	for i := range rows {
 		r := &rows[i]
 		if isScannedLocal(*r) {
@@ -86,7 +87,8 @@ func dedupeScannedRows(rows []model.Row) (kept []model.Row, extraDirty []model.R
 		if sid := strings.ToLower(strings.TrimSpace(r.SourceID)); sid != "" && sidCount[sid] == 1 {
 			canonical["sid:"+sid] = i
 		}
-		canonical["tok:"+strings.ToLower(r.Token)] = i
+		canonical["tok:"+r.Token] = i
+		canonicalLower["tok:"+strings.ToLower(r.Token)] = i
 		if uid := strings.ToLower(model.MediaUID(r.Source, r.SourceID, r.Token)); uid != "" {
 			canonical["uid:"+uid] = i
 		}
@@ -106,7 +108,11 @@ func dedupeScannedRows(rows []model.Row) (kept []model.Row, extraDirty []model.R
 			}
 		}
 		if idx < 0 {
-			if j, ok := canonical["tok:"+strings.ToLower(r.Token)]; ok && j != i {
+			j, ok := canonical["tok:"+r.Token]
+			if !ok {
+				j, ok = canonicalLower["tok:"+strings.ToLower(r.Token)]
+			}
+			if ok && j != i {
 				idx = j
 			}
 		}
@@ -124,12 +130,13 @@ func dedupeScannedRows(rows []model.Row) (kept []model.Row, extraDirty []model.R
 			extraDirty = append(extraDirty, *c)
 		}
 		removed = append(removed, r.Token)
+		removedSet[r.Token] = true
 		removedSet[strings.ToLower(r.Token)] = true
 	}
 	if len(removedSet) > 0 {
 		filtered := extraDirty[:0]
 		for _, r := range extraDirty {
-			if !removedSet[strings.ToLower(r.Token)] {
+			if !removedSet[r.Token] && !removedSet[strings.ToLower(r.Token)] {
 				filtered = append(filtered, r)
 			}
 		}

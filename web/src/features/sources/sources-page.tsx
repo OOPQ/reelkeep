@@ -116,6 +116,7 @@ export function SourcesPage() {
   const [jsonText, setJsonText] = React.useState('')
   const [jsonBusy, setJsonBusy] = React.useState(false)
   const [desktop, setDesktop] = React.useState(false)
+  const [listBusy, setListBusy] = React.useState('')
 
   React.useEffect(() => {
     fetch('/api/desktop', { cache: 'no-store' })
@@ -148,6 +149,18 @@ export function SourcesPage() {
   })
   const provider = providerQuery.data
   const listSources = provider?.listSources || []
+  const runListSource = async (key: string) => {
+    setListBusy(key)
+    try {
+      const r = await post<{ ok: boolean; error?: string }>('/api/scrape', { listSource: key, limit: 3 })
+      if (!r.ok) throw new Error(r.error || '启动列表抓取失败')
+      toast.success(`已开始抓取列表源 ${key}（最多 3 条）`)
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setListBusy('')
+    }
+  }
 
   type Stat = { ok: number; blocked: number; challenge: number; failed: number }
   const statsQuery = useQuery<{ ok: boolean; items: Record<string, Stat> }>({
@@ -525,12 +538,22 @@ export function SourcesPage() {
           <div className="mt-2 text-[9.5px] text-[color:var(--danger)]">{provider.ytdlp.error}</div>
         ) : null}
         {listSources.length ? (
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-[9px] text-[color:var(--subtle)]">点列表源抓 3 条测试：</span>
             {listSources.slice(0, 12).map(s => (
-              <Badge key={s.key} tone={s.deprecated ? 'bad' : s.tier === 'legacy' ? 'muted' : 'ok'}>
-                {s.name || s.key}
-                {s.replacement ? ` → ${s.replacement}` : ''}
-              </Badge>
+              <button
+                key={s.key}
+                type="button"
+                disabled={!!listBusy || s.deprecated}
+                onClick={() => void runListSource(s.key)}
+                title={s.replacement ? `建议替代：${s.replacement}` : s.provider}
+                className="disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Badge tone={s.deprecated ? 'bad' : s.tier === 'legacy' ? 'muted' : 'ok'}>
+                  {listBusy === s.key ? '抓取中…' : s.name || s.key}
+                  {s.replacement ? ` → ${s.replacement}` : ''}
+                </Badge>
+              </button>
             ))}
           </div>
         ) : null}

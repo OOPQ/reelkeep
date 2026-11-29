@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,22 +20,28 @@ import (
 func runMigrateCommand(args []string) int {
 	if len(args) == 0 || args[0] != "token-v2" {
 		fmt.Fprint(os.Stderr, `用法:
-  reelkeep migrate token-v2 --project <项目目录> [--apply] [--json]
+  reelkeep migrate token-v2 --project <项目目录> [--apply] [--rollback] [--json]
 
 默认只做 dry-run（在数据库副本上计算，不改原库）。
 --apply 会先复制一份 pre-token-v2 备份，再执行迁移。
+--rollback 恢复最近一次 pre-token-v2 备份，并反向改名缓存文件。
 `)
 		return 2
 	}
 	fs := flag.NewFlagSet("migrate token-v2", flag.ContinueOnError)
 	project := fs.String("project", "", "项目目录（必填）")
 	apply := fs.Bool("apply", false, "执行迁移；缺省只 dry-run")
+	rollback := fs.Bool("rollback", false, "回滚最近一次迁移")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
 	if strings.TrimSpace(*project) == "" {
 		fmt.Fprintln(os.Stderr, "必须用 --project 指定项目目录；不要对默认/最近项目做迁移")
+		return 2
+	}
+	if *rollback && *apply {
+		fmt.Fprintln(os.Stderr, "--apply 与 --rollback 不能同时使用")
 		return 2
 	}
 	root, err := config.Resolve(*project)
@@ -47,11 +54,15 @@ func runMigrateCommand(args []string) int {
 		fmt.Fprintln(os.Stderr, "初始化项目失败:", err)
 		return 1
 	}
+	if *rollback {
+		return rollbackTokenV2(paths)
+	}
 
 	var st *store.Store
 	var cleanup func()
+	backupPath := ""
 	if *apply {
-		backupPath, err := backupDBFiles(paths.DataDir)
+		backupPath, err = backupDBFiles(paths.DataDir)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "备份数据库失败:", err)
 			return 1
@@ -86,7 +97,17 @@ func runMigrateCommand(args []string) int {
 				_ = json.NewEncoder(os.Stdout).Encode(out)
 				return 1
 			}
+			renamed, pairs, ferrs := migrate.RenameTokenFiles(plan, []string{paths.Covers, paths.Thumbs}, paths.Snapshots)
+			if backupPath != "" {
+				writeCacheManifest(backupPath, pairs)
+			}
 			out["result"] = res
+			out["cacheRenamed"], out["cacheErrors"] = renamed, ferrs
+			if n, lerr := migrate.WriteLedger(paths.LedgerCSV, st); lerr != nil {
+				out["ledgerError"] = lerr.Error()
+			} else {
+				out["ledgerRows"] = n
+			}
 		}
 		_ = json.NewEncoder(os.Stdout).Encode(out)
 		return 0
@@ -116,11 +137,19 @@ func runMigrateCommand(args []string) int {
 		fmt.Fprintln(os.Stderr, "迁移失败（事务已回滚）:", err)
 		return 1
 	}
-	renamed, ferrs := migrate.RenameTokenFiles(plan, []string{paths.Covers, paths.Thumbs}, paths.Snapshots)
+	renamed, pairs, ferrs := migrate.RenameTokenFiles(plan, []string{paths.Covers, paths.Thumbs}, paths.Snapshots)
 	for _, e := range ferrs {
 		fmt.Fprintln(os.Stderr, "缓存文件迁移警告:", e)
 	}
-	fmt.Printf("迁移完成: %d 条，写入别名 %d 条，缓存文件 %d 个\n", res.Migrated, res.Aliases, renamed)
+	if backupPath != "" {
+		writeCacheManifest(backupPath, pairs)
+	}
+	ledgerRows, lerr := migrate.WriteLedger(paths.LedgerCSV, st)
+	if lerr != nil {
+		fmt.Fprintln(os.Stderr, "重写 ledger.csv 失败:", lerr)
+	}
+	fmt.Printf("迁移完成: %d 条，写入别名 %d 条，缓存文件 %d 个，ledger %d 行\n",
+		res.Migrated, res.Aliases, renamed, ledgerRows)
 	return 0
 }
 
@@ -147,7 +176,82 @@ func backupDBFiles(dataDir string) (string, error) {
 			return "", err
 		}
 	}
+	if src := filepath.Join(dataDir, "ledger.csv"); fileExists(src) {
+		if err := copyFile(src, filepath.Join(dst, "ledger.csv")); err != nil {
+			return "", err
+		}
+	}
 	return dst, nil
+}
+
+func writeCacheManifest(backupDir string, pairs []migrate.FileRename) {
+	if backupDir == "" {
+		return
+	}
+	b, err := json.MarshalIndent(pairs, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(backupDir, "cache-renames.json"), b, 0o644)
+}
+
+func rollbackTokenV2(paths config.Paths) int {
+	backupDir, err := findLatestBackup(paths.DataDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "找不到 pre-token-v2 备份:", err)
+		return 1
+	}
+	if b, err := os.ReadFile(filepath.Join(backupDir, "cache-renames.json")); err == nil {
+		var pairs []migrate.FileRename
+		if json.Unmarshal(b, &pairs) == nil {
+			restored, ferrs := migrate.RollbackFileRenames(pairs)
+			for _, e := range ferrs {
+				fmt.Fprintln(os.Stderr, "缓存文件回滚警告:", e)
+			}
+			fmt.Printf("缓存文件回滚: %d 个\n", restored)
+		}
+	}
+	// 先删除当前 WAL/SHM，避免旧 WAL 覆盖恢复后的主库。
+	for _, suffix := range []string{"-wal", "-shm"} {
+		_ = os.Remove(filepath.Join(paths.DataDir, "data.db"+suffix))
+	}
+	for _, name := range []string{"data.db", "data.db-wal", "data.db-shm", "ledger.csv"} {
+		src := filepath.Join(backupDir, name)
+		if !fileExists(src) {
+			continue
+		}
+		if err := copyFile(src, filepath.Join(paths.DataDir, name)); err != nil {
+			fmt.Fprintf(os.Stderr, "恢复 %s 失败: %v\n", name, err)
+			return 1
+		}
+	}
+	fmt.Println("已回滚最近一次 token-v2 迁移:", backupDir)
+	fmt.Println("请确认 Reelkeep 已关闭后再重新打开项目。")
+	return 0
+}
+
+func findLatestBackup(dataDir string) (string, error) {
+	dir := filepath.Join(dataDir, "backups")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), "pre-token-v2-") {
+			names = append(names, e.Name())
+		}
+	}
+	if len(names) == 0 {
+		return "", fmt.Errorf("没有 pre-token-v2-* 备份")
+	}
+	sort.Strings(names)
+	return filepath.Join(dir, names[len(names)-1]), nil
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
 }
 
 func openDBCopy(dbPath string) (*store.Store, func(), error) {

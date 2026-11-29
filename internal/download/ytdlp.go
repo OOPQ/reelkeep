@@ -67,19 +67,22 @@ func (m *Manager) runYtDlp(ctx context.Context, t *Task) error {
 	if js := ytdlp.FindJSRuntime(settings.YtDlpJSRuntime); js != "" {
 		cmd.JsRuntimes(js)
 	}
-	for k, v := range parseHeaders(t.M.Headers) {
-		k = strings.TrimSpace(k)
-		v = strings.TrimSpace(v)
-		if k == "" || strings.ContainsAny(k+v, "\r\n") {
-			continue
+	addHeaders := func(c *goytdlp.Command) {
+		for k, v := range parseHeaders(t.M.Headers) {
+			k = strings.TrimSpace(k)
+			v = strings.TrimSpace(v)
+			if k == "" || strings.ContainsAny(k+v, "\r\n") {
+				continue
+			}
+			// 凭据不放进 argv（进程列表可见）；登录内容统一走 cookies.txt。
+			switch strings.ToLower(k) {
+			case "cookie", "authorization", "proxy-authorization":
+				continue
+			}
+			c.AddHeaders(k + ": " + v)
 		}
-		// 凭据不放进 argv（进程列表可见）；登录内容统一走 cookies.txt。
-		switch strings.ToLower(k) {
-		case "cookie", "authorization", "proxy-authorization":
-			continue
-		}
-		cmd.AddHeaders(k + ": " + v)
 	}
+	addHeaders(cmd)
 	// 不在命令行里塞 Cookie（进程列表可见）。登录内容统一走设置里的
 	// cookies.txt，由 yt-dlp 自己读取。
 	cmd.ProgressFunc(500*time.Millisecond, func(u goytdlp.ProgressUpdate) {
@@ -91,6 +94,34 @@ func (m *Manager) runYtDlp(ctx context.Context, t *Task) error {
 		SetEnvVar("PYTHONIOENCODING", "utf-8")
 
 	res, err := cmd.Run(ctx, page)
+	if err != nil {
+		if _, ok := goytdlp.IsParsingError(err); ok {
+			// 旧版 yt-dlp 不认识新参数：去掉 JS runtime、进度模板等，只保留最小参数集。
+			cmd = goytdlp.New().
+				SetExecutable(bin).
+				Format("bv*+ba/b").
+				MergeOutputFormat("mp4").
+				NoPlaylist().
+				IgnoreConfig().
+				NoWarnings().
+				Output(filepath.Join(tmp, "%(title).200B [%(id)s].%(ext)s"))
+			if ff := proc.FindFFmpeg(settings.FFmpeg); ff != "" {
+				cmd.FFmpegLocation(filepath.Dir(ff))
+			}
+			if proxy != "" {
+				cmd.Proxy(proxy)
+			}
+			if ck := strings.TrimSpace(settings.YtDlpCookies); ck != "" {
+				cmd.Cookies(ck)
+			}
+			addHeaders(cmd)
+			cmd.SetEnvVar("TMP", tmp).
+				SetEnvVar("TEMP", tmp).
+				SetEnvVar("TMPDIR", tmp).
+				SetEnvVar("PYTHONIOENCODING", "utf-8")
+			res, err = cmd.Run(ctx, page)
+		}
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

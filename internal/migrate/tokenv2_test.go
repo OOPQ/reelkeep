@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/OOPQ/reelkeep/internal/model"
@@ -90,9 +91,9 @@ func TestTokenV2MigrationKeepsUIDAndRelations(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(snaps, "ytdlp@abc123_1.jpg"), []byte("snap"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	renamed, ferrs := RenameTokenFiles(plan, []string{covers, thumbs}, snaps)
-	if len(ferrs) != 0 || renamed != 3 {
-		t.Fatalf("renamed=%d errs=%v", renamed, ferrs)
+	renamed, pairs, ferrs := RenameTokenFiles(plan, []string{covers, thumbs}, snaps)
+	if len(ferrs) != 0 || renamed != 3 || len(pairs) != 3 {
+		t.Fatalf("renamed=%d pairs=%d errs=%v", renamed, len(pairs), ferrs)
 	}
 	for _, dir := range []string{covers, thumbs} {
 		if _, err := os.Stat(filepath.Join(dir, "youtube@abc123.jpg")); err != nil {
@@ -101,6 +102,13 @@ func TestTokenV2MigrationKeepsUIDAndRelations(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(snaps, "youtube@abc123_1.jpg")); err != nil {
 		t.Fatalf("snapshot not renamed: %v", err)
+	}
+	restored, rerrs := RollbackFileRenames(pairs)
+	if len(rerrs) != 0 || restored != 3 {
+		t.Fatalf("restored=%d errs=%v", restored, rerrs)
+	}
+	if _, err := os.Stat(filepath.Join(covers, "ytdlp@abc123.jpg")); err != nil {
+		t.Fatalf("rollback cover failed: %v", err)
 	}
 
 	// 旧 token 仍可解析；旧行已变成 provider@nativeID。
@@ -148,6 +156,16 @@ func TestTokenV2MigrationKeepsUIDAndRelations(t *testing.T) {
 	// web token 已经是规范格式，不应被改成 host@...
 	if got := st.ResolveToken("web@deadbeef"); got != "web@deadbeef" {
 		t.Fatalf("web token changed: %q", got)
+	}
+
+	ledgerPath := filepath.Join(t.TempDir(), "ledger.csv")
+	n, err := WriteLedger(ledgerPath, st)
+	if err != nil || n != len(rows) {
+		t.Fatalf("ledger rows=%d err=%v", n, err)
+	}
+	b, err := os.ReadFile(ledgerPath)
+	if err != nil || !strings.Contains(string(b), "uid") {
+		t.Fatalf("ledger header missing uid: %v", err)
 	}
 }
 

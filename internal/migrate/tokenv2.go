@@ -177,6 +177,10 @@ func applyOne(ctx context.Context, tx *sql.Tx, c Change) error {
 
 	// 1) 记录别名。旧 token 和 lower-case 旧 token 都能解析。
 	if c.OldToken != c.NewToken {
+		// 折叠已有链：A->B 之后再写 B->C，A 直接指向 C。
+		if _, err := tx.ExecContext(ctx, `UPDATE token_aliases SET new_token=? WHERE new_token=?`, c.NewToken, c.OldToken); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO token_aliases(old_token, old_token_key, new_token, provider, native_id, created_at)
 			VALUES (?,?,?,?,?,datetime('now'))
 			ON CONFLICT(old_token) DO UPDATE SET

@@ -844,7 +844,12 @@ func taskKey(t *Task) string {
 }
 
 func (m *Manager) pathsFor(t *Task) (final, part string) {
+	// Provider 行统一放在 media/ 根目录：source 会从 ytdlp 变成 youtube 等，
+	// 但 uid 不变，文件不应该跟着 source 换目录。
 	dir := filepath.Join(m.paths.Content, sourceKey(t.M.Source))
+	if strings.EqualFold(t.M.Mode, "ytdlp") {
+		dir = m.paths.Content
+	}
 	name := strings.TrimSpace(t.M.Name)
 	if name == "" {
 		name = model.MediaUID(t.M.Source, t.M.SourceID, t.M.Token) + ".mp4"

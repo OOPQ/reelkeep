@@ -23,6 +23,9 @@
 - `items.uid` 改为不可变：`backfillUIDs`/`UpsertRows` 只补空值，不再随 token/source 变化重算
 - 新增 `token_aliases` 与 `deleted_tokens.uid`；旧 token 可继续打开，合集/标签/下载任务按 uid 保持关联
 - 新增 `reelkeep migrate token-v2 --project <dir> [--apply]`：dry-run 在数据库副本上执行，apply 前自动备份
+- 新增 `--rollback`：恢复最近一次 pre-token-v2 数据库/ledger，并按记录反向改名缓存文件
+- token alias 支持多跳解析；写新别名时自动折叠已有链
+- 迁移完成后重写 `ledger.csv`（含 uid），回滚时一并恢复
 - 下载任务、链接候选、封面任务、删除记录、审计、种子文件同步迁移
 - `ledger.csv` 末尾追加 `uid` 列；`/api/rows` 行对象也带 `uid`
 - token 迁移同步重命名封面/缩略图/快照缓存文件，避免换 token 后旧封面丢失
@@ -30,11 +33,17 @@
 
 ### 链接解析
 - 解析/下载改用 [go-ytdlp](https://github.com/lrstanley/go-ytdlp)：参数、`--dump-json` 输出和进度回调由库维护，格式选择交给 yt-dlp（`bv*+ba/b` + `requested_formats`），不再自己给格式打分
-- 热门站修复：自动检测 Deno/Bun/Node 并传 `--js-runtimes`；旧版 yt-dlp 不认该参数时自动去掉重试
+- 热门站修复：自动检测 Deno/Bun/Node 并传 `--js-runtimes`；旧版 yt-dlp 不认新参数时先去掉 JS runtime，再退到最小参数集重试
+- Provider 行提前暴露 `availability` / `has_drm` / `live_status`；DRM 视频直接拒绝
+- 列表源支持有界并发详情、已知 token 跳过详情；列表源失败单条不拖垮整轮
+- Provider 媒体文件统一放 `media/` 根目录，不随 source 从 ytdlp 改成 youtube 而换目录
+- 源管理页可点击列表源直接抓 3 条测试
+- deprecated 源在显式抓取时也会被拒绝，不再只是隐藏
 - 新增「yt-dlp Cookie 文件」设置：只保存 cookies.txt 路径，Reelkeep 不读取内容、不使用浏览器 Cookie；YouTube 年龄限制/Bilibili 高清等登录内容可用
 - 新增可选 yt-dlp 解析：设置里填写路径或自动下载（GitHub Release + SHA256 校验）
-- 未匹配内置源时优先 yt-dlp，失败回退网页解析；链接窗口可勾选「强制用 yt-dlp 解析」
-- 有音视频合一直链时交给现有下载器；分离音视频由 yt-dlp + ffmpeg 合并为 mp4
+- 链接抓取全自动路由：已安装源优先，失败自动重试 yt-dlp / 网页解析；界面不再让用户选择解析引擎
+- Provider 行统一走 yt-dlp 下载，不再把会过期的签名直链写进台账
+- 有音视频合一直链时交给现有下载器（Legacy 行）；Provider 行由 yt-dlp + ffmpeg 合并/下载
 - 下载队列显示 yt-dlp 任务进度；刷新地址会保留本地文件绑定/评分/状态
 - 自动下载/解析跟随 Windows 系统代理，修复 GitHub Release 直连超时
 - 网页解析静态 HTML 里找不到 `m3u8/mp4`（地址由 JS 生成、被 Cloudflare 挑战、播放器是 iframe）时，自动用本机 Chrome/Edge 渲染页面并截获网络请求，取出真正的播放地址；`REELKEEP_NO_BROWSER=1` 可关闭

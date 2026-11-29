@@ -51,13 +51,21 @@ pektino@12345
 - `local@` / `torrent@` / `magnet@` 保持
 - 更新 items、合集、标签、下载任务、链接候选、封面任务、删除记录、审计、种子文件
 - 重命名 `cache/covers`、`cache/thumbs`、`data/snapshots` 里按旧 token 命名的文件
-- 写 `token_aliases`
+- 写 `token_aliases`，并重写 `ledger.csv`
 
 ## 回滚
 
-迁移前已复制 `data\backups\pre-token-v2-<时间>\data.db*`。  
-回滚 = 关闭应用，把该目录的 `data.db*` 覆盖回 `data\`。  
-`token_aliases` 保留旧 token 解析，但不会自动反向改回。
+```powershell
+.\reelkeep.exe migrate token-v2 --project D:\Reelkeep\demo --rollback
+```
+
+会恢复最近一次 `data\backups\pre-token-v2-*` 里的：
+
+- `data.db` / WAL / SHM
+- `ledger.csv`
+- `cache-renames.json` 记录的封面/缩略图/快照改名
+
+回滚前请先关闭 Reelkeep。
 
 ## 后续阶段
 

@@ -47,6 +47,28 @@ func TestListSourceAdapter(t *testing.T) {
 	}
 }
 
+func TestListSourceAdapterSkipsKnownDetail(t *testing.T) {
+	ls := &LegacyList{Src: &fakeListSource{rows: []model.Row{
+		{Source: "youtube", SourceID: "a", PageURL: "https://youtu.be/a"},
+		{Source: "youtube", SourceID: "b", PageURL: "https://youtu.be/b"},
+	}}, Key: "list", Name: "List", ProviderID: "youtube"}
+	detail := &fakeDetailer{
+		rows: map[string]model.Row{"https://youtu.be/b": {Token: "youtube@b", Source: "youtube", SourceID: "b"}},
+		fail: map[string]bool{"https://youtu.be/a": true},
+	}
+	adapter := &ListSourceAdapter{List: ls, Detail: detail}
+	var rows []model.Row
+	if err := adapter.Scrape(context.Background(), ScrapeRequest{KnownTokens: map[string]bool{"youtube@a": true}}, func(r model.Row) error {
+		rows = append(rows, r)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Token != "youtube@a" || rows[0].URL != "https://youtu.be/a" || rows[0].DownloadKind != "ytdlp" {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
 func TestListSourceAdapterSkipsBadDetail(t *testing.T) {
 	ls := &LegacyList{Src: &fakeListSource{rows: []model.Row{
 		{Source: "youtube", SourceID: "a", PageURL: "https://youtu.be/a"},

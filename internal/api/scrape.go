@@ -377,6 +377,10 @@ func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 		bad(w, "未知源："+body.Source)
 		return
 	}
+	if m.Deprecated {
+		bad(w, "源已退役："+body.Source+"；请改用 Provider 或列表源")
+		return
+	}
 	if !hasCap(m.Capabilities, "scrape") {
 		bad(w, "源 "+body.Source+" 不支持抓取")
 		return
@@ -448,6 +452,7 @@ func (s *Server) runScrape(ctx context.Context, j *scrapeJob, src source.Source,
 		known = make(map[string]bool, len(s.rows))
 		for i := range s.rows {
 			if s.rows[i].LastSeen >= cutoff {
+				known[s.rows[i].Token] = true
 				known[strings.ToLower(s.rows[i].Token)] = true
 			}
 		}
@@ -511,6 +516,40 @@ func (s *Server) runScrape(ctx context.Context, j *scrapeJob, src source.Source,
 	s.logbuf.Add("scrape", fmt.Sprintf("%s 抓取完成：新增 %d，更新 %d", j.Source, added, updated))
 }
 
+// scrapeTarget 自动选择解析方式：源包/旧源优先，失败且没有产出时自动回退 yt-dlp。
+// 用户不需要在界面上选择解析引擎。
+func (s *Server) scrapeTarget(ctx context.Context, target linkTarget) (rows []model.Row, playlistName string, usedFallback bool, err error) {
+	if usePlaylistScraper(target.Scraper) {
+		rows, playlistName, err = target.Scraper.(source.PlaylistScraper).ScrapePlaylist(ctx, target.URL)
+	} else {
+		var row model.Row
+		row, err = target.Scraper.ScrapeURL(ctx, target.URL)
+		if err == nil {
+			rows = []model.Row{row}
+		}
+	}
+	if err == nil || len(rows) > 0 {
+		return rows, playlistName, false, err
+	}
+	if target.Source == "other" || target.Source == "ytdlp" {
+		return rows, playlistName, false, err
+	}
+	ys, ok := s.reg.Get("ytdlp")
+	if !ok {
+		return rows, playlistName, false, err
+	}
+	us, ok := ys.(source.URLScraper)
+	if !ok {
+		return rows, playlistName, false, err
+	}
+	row, yerr := us.ScrapeURL(ctx, target.URL)
+	if yerr != nil {
+		return rows, playlistName, false, err
+	}
+	s.logbuf.Add("scrape", "源解析失败，已自动用 yt-dlp 重试: "+target.URL)
+	return []model.Row{row}, "", true, nil
+}
+
 // usePlaylistScraper 判断链接抓取是否该走「播放清单」解析：
 // 规则源只有在源包里写了 playlist 段才算支持（否则按单条链接处理）。
 func usePlaylistScraper(us source.URLScraper) bool {
@@ -556,6 +595,9 @@ func (s *Server) resolveLinkTargets(urls []string, explicit string) ([]linkTarge
 		if srcKey == "" {
 			srcKey, src, ok = s.pickLinkSource(raw)
 		} else {
+			if m, found := s.reg.Manifest(srcKey); found && m.Deprecated {
+				return nil, "", fmt.Errorf("链接 %s：源 %s 已退役", raw, srcKey)
+			}
 			src, ok = s.reg.Get(srcKey)
 		}
 		if !ok {
@@ -762,6 +804,7 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 	// 去重索引只在预览开始时快照一次；预览不持有写锁。
 	s.mu.RLock()
 	byToken := make(map[string]string, len(s.rows))
+	byTokenLower := make(map[string]string, len(s.rows))
 	byUID := make(map[string]string, len(s.rows))
 	byURL := make(map[string]string, len(s.rows)*2)
 	for i := range s.rows {
@@ -770,7 +813,8 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if row.Token != "" {
-			byToken[strings.ToLower(row.Token)] = row.Token
+			byToken[row.Token] = row.Token
+			byTokenLower[strings.ToLower(row.Token)] = row.Token
 		}
 		if uid := model.MediaUID(row.Source, row.SourceID, row.Token); uid != "" {
 			byUID[strings.ToLower(uid)] = row.Token
@@ -806,18 +850,14 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			item := linkPreviewItem{URL: target.URL, Source: target.Source}
-			var row model.Row
-			var err error
+			rows, _, _, err := s.scrapeTarget(ctx, target)
 			if usePlaylistScraper(target.Scraper) {
-				var rows []model.Row
-				rows, _, err = target.Scraper.(source.PlaylistScraper).ScrapePlaylist(ctx, target.URL)
 				item.Playlist = true
 				item.PlaylistCount = len(rows)
-				if len(rows) > 0 {
-					row = rows[0]
-				}
-			} else {
-				row, err = target.Scraper.ScrapeURL(ctx, target.URL)
+			}
+			var row model.Row
+			if len(rows) > 0 {
+				row = rows[0]
 			}
 			if err != nil {
 				item.Error = err.Error()
@@ -837,7 +877,11 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 				item.Source = row.Source
 			}
 			// 只以第一条做重复判断；清单由后续 /api/scrape 统一入库。
-			if tk, ok := byToken[strings.ToLower(row.Token)]; ok {
+			tk, tokenOK := byToken[row.Token]
+			if !tokenOK {
+				tk, tokenOK = byTokenLower[strings.ToLower(row.Token)]
+			}
+			if tokenOK {
 				item.Duplicate, item.DuplicateToken = true, tk
 			} else if uid := model.MediaUID(row.Source, row.SourceID, row.Token); uid != "" {
 				if tk, ok := byUID[strings.ToLower(uid)]; ok {
@@ -941,22 +985,13 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 			return
 		}
 		j.logf("[%d/%d] %s", i+1, len(targets), target.URL)
-		var got []model.Row
-		playlistName := ""
-		var err error
 		// 单条链接最多解析 3 分钟：某个站点一直不返回时不能把整批任务挂死。
 		linkCtx, linkCancel := context.WithTimeout(ctx, 3*time.Minute)
-		// 只有源包真的声明了 playlist 段才走清单抓取，否则按单条链接处理。
-		if usePlaylistScraper(target.Scraper) {
-			got, playlistName, err = target.Scraper.(source.PlaylistScraper).ScrapePlaylist(linkCtx, target.URL)
-		} else {
-			var row model.Row
-			row, err = target.Scraper.ScrapeURL(linkCtx, target.URL)
-			if err == nil {
-				got = []model.Row{row}
-			}
-		}
+		got, playlistName, usedFallback, err := s.scrapeTarget(linkCtx, target)
 		linkCancel()
+		if usedFallback {
+			j.logf("源解析失败，已自动用 yt-dlp 重试: %s", target.URL)
+		}
 		if err != nil {
 			failures++
 			failedURLs = append(failedURLs, target.URL)
@@ -979,7 +1014,7 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 			}
 			j.logf("使用预览里选定的播放地址: %s", pick)
 		}
-		if s.srcMgr != nil {
+		if !usedFallback && s.srcMgr != nil {
 			s.srcMgr.RecordResult(target.Source, nil)
 		}
 		rows = append(rows, got...)

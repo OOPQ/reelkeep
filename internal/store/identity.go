@@ -64,11 +64,15 @@ func (s *Store) backfillDeletedUIDs() error {
 }
 
 // EnsureTokenAlias 记录旧 token 到新 token 的映射。old==new 时忽略。
+// 写入时会折叠已有链（A->B 之后再写 B->C，会把 A 直接改成 C）。
 func (s *Store) EnsureTokenAlias(oldToken, newToken, provider, nativeID string) error {
-	oldToken = strings.TrimSpace(oldToken)
-	newToken = strings.TrimSpace(newToken)
+	oldToken = s.ResolveToken(strings.TrimSpace(oldToken))
+	newToken = s.ResolveToken(strings.TrimSpace(newToken))
 	if oldToken == "" || newToken == "" || oldToken == newToken {
 		return nil
+	}
+	if _, err := s.db.Exec(`UPDATE token_aliases SET new_token=? WHERE new_token=?`, newToken, oldToken); err != nil {
+		return err
 	}
 	_, err := s.db.Exec(`INSERT INTO token_aliases(old_token, old_token_key, new_token, provider, native_id, created_at)
 		VALUES (?,?,?,?,?,?)
@@ -82,18 +86,29 @@ func (s *Store) EnsureTokenAlias(oldToken, newToken, provider, nativeID string) 
 }
 
 // ResolveToken 把旧 token 解析成当前规范 token；没有别名时原样返回。
+// 支持多跳别名（A->B, B->C => A->C），最多 8 跳并检测环。
 func (s *Store) ResolveToken(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
 	}
-	var next string
-	err := s.db.QueryRow(`SELECT new_token FROM token_aliases
-		WHERE old_token = ? OR old_token_key = ? LIMIT 1`, raw, strings.ToLower(raw)).Scan(&next)
-	if err == nil && strings.TrimSpace(next) != "" {
-		return strings.TrimSpace(next)
+	cur := raw
+	seen := map[string]bool{cur: true}
+	for i := 0; i < 8; i++ {
+		var next string
+		err := s.db.QueryRow(`SELECT new_token FROM token_aliases
+			WHERE old_token = ? OR old_token_key = ? LIMIT 1`, cur, strings.ToLower(cur)).Scan(&next)
+		next = strings.TrimSpace(next)
+		if err != nil || next == "" {
+			break
+		}
+		if seen[next] {
+			break // 坏数据成环：停在当前 token，避免死循环
+		}
+		seen[next] = true
+		cur = next
 	}
-	return raw
+	return cur
 }
 
 // ResolveTokens 批量解析并去重，保持原顺序。

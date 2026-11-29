@@ -7,6 +7,26 @@ import (
 	"github.com/OOPQ/reelkeep/internal/model"
 )
 
+func TestTokenAliasChainCollapses(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.EnsureTokenAlias("a@1", "b@1", "b", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsureTokenAlias("b@1", "c@1", "c", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.ResolveToken("a@1"); got != "c@1" {
+		t.Fatalf("chain resolve = %q", got)
+	}
+	if got := st.ResolveToken("b@1"); got != "c@1" {
+		t.Fatalf("second resolve = %q", got)
+	}
+}
+
 func TestLoadRowsAndGetRowExposeUID(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
 	if err != nil {

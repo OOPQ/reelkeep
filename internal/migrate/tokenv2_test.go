@@ -105,7 +105,8 @@ func TestTokenV2MigrationKeepsUIDAndRelations(t *testing.T) {
 		t.Fatalf("tag tokens = %v, err=%v", tagTokens, err)
 	}
 	tasks, err := st.LoadTasks()
-	if err != nil || len(tasks) != 1 || tasks[0].Token != "youtube@abc123" {
+	if err != nil || len(tasks) != 1 || tasks[0].Token != "youtube@abc123" ||
+		tasks[0].Source != "youtube" || tasks[0].SourceID != "abc123" {
 		t.Fatalf("tasks = %+v, err=%v", tasks, err)
 	}
 

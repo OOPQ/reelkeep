@@ -211,14 +211,17 @@ func applyOne(ctx context.Context, tx *sql.Tx, c Change) error {
 		}
 	}
 
-	// 4) 单 token 主键的表：目标已存在时保留目标，否则改名。
-	if err := renameSingleToken(ctx, tx, "download_tasks", c.OldToken, c.NewToken); err != nil {
+	// 4) 下载任务同时更新 source/source_id，避免 token 变了但来源还是 ytdlp。
+	if err := renameDownloadTask(ctx, tx, c); err != nil {
 		return err
 	}
 	if err := renameSingleToken(ctx, tx, "cover_tasks", c.OldToken, c.NewToken); err != nil {
 		return err
 	}
 	if err := renameSingleToken(ctx, tx, "deleted_tokens", c.OldToken, c.NewToken); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE deleted_tokens SET source=? WHERE token=?`, c.Provider, c.NewToken); err != nil {
 		return err
 	}
 
@@ -233,7 +236,26 @@ func applyOne(ctx context.Context, tx *sql.Tx, c Change) error {
 			return err
 		}
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE link_candidates SET source=? WHERE token=?`, c.Provider, c.NewToken); err != nil {
+		return err
+	}
 	return nil
+}
+
+func renameDownloadTask(ctx context.Context, tx *sql.Tx, c Change) error {
+	var n int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM download_tasks WHERE token=?", c.NewToken).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM download_tasks WHERE token=?", c.OldToken); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "UPDATE download_tasks SET source=?, source_id=? WHERE token=?", c.Provider, c.NativeID, c.NewToken)
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE download_tasks SET token=?, source=?, source_id=? WHERE token=?", c.NewToken, c.Provider, c.NativeID, c.OldToken)
+	return err
 }
 
 func renameSingleToken(ctx context.Context, tx *sql.Tx, table, oldToken, newToken string) error {

@@ -1,1 +1,0 @@
-import{t as e}from"./badge-C_BJBplR.js";import{S as t}from"./api-DKhoHI8l.js";import{n}from"./index-CBaIXh7b.js";var r=n();function i({status:n}){let i=t(n);return(0,r.jsx)(e,{tone:i.tone,children:i.label})}export{i as t};

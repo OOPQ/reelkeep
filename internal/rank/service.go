@@ -34,7 +34,7 @@ type ChartInfo struct {
 	Latest      *model.RankSnapshot `json:"latest,omitempty"`
 	Providers   []string            `json:"providers,omitempty"`
 	SourceLabel string              `json:"sourceLabel,omitempty"`
-	// PageURL 是给人看的榜单页面；由 api 层按引擎/源包推导，不写入数据库。
+	// PageURL 是给人看的榜单页面；由 api 层按引擎/解析器推导，不写入数据库。
 	PageURL string `json:"pageUrl,omitempty"`
 }
 
@@ -334,6 +334,33 @@ func (s *Service) ClearSnapshots(chartID string) error {
 
 func (s *Service) SetSourceCharts(sourceID string, enabled *bool, hidden *bool) error {
 	return s.st.UpdateSourceCharts(sourceID, enabled, hidden)
+}
+
+// DisableMissingSourceCharts 停用引用了已不存在解析器的榜单，保留快照供用户查看/删除。
+func (s *Service) DisableMissingSourceCharts(allowedIDs []string) (int, error) {
+	allowed := make(map[string]bool, len(allowedIDs))
+	for _, id := range allowedIDs {
+		allowed[strings.ToLower(strings.TrimSpace(id))] = true
+	}
+	charts, err := s.st.ListRankCharts()
+	if err != nil {
+		return 0, err
+	}
+	disabled := 0
+	for _, c := range charts {
+		if !strings.EqualFold(c.Engine, "rule") || c.SourceID == "" || allowed[strings.ToLower(c.SourceID)] {
+			continue
+		}
+		if !c.Enabled {
+			continue
+		}
+		c.Enabled = false
+		if err := s.st.SaveRankChart(c); err != nil {
+			return disabled, err
+		}
+		disabled++
+	}
+	return disabled, nil
 }
 
 func (s *Service) SetSourceChartsVisible(sourceID string, keys []string, hidden bool) error {

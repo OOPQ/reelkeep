@@ -49,7 +49,7 @@ func looksLikeChallenge(status int, body []byte) bool {
 	return false
 }
 
-// Fetcher 是源包唯一允许的网络入口。
+// Fetcher 是解析器唯一允许的网络入口。
 type Fetcher interface {
 	Get(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error)
 }
@@ -95,7 +95,7 @@ func (f *HTTPFetcher) pkgID() string {
 // SetCookieProvider 注入登录 Cookie 提供者（来自加密凭据存储）。
 func (f *HTTPFetcher) SetCookieProvider(fn func() string) { f.cookieFn = fn }
 
-// NewHTTPFetcher 按源包构建抓取器。proxyFn 返回显式代理（空表示不指定）。
+// NewHTTPFetcher 按解析器定义构建抓取器。proxyFn 返回显式代理（空表示不指定）。
 func NewHTTPFetcher(p *Package, proxyFn func() string) (*HTTPFetcher, error) {
 	u, err := url.Parse(p.BaseURL)
 	if err != nil || u.Hostname() == "" {
@@ -325,7 +325,7 @@ func (f *HTTPFetcher) browserFallback(ctx context.Context, u *url.URL, headers m
 	return b, nil
 }
 
-// rateLimit 取源包声明的同域最小请求间隔（默认 200ms，最低 20ms）。
+// rateLimit 取解析器声明的同域最小请求间隔（默认 200ms，最低 20ms）。
 func rateLimit(p *Package) time.Duration {
 	ms := p.Defaults.RateLimitMs
 	if ms <= 0 {
@@ -476,7 +476,7 @@ func readBody(r io.Reader, maxBytes int64) ([]byte, error) {
 	}
 }
 
-// FixtureFetcher 用本地样本回放，供 `source test --fixture-*` 与单元测试使用。
+// FixtureFetcher 用本地样本回放，供单元测试使用。
 type FixtureFetcher struct {
 	ListURL string
 	List    []byte

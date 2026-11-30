@@ -20,7 +20,8 @@ var version = "0.1.0-dev"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "source" {
-		os.Exit(runSourceCommand(os.Args[2:]))
+		fmt.Fprintln(os.Stderr, "source 子命令已移除：内置解析器随程序编译，不再支持导入外部源包")
+		os.Exit(2)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "migrate" {
 		os.Exit(runMigrateCommand(os.Args[2:]))

@@ -133,10 +133,10 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | POST | `/api/inbox/apply` | 将待入库项写入台账 |
 | POST | `/api/inbox/status` | 恢复/忽略/标记失败 |
 | DELETE | `/api/inbox/items` | 删除待入库项 |
-| GET | `/api/sources` | 源列表摘要（不是完整源包） |
+| GET | `/api/sources` | 内置解析器列表摘要 |
 | GET | `/api/list-sources` | v2 列表源摘要（旧源以 legacy 形态出现） |
 | GET | `/api/providers` | Provider 引擎状态 + 列表源摘要 |
-| GET | `/api/charts` | 榜单定义 + 最近快照摘要；`pageUrl` 是给人看的榜单页面（yt-dlp/源包推导，B站回退到排行榜总页） |
+| GET | `/api/charts` | 榜单定义 + 最近快照摘要；`pageUrl` 是给人看的榜单页面（yt-dlp/内置解析器推导，B站回退到排行榜总页） |
 | GET | `/api/platforms?q=&offset=&limit=&installed=1` | 产品级全量平台目录；`installed=1` 只看已引入 |
 | POST | `/api/platforms/{id}/install` | 引入平台；chart 模式创建默认榜单，link 模式只启用链接 |
 | DELETE | `/api/platforms/{id}` | 取消平台引入标记，不删除已有榜单 |
@@ -154,17 +154,9 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | POST | `/api/charts/{id}/stage` | 把最新快照前 N 条加入待入库 |
 | POST | `/api/charts/{id}/import` | `/stage` 的兼容别名（不再直接写 items） |
 | POST | `/api/charts/{id}/inbox` | 把单条榜单条目加入待入库 |
-| GET | `/api/sources/package?id=` | 完整源包 JSON |
-| POST | `/api/sources/import` | 导入/校验声明式 JSON；内置源 ID 拒绝覆盖 |
-| POST | `/api/sources/import-rkx` | 实验：导入原生 Extractor 包（默认 UI 不提供入口） |
-| POST | `/api/sources/import-zip` | 导入包含多个 JSON 源包的 zip |
-| POST | `/api/sources/enable` | 启用/禁用 |
-| POST | `/api/sources/remove` | 删除外部源；内置源拒绝 |
-| POST | `/api/sources/restore` | 恢复上一版 `.bak` |
-| GET | `/api/sources/versions?id=` | 原生 Extractor 已解包版本 |
-| POST | `/api/sources/rollback` | 回滚到指定原生版本（不删快照） |
-| GET | `/api/sources/export?id=` | 导出源包；内置源只读导出 |
+| POST | `/api/sources/enable` | 启用/禁用内置解析器 |
 | POST | `/api/sources/test` | 抓取预览 |
+| POST | `/api/sources/test-all` | 测试内置解析器的全部榜单 |
 | GET/POST | `/api/sources/auth*` | 手动 Cookie / 状态 / 测试 |
 | GET | `/api/ytdlp` | 本机 yt-dlp 是否可用、路径、版本、检测到的 JS runtime |
 | POST | `/api/ytdlp/install` | 下载并校验 yt-dlp 到工具目录 |
@@ -173,7 +165,7 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | GET | `/api/diagnostics/scrape` | 抓取诊断列表 |
 | GET | `/api/diagnostics/scrape/file?run=&name=` | 诊断文件 |
 
-`/api/sources` 的内置源返回 `origin: "builtin"`、`path: ""`；可与外部源一起测试/启用，但不能删除或覆盖。
+`/api/sources` 只返回随程序编译的内置解析器（`origin: "builtin"`），支持测试、启用/禁用和登录凭据；不再提供导入、导出、删除、版本回滚或在线索引端点。
 
 ### 查重
 

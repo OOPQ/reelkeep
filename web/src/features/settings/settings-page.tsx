@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -33,19 +33,17 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
 import { ApiError } from '@/components/api-error'
-import { ContentSourcesPage } from './content-sources-page'
+import { BuiltinParsersCard } from './builtin-parsers-card'
 import { ToolSettingsCard } from '@/features/tools/tool-status'
 
 export function SettingsPage() {
   const qc = useQueryClient()
-  const [searchParams] = useSearchParams()
   const { data, isLoading, refetch, isFetching, error } = useAppState(5_000)
   const density = useUiStore(s => s.density)
   const setDensity = useUiStore(s => s.setDensity)
   const longPressRate = useUiStore(s => s.longPressRate)
   const setLongPressRate = useUiStore(s => s.setLongPressRate)
   const [proxy, setProxy] = React.useState('')
-  const [sourceIndex, setSourceIndex] = React.useState('')
   const [ytCookies, setYtCookies] = React.useState('')
   const [ytJsRuntime, setYtJsRuntime] = React.useState('')
   const [ytHandoff, setYtHandoff] = React.useState(true)
@@ -127,7 +125,6 @@ export function SettingsPage() {
   React.useEffect(() => {
     if (!data?.settings) return
     setProxy(data.settings.proxy || '')
-    setSourceIndex(data.settings.sourceIndexUrl || '')
     setYtCookies(data.settings.ytDlpCookies || '')
     setYtJsRuntime(data.settings.ytDlpJsRuntime || '')
     setYtHandoff(data.settings.ytDlpHandoff !== false)
@@ -261,7 +258,6 @@ export function SettingsPage() {
         retryDelay: Number(retryDelay) || 1,
         httpLimitKB: Number(httpLimit) || 0,
         czkawkaPath: czkawka.trim(),
-        sourceIndexUrl: sourceIndex.trim(),
       }
       const r = await post<{ ok: boolean; error?: string }>('/api/config', payload)
       if (!r.ok) throw new Error(r.error || '保存失败')
@@ -347,19 +343,10 @@ export function SettingsPage() {
   const metrics = data?.metrics as { total?: number; avgMs?: number; maxMs?: number; maxPath?: string; uptime?: number; slow?: Array<{ path?: string; ms?: number }>; clientErrors?: Array<{ t?: string; msg?: string }> } | undefined
   const logs = (data?.log as Array<{ time?: string; kind?: string; message?: string }> | undefined) || []
 
-  if (searchParams.get('tab') === 'sources') {
-    return <ContentSourcesPage />
-  }
-
   return (
     <div className="grid gap-3 p-4 min-[1100px]:grid-cols-2">
-      <div className="flex min-[1100px]:col-span-2 items-center justify-between rounded-[10px] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2">
-        <div className="text-[10px] text-[color:var(--muted)]">平台、源包和 Extractor 已移到「内容源」。</div>
-        <Link to="/settings?tab=sources" className="text-[10px] font-medium text-[color:var(--primary-2)] hover:underline">
-          打开内容源 →
-        </Link>
-      </div>
       <ToolSettingsCard />
+      <BuiltinParsersCard />
       <Card className="p-4">
         <SectionTitle icon={FolderOpen} title="当前项目" sub="数据与媒体都在这个文件夹里" />
         <div className="mt-3 space-y-2">
@@ -421,10 +408,6 @@ export function SettingsPage() {
         <div className="mt-3 space-y-2.5">
           <Field label="代理">
             <Input value={proxy} onChange={e => setProxy(e.target.value)} placeholder="http://127.0.0.1:7890（留空 = 系统代理）" />
-          </Field>
-          <Field label="源索引地址">
-            <Input value={sourceIndex} onChange={e => setSourceIndex(e.target.value)} placeholder="https://…/sources/index.json（留空 = 内置默认）" />
-            <div className="mt-1 text-[9px] text-[color:var(--subtle)]">「源管理 → 可用源」从这个 JSON 读取可安装/可更新的源包。</div>
           </Field>
           <Field label="热门站解析">
             <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-2">

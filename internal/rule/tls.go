@@ -14,7 +14,7 @@ import (
 	"github.com/bogdanfinn/tls-client/profiles"
 )
 
-// 可用的 TLS 指纹名字（源包 defaults.tlsProfile）。
+// 可用的 TLS 指纹名字（解析器 defaults.tlsProfile）。
 func profileByName(name string) (profiles.ClientProfile, bool) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "chrome":

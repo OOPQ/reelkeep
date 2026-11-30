@@ -71,6 +71,7 @@ const PAGE_META: Record<string, { kicker: string; title: string }> = {
   '/history': { kicker: 'HISTORY', title: '浏览历史' },
   '/queue': { kicker: 'QUEUE', title: '下载队列' },
   '/charts': { kicker: 'CHARTS', title: '热门榜单' },
+  '/platforms': { kicker: 'PLATFORMS', title: '平台管理' },
   '/inbox': { kicker: 'INBOX', title: '待入库' },
   '/collections': { kicker: 'COLLECTIONS', title: '合集' },
   '/tags': { kicker: 'TAGS', title: '标签' },

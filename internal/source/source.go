@@ -36,7 +36,7 @@ type Rank struct {
 	Path  string `json:"path,omitempty"`
 }
 
-// Manifest 是 sources.json / 导入源包对外暴露的一份描述（/api/state 的 sources 字段）。
+// Manifest 是 sources.json / 内置解析器对外暴露的一份描述（/api/state 的 sources 字段）。
 type Manifest struct {
 	Key           string   `json:"key"`
 	Name          string   `json:"name"`
@@ -81,7 +81,7 @@ type ScrapeRequest struct {
 	Progress    func(phase string, done, total int)
 	// KnownTokens 里的 token 视为「最近抓过」，跳过详情页，只保留列表字段。
 	KnownTokens map[string]bool
-	// DetailWorkers 覆盖源包里的详情并发数（0 = 用源包默认）。
+	// DetailWorkers 覆盖解析器里的详情并发数（0 = 用解析器默认）。
 	DetailWorkers int
 }
 
@@ -136,7 +136,7 @@ type PlaylistScraper interface {
 	ScrapePlaylist(ctx context.Context, rawURL string) (rows []model.Row, name string, err error)
 }
 
-// PlaylistSupporter 由「声明式实现」提供：只有源包真的写了 playlist 段才算支持，
+// PlaylistSupporter 由「声明式实现」提供：只有解析器真的写了 playlist 段才算支持，
 // 否则走普通的单条链接抓取。
 type PlaylistSupporter interface {
 	SupportsPlaylist() bool
@@ -283,7 +283,7 @@ func (r *Registry) RegisterList(id string, ctor func() ListSource) {
 	r.listCtors[strings.ToLower(id)] = ctor
 }
 
-// AddList 挂载一个运行时列表源（后续可从源包/插件加载）。
+// AddList 挂载一个运行时列表源。
 func (r *Registry) AddList(id string, ls ListSource) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -300,7 +300,7 @@ func (r *Registry) RemoveList(id string) {
 	delete(r.listDyn, strings.ToLower(id))
 }
 
-// GetList 按 id 取列表源；没有 v2 实现时，把已启用的旧源包装成 LegacyList。
+// GetList 按 id 取列表源；没有 v2 实现时，把已启用的通用源包装成 LegacyList。
 func (r *Registry) GetList(id string) (ListSource, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -343,15 +343,14 @@ func (r *Registry) GetList(id string) (ListSource, bool) {
 }
 
 // ListSources 返回所有可作为榜单/列表使用的已启用源。
-// 配置清单里的内置源和运行时导入的源走同一套判定，避免只有某种 runtime
-// 能出现在榜单目录里。同 id 的导入源覆盖内置清单。
+// 配置清单里的通用源和运行时挂载的内置解析器走同一套判定。
 func (r *Registry) ListSources() []ListSourceInfo {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	out := make([]ListSourceInfo, 0, len(r.manifests)+len(r.extra)+len(r.listCtors)+len(r.listDyn))
 	seen := make(map[string]bool, len(r.manifests)+len(r.extra))
 
-	// 导入源覆盖同名内置清单，和 Enabled() 的合并规则保持一致。
+	// 运行时挂载的解析器覆盖同名配置清单，和 Enabled() 的合并规则保持一致。
 	imported := make(map[string]Manifest, len(r.extra))
 	for _, m := range r.extra {
 		imported[m.Key] = m
@@ -459,7 +458,7 @@ func contains(list []string, want string) bool {
 	return false
 }
 
-// Add 挂载一个运行时加载的源（外部源包）。同一 id 会覆盖。
+// Add 挂载一个运行时解析器（内置解析器）。同一 id 会覆盖。
 func (r *Registry) Add(m Manifest, src Source) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -504,8 +503,7 @@ func sourceRank(key string) int {
 	}
 }
 
-// Enabled 返回已启用的源（内置 + 导入，按 order 排序）。
-// 同 id 的导入源会覆盖内置清单，避免界面上出现两条同名源。
+// Enabled 返回已启用的源（通用源 + 内置解析器，按 order 排序）。
 func (r *Registry) Enabled() []Manifest {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -537,15 +535,7 @@ func (r *Registry) Enabled() []Manifest {
 	return all
 }
 
-// HasBuiltin 判断是否有同 id 的原生实现（用于导入时的冲突检查）。
-func (r *Registry) HasBuiltin(id string) bool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	_, ok := r.ctors[strings.ToLower(id)]
-	return ok
-}
-
-// Get 按 id 取适配器（先内置，再导入）。
+// Get 按 id 取适配器（先构造函数，再运行时挂载）。
 func (r *Registry) Get(id string) (Source, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -559,7 +549,7 @@ func (r *Registry) Get(id string) (Source, bool) {
 	return nil, false
 }
 
-// Manifest 按 id 取清单项（导入优先，其次内置）。
+// Manifest 按 id 取清单项（运行时挂载优先，其次配置清单）。
 func (r *Registry) Manifest(id string) (Manifest, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

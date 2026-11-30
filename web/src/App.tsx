@@ -18,6 +18,7 @@ const SettingsPage = React.lazy(() => import('@/features/settings/settings-page'
 const BinPage = React.lazy(() => import('@/features/bin/bin-page').then(m => ({ default: m.BinPage })))
 const ChartsPage = React.lazy(() => import('@/features/charts/charts-page').then(m => ({ default: m.ChartsPage })))
 const DiagnosticsPage = React.lazy(() => import('@/features/diagnostics/diagnostics-page').then(m => ({ default: m.DiagnosticsPage })))
+const PlatformsPage = React.lazy(() => import('@/features/platforms/platforms-page').then(m => ({ default: m.PlatformsPage })))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -43,9 +44,9 @@ export default function App() {
               <Route path="history" element={<HistoryPage />} />
               <Route index element={<LibraryPage />} />
               <Route path="queue" element={<QueuePage />} />
-              <Route path="manage" element={<Navigate to="/settings?tab=sources" replace />} />
-              <Route path="sources" element={<Navigate to="/settings?tab=sources&sub=sources" replace />} />
-              <Route path="platforms" element={<Navigate to="/settings?tab=sources&sub=platforms" replace />} />
+              <Route path="manage" element={<Navigate to="/settings" replace />} />
+              <Route path="sources" element={<Navigate to="/settings" replace />} />
+              <Route path="platforms" element={<PlatformsPage />} />
               <Route path="charts" element={<ChartsPage />} />
               <Route path="inbox" element={<InboxPage />} />
               <Route path="collections" element={<CollectionsPage />} />

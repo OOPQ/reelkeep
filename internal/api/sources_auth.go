@@ -10,7 +10,7 @@ import (
 // handleSourceAuth 返回某个源的登录配置（不回传 Cookie 本身）。
 func (s *Server) handleSourceAuth(w http.ResponseWriter, r *http.Request) {
 	if s.srcMgr == nil {
-		bad(w, "源管理器未启用")
+		bad(w, "内置解析器未启用")
 		return
 	}
 	it, ok := s.authItem(r.URL.Query().Get("id"))
@@ -27,7 +27,7 @@ func (s *Server) handleSourceAuth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSourceAuthSave(w http.ResponseWriter, r *http.Request) {
 	if s.srcMgr == nil {
-		bad(w, "源管理器未启用")
+		bad(w, "内置解析器未启用")
 		return
 	}
 	var body struct {
@@ -59,7 +59,7 @@ func (s *Server) handleSourceAuthSave(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSourceAuthClear(w http.ResponseWriter, r *http.Request) {
 	if s.srcMgr == nil {
-		bad(w, "源管理器未启用")
+		bad(w, "内置解析器未启用")
 		return
 	}
 	var body struct {
@@ -79,7 +79,7 @@ func (s *Server) handleSourceAuthClear(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSourceAuthTest(w http.ResponseWriter, r *http.Request) {
 	if s.srcMgr == nil {
-		bad(w, "源管理器未启用")
+		bad(w, "内置解析器未启用")
 		return
 	}
 	var body struct {

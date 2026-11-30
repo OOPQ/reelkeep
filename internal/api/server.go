@@ -678,7 +678,6 @@ func (s *Server) settingsPayload() map[string]any {
 		"dedupeKeepPolicy":    cfg.DedupeKeepPolicy,
 		"dedupeProtectedDirs": cfg.DedupeProtectedDirs,
 		"dedupeReferenceOnly": cfg.DedupeReferenceOnly,
-		"sourceIndexUrl":      cfg.SourceIndexURL,
 	}
 }
 
@@ -797,23 +796,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/collections", s.handleCollectionsWrite)
 	mux.HandleFunc("POST /api/log", s.handleClientLog)
 
-	// 源管理与抓取
+	// 内置解析器与抓取
 	mux.HandleFunc("GET /api/sources", s.handleSources)
 	mux.HandleFunc("GET /api/list-sources", s.handleListSources)
 	mux.HandleFunc("GET /api/providers", s.handleProviders)
 	mux.HandleFunc("GET /api/sources/stats", s.handleSourceStats)
-	mux.HandleFunc("GET /api/sources/index", s.handleSourceIndex)
-	mux.HandleFunc("POST /api/sources/install", s.handleSourceInstall)
-	mux.HandleFunc("GET /api/sources/package", s.handleSourcePackage)
-	mux.HandleFunc("POST /api/sources/import", s.handleSourceImport)
-	mux.HandleFunc("POST /api/sources/import-zip", s.handleSourceZipImport)
-	mux.HandleFunc("POST /api/sources/import-rkx", s.handleSourceBundleImport)
 	mux.HandleFunc("POST /api/sources/enable", s.handleSourceEnable)
-	mux.HandleFunc("POST /api/sources/remove", s.handleSourceRemove)
-	mux.HandleFunc("POST /api/sources/restore", s.handleSourceRestore)
-	mux.HandleFunc("GET /api/sources/versions", s.handleSourceVersions)
-	mux.HandleFunc("POST /api/sources/rollback", s.handleSourceRollback)
-	mux.HandleFunc("GET /api/sources/export", s.handleSourceExport)
 	mux.HandleFunc("POST /api/sources/test", s.handleSourceTest)
 	mux.HandleFunc("POST /api/sources/test-all", s.handleSourceTestAll)
 	mux.HandleFunc("GET /api/sources/auth", s.handleSourceAuth)

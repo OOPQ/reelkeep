@@ -26,22 +26,6 @@ try {
 
     if (-not $Version) { $Version = (Get-Content (Join-Path $root 'VERSION') -Raw -Encoding ascii).Trim() }
 
-    function New-SourceZip {
-        $dist = Join-Path $root 'dist'
-        if (-not (Test-Path $dist)) { New-Item -ItemType Directory -Path $dist | Out-Null }
-        $tmp = Join-Path $env:TEMP ('reelkeep-sources-' + [guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path $tmp | Out-Null
-        try {
-            $index = Join-Path $root 'sources\index.json'
-            if (Test-Path $index) { Copy-Item $index $tmp -Force }
-            $zip = Join-Path $dist "reelkeep-sources-$Version.zip"
-            Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $zip -Force
-            Write-Host "packaged $zip" -ForegroundColor Green
-        } finally {
-            Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-        }
-    }
-
     if (-not (Test-Path (Join-Path $root 'web\dist\index.html'))) {
         throw 'web\dist is missing. Build the frontend first: cd web; pnpm install; pnpm build'
     }
@@ -86,7 +70,6 @@ try {
         Invoke-GoBuild -GoArgs @('build', '-trimpath', '-ldflags', "-H windowsgui $ldflags", '-o', 'reelkeep-desktop.exe', './desktop')
         $dmb = [math]::Round((Get-Item 'reelkeep-desktop.exe').Length / 1MB, 2)
         Write-Host "built reelkeep-desktop.exe ($Version, $dmb MB)" -ForegroundColor Green
-        New-SourceZip
         return
     }
 
@@ -114,7 +97,6 @@ try {
     Write-Host "building $deskName ..." -ForegroundColor Cyan
     Invoke-GoBuild -GoArgs @('build', '-trimpath', '-ldflags', "-H windowsgui $ldflags", '-o', (Join-Path $outDir $deskName), './desktop')
 
-    New-SourceZip
     Get-ChildItem $outDir -File | ForEach-Object {
         "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)
     }

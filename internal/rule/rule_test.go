@@ -25,7 +25,7 @@ func readFile(t *testing.T, name string) []byte {
 
 func loadDemo(t *testing.T) *Package {
 	t.Helper()
-	p, err := LoadFile(filepath.Join("testdata", "demo.json"))
+	p, err := Parse(readFile(t, "demo.json"))
 	if err != nil {
 		t.Fatalf("加载 demo 失败: %v", err)
 	}
@@ -34,11 +34,8 @@ func loadDemo(t *testing.T) *Package {
 
 func TestLoadAndManifest(t *testing.T) {
 	p := loadDemo(t)
-	if p.Origin() != "imported" {
-		t.Fatalf("Origin 应为 imported，实际 %q", p.Origin())
-	}
 	m := p.Manifest()
-	if m.Key != "demo" || m.Order != 900 || len(m.Ranks) != 2 {
+	if m.Key != "demo" || m.Order != 900 || len(m.Ranks) != 2 || m.Origin != "builtin" {
 		t.Fatalf("Manifest 不对: %+v", m)
 	}
 }
@@ -111,7 +108,7 @@ func TestResolveHeadersAnd410(t *testing.T) {
 }
 
 func TestScrapeJSONAPI(t *testing.T) {
-	p, err := LoadFile(filepath.Join("testdata", "api.json"))
+	p, err := Parse(readFile(t, "api.json"))
 	if err != nil {
 		t.Fatalf("加载 api 源失败: %v", err)
 	}
@@ -153,13 +150,8 @@ func TestValidateErrors(t *testing.T) {
 }
 
 func TestValidateUnknownField(t *testing.T) {
-	dir := t.TempDir()
 	body := []byte(`{"schema":1,"id":"x","name":"X","version":"1.0.0","baseUrl":"https://x.example.com","capabilities":["scrape"],"list":{"url":"/l","item":"a","fields":{"id":{"selector":"a","attr":"href"}}},"ooops":true}`)
-	path := filepath.Join(dir, "x.json")
-	if err := os.WriteFile(path, body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadFile(path); err == nil || !strings.Contains(err.Error(), "unknown field") {
+	if _, err := Parse(body); err == nil || !strings.Contains(err.Error(), "unknown field") {
 		t.Fatalf("应报未知字段: %v", err)
 	}
 }
@@ -212,21 +204,7 @@ func TestIsPrivateIP(t *testing.T) {
 	}
 }
 
-func TestLoadDirSkipsBadFile(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "a.json"), readFile(t, "demo.json"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "b.json"), []byte("{bad"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	pkgs, errs := LoadDir(dir)
-	if len(pkgs) != 1 || len(errs) != 1 {
-		t.Fatalf("期望 1 个成功 + 1 个失败，实际 %d/%d", len(pkgs), len(errs))
-	}
-}
-
-// 仓库里随附的源包必须始终能通过校验。
+// 详情页模板与 raw 正则的回归测试。
 func TestDetailPageURLAndRawRegex(t *testing.T) {
 	p := &Package{
 		Schema: 1, ID: "demo", Name: "Demo", Version: "1.0.0",

@@ -1,5 +1,18 @@
 # 更新日志
 
+## 1.4.1 — 2026-12-01
+
+### 移除外部源层
+- 内置解析器继续随程序编译；删除外部 JSON 源包、在线索引、`.rkx` 原生 Extractor、版本回滚和 `reelkeep source` CLI
+- 删除 `/api/sources/index|install|package|import|import-zip|import-rkx|remove|restore|versions|rollback|export`，保留列表、启停、测试、统计和登录凭据端点
+- 设置页移除「内容源」入口，改为「内置解析器」卡片；平台页独立为 `/platforms`，yt-dlp 引擎状态移到诊断页
+- 删除 `sources/`、源包构建/发布 ZIP、相关文档、Schema 和 skill
+
+### 迁移
+- 内置解析器启停/最近运行状态迁移到 `%APPDATA%\Reelkeep\source-state.json`；首次启动读取旧 `sources.index.json`
+- 旧外部源文件不自动删除、不再加载；登录凭据目录不变
+- 引用已移除外部源的 `engine=rule` 榜单自动停用，快照和已入库数据保留
+
 ## 1.4.0 — 2026-12-01
 
 ### 榜单维护

@@ -20,9 +20,9 @@ func EntryRow(e model.RankEntry, engine string) (model.Row, bool) {
 	}
 	downloadKind := "ytdlp"
 	origin := "provider"
-	if engine == "native" || engine == "rule" {
+	if engine == "rule" {
 		downloadKind = ""
-		origin = "imported"
+		origin = "builtin"
 	}
 	return model.Row{
 		Token: e.Token, UID: e.UID, Status: "new", Engine: engine, Origin: origin,

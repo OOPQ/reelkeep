@@ -13,7 +13,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/source"
 )
 
-// scrapeTarget 自动选择解析方式：源包/旧源优先，失败且没有产出时自动回退 yt-dlp。
+// scrapeTarget 自动选择解析方式：内置解析器优先，失败且没有产出时自动回退 yt-dlp。
 // 用户不需要在界面上选择解析引擎。
 func (s *Server) scrapeTarget(ctx context.Context, target linkTarget) (rows []model.Row, playlistName string, usedFallback bool, err error) {
 	if usePlaylistScraper(target.Scraper) {
@@ -48,7 +48,7 @@ func (s *Server) scrapeTarget(ctx context.Context, target linkTarget) (rows []mo
 }
 
 // usePlaylistScraper 判断链接抓取是否该走「播放清单」解析：
-// 规则源只有在源包里写了 playlist 段才算支持（否则按单条链接处理）。
+// 规则源只有在解析器定义里写了 playlist 段才算支持（否则按单条链接处理）。
 func usePlaylistScraper(us source.URLScraper) bool {
 	ps, ok := us.(source.PlaylistScraper)
 	if !ok {

@@ -98,8 +98,7 @@ export type Stats = {
 export type Source = {
   key: string
   name: string
-  origin?: 'builtin' | 'imported'
-  runtime?: string
+  origin?: 'builtin'
   enabled?: boolean
   pageSize?: number
   capabilities?: string[]
@@ -131,7 +130,6 @@ export type AppSettings = {
   dedupeKeepPolicy?: string
   dedupeProtectedDirs?: string[]
   dedupeReferenceOnly?: boolean
-  sourceIndexUrl?: string
   ytDlpHandoff?: boolean
   torrentBackend?: string
   qbtUrl?: string

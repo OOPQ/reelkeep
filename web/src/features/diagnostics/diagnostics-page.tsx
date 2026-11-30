@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Download, RefreshCw, Server, ShieldCheck, Terminal } from 'lucide-react'
+import { Activity, Download, Plug, RefreshCw, Server, ShieldCheck, Terminal } from 'lucide-react'
 import { getJSON } from '@/lib/api'
 import { cn, formatBytes, formatCount } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -16,6 +16,19 @@ type LogEntry = {
   message?: string
   requestId?: string
   fields?: Record<string, unknown>
+}
+
+type Providers = {
+  ok: boolean
+  ytdlp: {
+    available: boolean
+    version?: string
+    path?: string
+    jsRuntime?: string
+    cookiesSet?: boolean
+    error?: string
+  }
+  listSources?: Array<{ key: string; name: string; tier?: string }>
 }
 
 type Diagnostics = {
@@ -62,6 +75,11 @@ export function DiagnosticsPage() {
     queryKey: ['update-status'],
     queryFn: () => getJSON('/api/update/status'),
     refetchInterval: false,
+  })
+  const providers = useQuery<Providers>({
+    queryKey: ['providers'],
+    queryFn: () => getJSON('/api/providers'),
+    refetchInterval: 30_000,
   })
   const data = query.data
   const logs = (data?.logs || []).filter(entry => level === 'all' || entry.level === level)
@@ -122,6 +140,19 @@ export function DiagnosticsPage() {
           ) : null}
         </Card>
       </div>
+
+      <Card className="p-4">
+        <div className="flex items-center gap-2"><Plug className="size-3.5 text-[color:var(--primary-2)]" /><span className="text-[11.5px] font-medium">解析引擎</span></div>
+        <div className="mt-3 grid grid-cols-2 gap-2 min-[700px]:grid-cols-4">
+          <Info label="yt-dlp" value={providers.data?.ytdlp.available ? '可用' : '未安装'} />
+          <Info label="版本" value={providers.data?.ytdlp.version || '—'} />
+          <Info label="JS runtime" value={providers.data?.ytdlp.jsRuntime?.split(':')[0] || '—'} />
+          <Info label="列表源" value={String(providers.data?.listSources?.length || 0)} />
+        </div>
+        {providers.data?.ytdlp.error ? (
+          <div className="mt-2 text-[9px] text-[color:var(--danger)]">{providers.data.ytdlp.error}</div>
+        ) : null}
+      </Card>
 
       <Card className="p-4">
         <div className="flex items-center gap-2"><ShieldCheck className="size-3.5 text-[color:var(--primary-2)]" /><span className="text-[11.5px] font-medium">更新</span></div>

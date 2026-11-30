@@ -81,9 +81,9 @@ export function ChartsPage() {
     queryFn: () => fetchJSON('/api/charts'),
     refetchInterval: 30000,
   })
-  const externalSources = useQuery<{
+  const installedSources = useQuery<{
     ok: boolean
-    items: Array<{ id: string; name: string; origin?: string; enabled?: boolean; runtime?: string }>
+    items: Array<{ id: string; name: string; origin?: 'builtin'; enabled?: boolean }>
   }>({
     queryKey: ['sources'],
     queryFn: () => fetchJSON('/api/sources'),
@@ -103,23 +103,23 @@ export function ChartsPage() {
   const pendingByChart = inboxCounts.data?.counts || {}
 
   const sourceChoices = React.useMemo(() => {
-    const byID = new Map<string, { id: string; name: string; origin: 'builtin' | 'imported'; enabled: boolean; platform?: boolean }>()
+    const byID = new Map<string, { id: string; name: string; origin: 'builtin'; enabled: boolean; platform?: boolean }>()
     for (const src of appState?.sources || []) {
       byID.set(src.key.toLowerCase(), {
         id: src.key,
         name: src.name || src.key,
-        origin: src.origin === 'builtin' ? 'builtin' : 'imported',
+        origin: 'builtin',
         enabled: true,
       })
     }
-    for (const src of externalSources.data?.items || []) {
+    for (const src of installedSources.data?.items || []) {
       const id = (src.id || '').toLowerCase()
       if (!id) continue
       const old = byID.get(id)
       byID.set(id, {
         id: src.id,
         name: src.name || old?.name || src.id,
-        origin: src.origin === 'builtin' ? 'builtin' : 'imported',
+        origin: 'builtin',
         enabled: old?.enabled ?? src.enabled ?? true,
       })
     }
@@ -137,10 +137,9 @@ export function ChartsPage() {
     }
     return [...byID.values()].sort((a, b) => {
       if (a.platform !== b.platform) return a.platform ? -1 : 1
-      if (a.origin !== b.origin) return a.origin === 'builtin' ? -1 : 1
       return a.name.localeCompare(b.name, 'zh-CN')
     })
-  }, [appState?.sources, externalSources.data?.items, charts])
+  }, [appState?.sources, installedSources.data?.items, charts])
 
   const chartSourceName = (info: ChartInfo) =>
     info.sourceLabel ||

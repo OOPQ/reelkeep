@@ -68,38 +68,32 @@ type DownloadResolver interface { Resolve(ctx, r) (DownloadSpec, error) }
 `Scrape` 用 `emit` 流式产出，而不是返回整片切片：列表→详情→入库可以重叠，也便于做增量。
 `DownloadResolver` 最终会替换旧版 `download.ps1` 里的 4 处 `if (source -eq 'qise')`。
 
-## 内置解析器与外部源（P6）
+## 内置解析器（P6）
 
-内置站点解析器是 Go 代码：`internal/builtinsources` 直接构造 `rule.Package`，随二进制编译，不写入用户源目录。规则解释器仍在 `internal/rule` 内部执行。
+内置站点解析器是 Go 代码：`internal/builtinsources` 直接构造 `rule.Package`，随二进制编译，不写入用户目录。规则解释器在 `internal/rule` 内部执行。两者都实现同一个 `Source` 接口，所以 API、下载器、前端不需要按站点分支。
 
-外部源是声明式 JSON，由 `internal/rule` 解释执行，作为高级扩展能力保留。两者都实现同一个 `Source` 接口，所以 API、下载器、前端不需要区分「内置还是外部」。
-
-- 内置源：`internal/builtinsources`，随版本发布；ID 不可被外部源覆盖
-- 外部源：`%APPDATA%\Reelkeep\sources\*.json`，可选导入，启用状态与最近运行结果写在 `sources.index.json`
-- 格式：`docs/schema/source.schema.json`（JSON Schema 2020-12）
+- 内置解析器：`internal/builtinsources`，随版本发布；没有运行时导入入口
 - 局部标准：CSS Selectors、RFC 9535 JSONPath、schema.org `VideoObject`、RFC 3986 占位符、RFC 8216 HLS
 - 安全边界：`baseUrl` + `hosts` 白名单、拒绝 `file:` 与内网地址、8MB/15s 上限、重定向逐跳校验
-- 管理：`/api/sources`（列表/导入/启用/删除/导出/测试），界面在「内容源」页
+- 管理：`/api/sources`（列表/启用/测试/登录凭据），界面在「设置 → 内置解析器」
+- 状态：启停与最近运行结果写在 `%APPDATA%\Reelkeep\source-state.json`；登录凭据在 `secrets`
 - 抓取：`/api/scrape` 起后台任务，结果按 token 合并进台账，每轮落 `data\diagnostics\scrape\<run>\`
-- 工具：`reelkeep source validate|test|install|list|remove|export`，支持离线 fixture 回放
-- Skill：`skills/reelkeep-source`，指导 LLM 从样本页生成外部源包
-
-仓库不再把内置源以 JSON 形式随运行时发放；`internal/rule/testdata/legacy` 只保留迁移校验样本。
+- 旧外部源导入、在线索引和 `.rkx` 已移除；旧文件不自动删除，也不再加载
 
 ## 登录与凭据
 
 分三层，当前实现第一层：
 
-1. **手动 Cookie（已实现）**：用户在自己的浏览器登录，复制 `Cookie` 请求头，粘贴到「源管理 → 登录」。应用只负责安全保存与注入，不接触账号密码。
+1. **手动 Cookie（已实现）**：用户在自己的浏览器登录，复制 `Cookie` 请求头，粘贴到「设置 → 内置解析器 → 登录」。应用只负责安全保存与注入，不接触账号密码。
 2. **应用内登录 + CDP 读取（已实现，桌面端）**：Wails 打开登录窗口；关闭窗口时通过 WebView2 的 `--remote-debugging-port`（随机本机端口）读取 `Network.getAllCookies`，可拿到 HttpOnly Cookie。首次登录自动保存；已有凭据时用「读取 Cookie」显式覆盖，避免访客 Cookie 覆盖有效登录。
 3. **`ICoreWebView2CookieManager` 直连（可选优化）**：Wails 尚未暴露该接口；当前用 CDP，效果等价，后续可换成原生接口减少调试端口暴露。
 
 设计约束：
 
-- 源包只声明 `auth`（类型、登录页、域名、可选检测页），**永远不含凭据**
+- 解析器定义只声明 `auth`（类型、登录页、域名、可选检测页），**永远不含凭据**
 - 凭据存 `%APPDATA%\Reelkeep\secrets\<source>.json`；Windows 用 DPAPI，非 Windows 暂用 0600 文件（发布前应换系统钥匙串）
 - 注入范围：`auth.domains`，缺省为 `baseUrl` 及其子域；下载地址解析标记 `UseAuth`，下载器（P4）带同一份凭据
-- 导出源包、诊断文件、日志都不包含 Cookie
+- 诊断文件、日志都不包含 Cookie
 - 合规：只复用用户自己账号已有的权限，不代填密码、不绕过会员墙/DRM
 
 ## 数据流

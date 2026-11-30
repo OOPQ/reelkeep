@@ -35,9 +35,6 @@ func New(p *Package, f Fetcher) *RuleSource {
 	return rs
 }
 
-// Package 暴露源包（CLI / 诊断用）。
-func (s *RuleSource) Package() *Package { return s.pkg }
-
 // ID 返回源标识。
 func (s *RuleSource) ID() string { return s.pkg.ID }
 
@@ -230,7 +227,7 @@ func (s *RuleSource) Scrape(ctx context.Context, req source.ScrapeRequest, emit 
 			return fmt.Errorf("抓取中断：详情页网络异常（%d/%d 失败）: %w", netFails, needed, firstFatal)
 		}
 		if needed > 0 && challengeFails == needed {
-			return fmt.Errorf("抓取中断：详情页全部被反爬拦截（%d/%d），请稍后重试或更新源包: %w", challengeFails, needed, firstFatal)
+			return fmt.Errorf("抓取中断：详情页全部被反爬拦截（%d/%d），请稍后重试: %w", challengeFails, needed, firstFatal)
 		}
 
 		for i := range cands {

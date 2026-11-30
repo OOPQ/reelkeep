@@ -1,6 +1,6 @@
-// Package rule 实现「外部源包」：用声明式 JSON 描述一个站点的列表/详情/下载地址，
-// 由解释器在执行期取值。它实现 source.Source 及其可选能力接口，
-// 因此 API 层、下载器、前端都不需要知道「这个源是内置的还是导入的」。
+// Package rule 是声明式解析引擎：内置解析器由 internal/builtinsources 构造，
+// 解释器在执行期完成列表/详情/下载地址取值。它实现 source.Source 及其可选能力接口，
+// API 层、下载器和前端只看到统一的源能力，不需要知道具体站点。
 package rule
 
 import (
@@ -11,7 +11,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/source"
 )
 
-// Package 是一个源包（source package），对应 docs/schema/source.schema.json。
+// Package 是一个内置解析器定义。
 type Package struct {
 	Schema      int      `json:"schema"`
 	ID          string   `json:"id"`
@@ -33,28 +33,6 @@ type Package struct {
 	Resolve      *Resolve  `json:"resolve,omitempty"`
 	Download     *Download `json:"download,omitempty"`
 	Auth         *Auth     `json:"auth,omitempty"`
-	// Extractor 非空时使用独立 native extractor 子进程；此时 list 的选择器字段可省略。
-	Extractor *ExtractorSpec `json:"extractor,omitempty"`
-
-	path string
-}
-
-func (p *Package) IsNative() bool { return p != nil && p.Extractor != nil }
-
-func (p *Package) RuntimeName() string {
-	if p.IsNative() {
-		return p.Extractor.Runtime
-	}
-	return "declarative"
-}
-
-// ExtractorSpec 描述一个独立解析器进程。
-type ExtractorSpec struct {
-	Runtime   string   `json:"runtime"` // native
-	Protocol  int      `json:"protocol"`
-	Command   string   `json:"command"`
-	Args      []string `json:"args,omitempty"`
-	Platforms []string `json:"platforms,omitempty"`
 }
 
 // Resolve 声明「把链接交给第三方解析接口」的抓取方式（支持 POST），
@@ -166,17 +144,6 @@ type Field struct {
 	Default  string `json:"default,omitempty"`
 }
 
-// Path 返回源包来自哪个文件（内置为空）。
-func (p *Package) Path() string { return p.path }
-
-// Origin 区分内置与导入。
-func (p *Package) Origin() string {
-	if p.path == "" {
-		return "builtin"
-	}
-	return "imported"
-}
-
 // Has 判断能力。
 func (p *Package) Has(cap string) bool {
 	for _, c := range p.Capabilities {
@@ -187,7 +154,7 @@ func (p *Package) Has(cap string) bool {
 	return false
 }
 
-// Manifest 把源包映射成前端的 sources 项。
+// Manifest 把解析器映射成前端的 sources 项。
 func (p *Package) Manifest() source.Manifest {
 	ranks := p.List.Ranks
 	if ranks == nil {
@@ -206,7 +173,7 @@ func (p *Package) Manifest() source.Manifest {
 		Name:          p.Name,
 		Enabled:       true,
 		Order:         900,
-		Origin:        p.Origin(),
+		Origin:        "builtin",
 		AuthType:      authType,
 		Capabilities:  p.Capabilities,
 		SiteURL:       p.BaseURL,

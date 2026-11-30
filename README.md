@@ -6,7 +6,7 @@
 
 当前状态：**P0–P6 已完成**。可以打开任意文件夹作为项目、切换最近项目、桌面新窗口/浏览器新实例、导入媒体、浏览台账、封面/缩略图、时间轴快照、播放、榜单/链接抓取、刷新地址、下载（多连接分片 / HTTP 续传 / HLS）、扫盘自动绑定、查重（可选 Czkawka CLI）；Windows 安装器、macOS dmg、Linux deb 与五平台 CI 可用，Windows 自动更新已接入，代码签名仍为 TODO。
 
-![源管理：导入、测试、启用/禁用外部源](docs/sources-page.png)
+![设置：内置解析器与运行状态](docs/screenshots/settings.png)
 
 ---
 
@@ -16,7 +16,7 @@
 
 - 按用户安装到 `%LOCALAPPDATA%\Programs\Reelkeep`，**不需要管理员权限**
 - 创建开始菜单与桌面快捷方式，可在「应用和功能」里卸载
-- 卸载不会删除你的项目目录、外部源包和登录凭据
+- 卸载不会删除你的项目目录和登录凭据
 - 需要 Microsoft Edge WebView2 Runtime（Win10/11 一般已自带；安装器会检测并提示）
 - 未做代码签名，Windows 可能提示「未知发布者 / Windows 已保护你的电脑」；点「更多信息 → 仍要运行」即可
 
@@ -90,41 +90,16 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 - Windows 自定义标题栏启用 WebView2 原生非客户区，关闭/最小化/最大化由系统窗口命中测试处理
 - 首次运行会读取旧版 `%APPDATA%\pektino\projects.json`，自动打开你原来的项目
 
-## 内置解析器与外部源
+## 内置解析器
 
-内置站点解析器（Pektino、Hsex、Qise、Qise 单视频、Hanime1）现在是 `internal/builtinsources` 里的 Go 代码，随程序编译，不写入用户目录。外部源包仍可作为高级扩展导入：
+内置站点解析器（Pektino、Hsex、Qise、Qise 单视频、Hanime1）全部在 `internal/builtinsources` 里用 Go 定义，随程序编译，不写入用户目录，也不支持从外部导入 JSON 或 `.rkx`。
 
-- 界面：**设置 → 内容源 → 导入** → 选择文件或粘贴 JSON → 「校验并导入」→ 启用 → 在「榜单 → 获取数据 → 按来源抓取」里选它
-- 外部源能力：HTML 列表 / JSON 接口 / schema.org `ItemList`、详情 CSS + JSON-LD、封面、HTTP/HLS 下载地址
-- 安装位置：`%APPDATA%\Reelkeep\sources\<id>.json`
-- 设置 → 内容源里点 **JSON 图标**可以查看完整源包：`/api/sources` 只是列表摘要，后端加载的是这份完整 JSON
-- 内置源 ID 不能被外部源覆盖；旧版本遗留在用户目录里的内置 JSON 会被忽略，但不会自动删除
-
-### 原生 Extractor（.rkx）
-
-原生 Extractor 是实验能力，内置源不依赖它，源管理页默认不提供 `.rkx` 入口；需要时可通过 API/CLI 显式导入：
-
-- 源包：`source.json` + `extractor/<平台>/<二进制>`，打包为 `.rkx`；
-- 子进程通过 stdin/stdout JSON-RPC 通信，协议见 [docs/native-extractors.md](docs/native-extractors.md)；
-- 覆盖导入新版本即可热更新，主程序不重启；旧进程关闭，失败可用 `POST /api/sources/restore` 恢复上一版；
-- 原生 Extractor 是本机代码，导入前请确认来源；不做静默自动更新。
+- **设置 → 内置解析器**：查看状态、启用/禁用、测试、配置登录凭据。
+- 解析器的列表/详情/下载规则由 `internal/rule` 统一执行；新增站点需要改代码并发布版本，不再有在线源索引或源包市场。
+- 旧版本留在 `%APPDATA%\Reelkeep\sources` 的源包不会被加载，也不会自动删除；确认不需要后可手动清理。
+- 旧外部源创建的榜单会在升级后自动停用，历史快照和已入库条目保留。
 
 ```powershell
-# 校验（一次列出所有问题）
-.\reelkeep.exe source validate .\my-source.json
-
-# 离线回放：用本地 HTML 代替网络，不需要联网
-.\reelkeep.exe source test .\my-source.json --fixture-list list.html --fixture-detail detail.html --resolve
-
-# 在线测试：先抓 2 条验证
-.\reelkeep.exe source test .\my-source.json --rank weekly --limit 2 --resolve
-
-# 安装 / 查看 / 删除 / 导出
-.\reelkeep.exe source install .\my-source.json --overwrite
-.\reelkeep.exe source list
-.\reelkeep.exe source remove example
-.\reelkeep.exe source export example
-
 # Token v2 迁移（先 dry-run，确认后 --apply；apply 前自动备份）
 .\reelkeep.exe migrate token-v2 --project D:\Reelkeep\demo
 .\reelkeep.exe migrate token-v2 --project D:\Reelkeep\demo --apply
@@ -132,8 +107,6 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 ```
 
 条目身份统一为 `provider@nativeID`（如 `youtube@dQw4w9WgXcQ`），旧 token 通过 `token_aliases` 继续可用；详见 [docs/token-v2.md](docs/token-v2.md)。
-
-源管理正在向 v2 过渡：`GET /api/list-sources` 返回列表源摘要；旧源通过 `LegacyList` 继续作为列表源使用，后续详情/下载由 yt-dlp Provider 接管。新源只需产出 `provider/nativeID/pageURL`，不需要再实现详情和下载。`POST /api/scrape` 传 `listSource` 即可走「列表源 → Provider 详情 → 入库」；源管理页会显示旧版/已退役/建议替代，并可点击列表源直接抓 3 条测试。`sources.json` 的清单项支持 `listUrl` + `listLimit`，启动时会自动注册成 yt-dlp 列表源，不需要写 Go 代码。
 
 ## 待入库
 
@@ -158,9 +131,9 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 - `POST /api/charts/{id}/import`
 - `POST /api/charts/{id}/inbox`
 
-榜单页支持启用/停用、收藏与仅看收藏、产品级全量平台目录（yt-dlp 约 1300+ 站点，精选平台置顶；即使当前项目没有配置 TikTok 也能搜索并一键引入），并区分“榜单平台”和“仅单链接平台”；新增“平台”页管理已引入平台。、可搜索的榜单目录（Bilibili 分区 + 已配置 yt-dlp 列表）、手动自定义 URL、分页、封面预览、上一项/下一项和单条入收件箱。Bilibili 使用公开排行榜 JSON API；`sources.json` 里有 `listUrl` 的源会生成 `ytdlp-<key>` 榜单（`kind=latest`）。详见 [docs/ranking-v3.md](docs/ranking-v3.md)。
+榜单页支持启用/停用、收藏与仅看收藏、产品级全量平台目录（yt-dlp 约 1300+ 站点，精选平台置顶；即使当前项目没有配置 TikTok 也能搜索并一键引入），并区分“榜单平台”和“仅单链接平台”；新增“平台”页管理已引入平台；提供可搜索的榜单目录（Bilibili 分区 + 已配置 yt-dlp 列表）、手动自定义 URL、分页、封面预览、上一项/下一项和单条入收件箱。Bilibili 使用公开排行榜 JSON API；`sources.json` 里有 `listUrl` 的源会生成 `ytdlp-<key>` 榜单（`kind=latest`）。详见 [docs/ranking-v3.md](docs/ranking-v3.md)。
 
-内置源随程序发布，无需导入：
+内置源随程序发布，无需安装：
 
 | 源 | 站点 | 下载 |
 |---|---|---|
@@ -169,49 +142,44 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 | Qise / Qise 单视频 | 视频区 / 单视频 | http 签名 mp4（登录后高清/会员） |
 | Hanime1 | 最新/排行/分类 | http |
 
-外部源仍可用 `reelkeep source test/install` 或设置 → 内容源导入。
-
 ### 需要登录的源
 
 qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账号密码**，只复用你自己的登录会话：
 
 **桌面端（推荐）**
 
-1. 「设置 → 内容源」→ 对应源 → 「登录」→「应用内登录」
+1. 「设置 → 内置解析器」→ 对应源 → 「登录」→「应用内登录」
 2. 在弹出的登录窗口里正常登录
 3. 关闭登录窗口：首次登录会自动读取并保存 Cookie（含 HttpOnly）
 4. 已保存过凭据时，重新登录后点「读取 Cookie」显式覆盖
 
-**浏览器 / CLI**
+**浏览器 / 手动粘贴**
 
 1. 点「打开登录页」，在浏览器里正常登录
 2. 开发者工具 → Network → 任意请求 → 复制 `Cookie` 请求头
 3. 粘贴 → 「保存并测试」
 
 - 凭据保存在 `%APPDATA%\Reelkeep\secrets\<source>.json`，Windows 用 **DPAPI 加密**（绑定当前 Windows 账户）
-- 凭据不会写进源包，导出/分享源包时不会带出去
-- 旧版的 `qiseCookie` 配置项已移除；如果之前填过，请在「设置 → 内容源 → 登录凭据」重新保存一次
+- 凭据不会写进日志，也不会随着诊断导出
+- 旧版的 `qiseCookie` 配置项已移除；如果之前填过，请在「设置 → 内置解析器 → 登录」重新保存一次
 - 只复用你账号本来就有权限的内容，不绕过会员墙 / DRM
 
 ### 反爬与浏览器
 
-- 源包可选 `defaults.tlsProfile`（`chrome` / `firefox` / `safari`）：按浏览器指纹发 TLS 请求；
-- 源包可选 `defaults.render: browser`：用本机 Chrome/Edge 无头渲染后再解析（持久会话，Cookie 会写回该源凭据）；
-- 源包可选 `resolve` 段：把链接交给第三方解析接口（支持 POST），从返回 JSON 里取直链；X/Twitter 源就是这么接 pektino 的；
+- 解析器定义可选 `defaults.tlsProfile`（`chrome` / `firefox` / `safari`）：按浏览器指纹发 TLS 请求；
+- 解析器定义可选 `defaults.render: browser`：用本机 Chrome/Edge 无头渲染后再解析（持久会话，Cookie 会写回该源凭据）；
+- 解析器定义可选 `resolve` 段：把链接交给第三方解析接口（支持 POST），从返回 JSON 里取直链；
 - 遇到挑战页（`Just a moment`、`cf-challenge`、人机验证等）会自动切浏览器兜底，仍失败则在抓取任务里明确报“被反爬挑战页拦截”；
 - 同域请求遇 429/503 会自动放慢（间隔翻倍，上限 2s），成功后再逐步恢复；
 - 环境变量：
   - `REELKEEP_BROWSER`：指定浏览器可执行文件；
   - `REELKEEP_BROWSER_DIR`：浏览器 profile 根目录（默认 `%LOCALAPPDATA%\Reelkeep\browser`）；
   - `REELKEEP_BROWSER_CDP`：连接外部 CDP 浏览器（Chromium 系反检测浏览器），不自己启动；Firefox 系的 Camoufox 不支持 CDP，需要单独的 sidecar 服务。
-- 设置 → 内容源页会显示每个源的请求统计：`2xx / 拦截 / 挑战 / 失败`（进程内累计）。
 
-### 格式与安全
+### 安全边界
 
-- 机器可读格式：[docs/schema/source.schema.json](docs/schema/source.schema.json)
-- 人类可读参考：[skills/reelkeep-source/references/schema.md](skills/reelkeep-source/references/schema.md)
-- 安全边界：域名白名单、拒绝 `file:` 与内网地址、响应大小/超时上限、重定向校验；本地代理地址单独放行
-- 让 LLM 生成源包时，加载 `reelkeep-source` skill（已随仓库提供）
+- 域名白名单、拒绝 `file:` 与内网地址、响应大小/超时上限、重定向校验；本地代理地址单独放行
+- 解析器定义随二进制发布，不接受运行时导入，避免执行未审计的外部规则或本机二进制
 
 ## 下载
 
@@ -315,7 +283,7 @@ qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账
 - 空文件夹会自动初始化为项目；非空且不是项目的目录会被拒绝
 - 侧边栏显示当前项目名，点开切换器可以：看最近项目、输入路径打开/新建、**浏览… 调起系统文件夹选择器**（桌面端）、在资源管理器中定位
 - 切换项目会打开**新窗口/新实例**：每个项目独立端口、数据库、媒体目录；同一项目重复打开则复用已有服务
-- 最近项目记录在 `%APPDATA%\Reelkeep\projects.json`，换项目不用重装外部源
+- 最近项目记录在 `%APPDATA%\Reelkeep\projects.json`，换项目不用重新配置解析器
 - 媒体按 `media\<engine>\<provider>\<uid>.mp4` 分层（如 `media\ytdlp\youtube\...`）；旧版本文件路径继续按原 `file_path` 读取，扫盘不受目录变化影响
 
 ## 桌面壳
@@ -335,7 +303,7 @@ qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账
 ## 架构
 
 ```text
-cmd/reelkeep            进程入口：单实例、端口回退、打开浏览器、优雅退出；source 子命令
+cmd/reelkeep            进程入口：单实例、端口回退、打开浏览器、优雅退出
 desktop                  Wails v3 桌面壳（WebView2 + 本机 loopback 服务）
 internal/boot            共用启动器：项目 → 数据库 → 源 → API → 下载器 → HTTP
 internal/api            HTTP 契约（/api/* 与旧版一致）+ SSE + 静态资源
@@ -344,19 +312,17 @@ internal/scan           媒体目录 → 台账回填（与旧版判定逐条对
 internal/dedupe         Czkawka CLI 封装：完全重复 / 相似封面 / 相似视频
 internal/source         源注册表（sources.json 控制启用/顺序/榜单）
 internal/builtinsources 内置站点解析器（Go 代码，随版本编译）
-internal/rule           外部源包：加载/校验、安全抓取、HTML/JSON 提取、RuleSource
+internal/rule           声明式解析引擎：校验、安全抓取、HTML/JSON 提取、RuleSource
 internal/identity       Provider 身份：provider/nativeID/token/UID 归一化
 internal/migrate        Token v2 迁移：dry-run/apply、别名、关系表闭环
 internal/ytdlp          可选 yt-dlp 客户端：go-ytdlp 封装、查找/安装/解析/直链选择
 internal/download       下载器：多连接分片、队列、HTTP 续传、HLS、暂停/取消
 internal/cover          封面缩略图
 internal/secrets        登录凭据（Windows DPAPI）
-internal/config         项目路径模型、settings、最近项目、导入源目录
+internal/config         项目路径模型、settings、最近项目、内置解析器状态
 internal/jsonx          兼容 PowerShell 写出的 UTF-8 BOM JSON
 web/                    React 19 + Vite 8 前端（构建产物 go:embed 进二进制）
-configs/sources.json    web/other 等非内置站点的启用/能力清单
-docs/schema/            源包 JSON Schema（2020-12）
-skills/reelkeep-source  指导 LLM 生成/校验/安装外部源包的 skill
+configs/sources.json    web/other 等通用链接解析器的启用/能力清单
 ```
 
 设计约束：
@@ -415,7 +381,7 @@ CI（`.github/workflows/ci.yml`）：Linux 跑测试；五个平台出 CLI；Win
 | P3 | 写路径补齐：封面/缩略图/快照/导入/播放器调用 | **完成** |
 | P4 | 下载器 + 队列持久化 + 410 刷新 + 续传 + 边界修复 | **完成** |
 | P5 | 打包（Windows 单文件）+ CI + Wails 壳 + macOS/Linux | 安装器/dmg/deb/CI/自动更新完成；代码签名 TODO |
-| P6 | 外部源包：格式/校验/安全抓取/CLI/skill/源管理/抓取任务 | **完成** |
+| P6 | 声明式解析引擎、安全抓取、内置解析器与抓取任务 | **完成**（外部源导入层已移除） |
 
 ## 许可
 

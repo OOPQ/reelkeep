@@ -16,7 +16,8 @@ func TestPruneRankSnapshotsKeepsLatestAndAnchors(t *testing.T) {
 	}
 	defer st.Close()
 	now := time.Now()
-	for i := 0; i < 150; i++ {
+	// 按时间从旧到新写入，保证自增 id 与抓取时间同序（生产数据也是这个顺序）。
+	for i := 149; i >= 0; i-- {
 		captured := now.Add(-time.Duration(i) * time.Minute).Format("2006-01-02 15:04:05")
 		if _, err := st.SaveRankSnapshot(model.RankSnapshot{
 			ChartID: "chart-a", CapturedAt: captured, Status: "ok", Total: 1,
@@ -48,7 +49,7 @@ func TestPruneRankSnapshotsKeepsLatestAndAnchors(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("latest: %v %v", ok, err)
 	}
-	if latest.Entries[0].Token != "t149" {
+	if latest.Entries[0].Token != "t0" {
 		t.Fatalf("latest entry = %q", latest.Entries[0].Token)
 	}
 }

@@ -65,6 +65,7 @@ export function PlatformsPage() {
   }
 
   return (
+    <div className="p-4">
     <Card className="overflow-hidden">
       <div className="border-b border-[color:var(--border)] px-4 py-3">
         <div className="text-[10px] tracking-[.9px] text-[color:var(--subtle)]">PLATFORMS</div>
@@ -133,5 +134,6 @@ export function PlatformsPage() {
         </div>
       )}
     </Card>
+    </div>
   )
 }

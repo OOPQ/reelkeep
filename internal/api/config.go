@@ -44,7 +44,6 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		QbtURL              *string   `json:"qbtUrl"`
 		QbtUser             *string   `json:"qbtUser"`
 		QbtPass             *string   `json:"qbtPass"`
-		SourceIndexURL      *string   `json:"sourceIndexUrl"`
 		YtDlpHandoff        *bool     `json:"ytDlpHandoff"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
@@ -239,17 +238,6 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.QbtPass != nil {
 		cfg.QbtPass = *body.QbtPass
-	}
-	if body.SourceIndexURL != nil {
-		v := strings.TrimSpace(*body.SourceIndexURL)
-		if v != "" {
-			u, err := url.Parse(v)
-			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				bad(w, "源索引地址必须是 http(s) 绝对地址")
-				return
-			}
-		}
-		cfg.SourceIndexURL = v
 	}
 	if err := config.SaveSettings(s.paths, cfg); err != nil {
 		bad(w, err.Error())

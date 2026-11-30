@@ -35,7 +35,7 @@ func (s *Service) SyncListSources(sources []source.ListSourceInfo) error {
 	return errors.Join(errs...)
 }
 
-// SyncSourceCharts 把源包的 ranks 同步为当前项目榜单：
+// SyncSourceCharts 把内置解析器的 ranks 同步为当前项目榜单：
 //   - 新 rank 默认启用但不会自动抓取；
 //   - 已有 rank 保留启用/删除状态；
 //   - 已删除的 rank 隐藏但保留快照。

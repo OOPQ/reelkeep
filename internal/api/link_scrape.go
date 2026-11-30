@@ -14,7 +14,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/source"
 )
 
-// pickLinkSource 把链接归类到源：先按 host 匹配，同 host 多源时用源包声明的
+// pickLinkSource 把链接归类到源：先按 host 匹配，同 host 多源时用解析器声明的
 // linkMatch 正则按路径区分；都没命中就取第一个候选，最后回退到网页解析器。
 func (s *Server) pickLinkSource(raw string) (string, source.Source, bool) {
 	lower := strings.ToLower(strings.TrimSpace(raw))
@@ -66,7 +66,7 @@ func (s *Server) pickLinkSource(raw string) (string, source.Source, bool) {
 				}
 			}
 			if !matched {
-				// 没写 linkMatch 的旧源包：按榜单路径的静态前缀猜一次。
+				// 没写 linkMatch 的解析器：按榜单路径的静态前缀猜一次。
 				for _, r := range m.Ranks {
 					if pre := rankPathPrefix(r.Path); pre != "" && pathHasPrefix(u.Path, pre) {
 						matched = true

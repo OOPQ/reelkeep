@@ -1,7 +1,7 @@
 // Package secrets 保存源登录凭据（目前只有 Cookie）。
 //
 // 原则：
-//   - 凭据与源包分离：导出的源包永远不含 Cookie，方便分享；
+//   - 凭据与解析器定义分离：定义永远不含 Cookie；
 //   - Windows 用 DPAPI 加密（CryptProtectData），其它平台退化为 0600 权限文件；
 //   - 文件按 <source>.json 存放，接口只返回「是否已配置 / 更新时间」，不回传明文。
 package secrets

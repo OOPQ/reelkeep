@@ -67,7 +67,7 @@ func CatalogFromListSource(key, name, provider, url string) CatalogItem {
 	}
 }
 
-// CatalogFromSourceRank 把源包里的单个 rank 变成目录项。
+// CatalogFromSourceRank 把内置解析器里的单个 rank 变成目录项。
 // 源榜单默认会在启动/导入时自动同步；这条目录项用于用户删除后手动恢复。
 func CatalogFromSourceRank(key, name, provider string, rk source.Rank) CatalogItem {
 	label := strings.TrimSpace(rk.Label)

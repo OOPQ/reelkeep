@@ -124,8 +124,6 @@ type Settings struct {
 	QbtURL              string            `json:"qbtUrl"`
 	QbtUser             string            `json:"qbtUser"`
 	QbtPass             string            `json:"qbtPass"`
-	// SourceIndexURL 是「可用源」索引地址（JSON）；空表示用内置默认。
-	SourceIndexURL string `json:"sourceIndexUrl"`
 	// YtDlpHandoff 控制热门站是否整条交给 yt-dlp（解析+下载）；nil 表示默认开启。
 	// 关掉后热门站也会在 yt-dlp 失败时回退网页解析，作为逃生开关。
 	YtDlpHandoff *bool `json:"ytDlpHandoff,omitempty"`
@@ -133,9 +131,6 @@ type Settings struct {
 
 // YtdlpHandoffEnabled 返回热门站直通开关，缺省开启。
 func (s Settings) YtdlpHandoffEnabled() bool { return s.YtDlpHandoff == nil || *s.YtDlpHandoff }
-
-// DefaultSourceIndexURL 指向仓库里的公共源索引。
-const DefaultSourceIndexURL = "https://raw.githubusercontent.com/OOPQ/reelkeep/main/sources/index.json"
 
 // LoadSettings 读配置；缺省值与原版一致。
 func LoadSettings(p Paths) Settings {
@@ -199,9 +194,6 @@ func LoadSettings(p Paths) Settings {
 	if s.TorrentBackend == "" {
 		s.TorrentBackend = "builtin"
 	}
-	if s.SourceIndexURL == "" {
-		s.SourceIndexURL = DefaultSourceIndexURL
-	}
 	return s
 }
 
@@ -242,9 +234,6 @@ func SaveSettings(p Paths, s Settings) error {
 	if s.YtDlpPath != "" {
 		out["ytDlpPath"] = s.YtDlpPath
 	}
-	if s.SourceIndexURL != "" {
-		out["sourceIndexUrl"] = s.SourceIndexURL
-	}
 	b, _ := json.MarshalIndent(out, "", "  ")
 	return os.WriteFile(filepath.Join(p.DataDir, "config.json"), b, 0o644)
 }
@@ -257,8 +246,8 @@ type registry struct {
 	Updated string   `json:"updated"`
 }
 
-// appDataDir 返回配置目录；Windows 用 %APPDATA%\Reelkeep，其它平台用 UserConfigDir。
-func appDataDir() string {
+// AppDataDir 返回配置目录；Windows 用 %APPDATA%\Reelkeep，其它平台用 UserConfigDir。
+func AppDataDir() string {
 	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
 		if os.PathSeparator == '\\' {
 			return filepath.Join(dir, "Reelkeep")
@@ -270,10 +259,13 @@ func appDataDir() string {
 }
 
 // registryPath 是新版记录文件；旧版在 %APPDATA%\pektino\projects.json。
-func registryPath() string { return filepath.Join(appDataDir(), "projects.json") }
+func registryPath() string { return filepath.Join(AppDataDir(), "projects.json") }
 
-// ImportedSourcesDir 是外部源包的存放目录（与项目无关，换项目不用重装源）。
-func ImportedSourcesDir() string { return filepath.Join(appDataDir(), "sources") }
+// SourceStatePath 是内置解析器的全局状态文件（与项目无关）。
+func SourceStatePath() string { return filepath.Join(AppDataDir(), "source-state.json") }
+
+// SecretsDir 是登录凭据目录（与项目无关）。
+func SecretsDir() string { return filepath.Join(AppDataDir(), "secrets") }
 
 func legacyRegistryPath() string {
 	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
@@ -354,7 +346,7 @@ func SaveProject(root string) error {
 	r.Last = root
 	r.Recent = list
 	r.Updated = time.Now().Format(time.RFC3339)
-	if err := os.MkdirAll(appDataDir(), 0o755); err != nil {
+	if err := os.MkdirAll(AppDataDir(), 0o755); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(r, "", "  ")

@@ -94,7 +94,6 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"dedupeKeepPolicy":    cfg.DedupeKeepPolicy,
 			"dedupeProtectedDirs": cfg.DedupeProtectedDirs,
 			"dedupeReferenceOnly": cfg.DedupeReferenceOnly,
-			"sourceIndexUrl":      cfg.SourceIndexURL,
 			"ytDlpHandoff":        cfg.YtdlpHandoffEnabled(),
 		},
 		"sources":     s.reg.Enabled(),

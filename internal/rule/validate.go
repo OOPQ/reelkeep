@@ -31,8 +31,8 @@ func (p *Package) Validate() []error {
 		errs = append(errs, fmt.Errorf("%s: %s", path, fmt.Sprintf(format, args...)))
 	}
 
-	if p.Schema != 1 && !(p.Schema == 2 && p.Extractor != nil) {
-		add("schema", "当前只支持 1，或原生 extractor 的 2")
+	if p.Schema != 1 {
+		add("schema", "当前只支持 1")
 	}
 	if !idPattern.MatchString(p.ID) {
 		add("id", "必须是 2–41 位小写字母/数字/连字符，且以字母开头：%q", p.ID)
@@ -92,42 +92,26 @@ func (p *Package) Validate() []error {
 		}
 	}
 
-	native := p.Extractor != nil
-	if native {
-		if p.Extractor.Runtime != "native" {
-			add("extractor.runtime", "目前只支持 native")
-		}
-		if p.Extractor.Protocol != 1 {
-			add("extractor.protocol", "目前只支持 1")
-		}
-		if strings.TrimSpace(p.Extractor.Command) == "" {
-			add("extractor.command", "不能为空")
-		}
-		if len(p.List.Ranks) == 0 {
-			add("list.ranks", "native extractor 至少需要一个 rank")
-		}
+	// list
+	if strings.TrimSpace(p.List.URL) == "" {
+		add("list.url", "不能为空")
 	} else {
-		// list
-		if strings.TrimSpace(p.List.URL) == "" {
-			add("list.url", "不能为空")
-		} else {
-			checkTemplate(&errs, "list.url", p.List.URL)
-		}
-		if p.List.Item == "" && p.List.JSONPath == "" {
-			add("list", "item 与 jsonPath 必须二选一")
-		}
-		if p.List.Item != "" && p.List.JSONPath != "" {
-			add("list", "item 与 jsonPath 不能同时设置")
-		}
-		if p.List.JSONLD != "" && p.List.JSONPath == "" {
-			add("list.jsonld", "使用 jsonld 时必须同时给 jsonPath（从该 JSON-LD 对象里取列表）")
-		}
-		if p.List.JSONLD != "" && p.List.Item != "" {
-			add("list.jsonld", "jsonld 与 item 不能同时设置")
-		}
-		if p.List.PageSize < 1 || p.List.PageSize > 200 {
-			add("list.pageSize", "必须在 1–200 之间")
-		}
+		checkTemplate(&errs, "list.url", p.List.URL)
+	}
+	if p.List.Item == "" && p.List.JSONPath == "" {
+		add("list", "item 与 jsonPath 必须二选一")
+	}
+	if p.List.Item != "" && p.List.JSONPath != "" {
+		add("list", "item 与 jsonPath 不能同时设置")
+	}
+	if p.List.JSONLD != "" && p.List.JSONPath == "" {
+		add("list.jsonld", "使用 jsonld 时必须同时给 jsonPath（从该 JSON-LD 对象里取列表）")
+	}
+	if p.List.JSONLD != "" && p.List.Item != "" {
+		add("list.jsonld", "jsonld 与 item 不能同时设置")
+	}
+	if p.List.PageSize < 1 || p.List.PageSize > 200 {
+		add("list.pageSize", "必须在 1–200 之间")
 	}
 	seenRank := map[string]bool{}
 	for i, r := range p.List.Ranks {
@@ -139,15 +123,13 @@ func (p *Package) Validate() []error {
 		}
 		seenRank[r.Key] = true
 	}
-	if !native {
-		mode := "html"
-		if p.List.JSONPath != "" {
-			mode = "json"
-		}
-		errs = append(errs, validateFields("list.fields", p.List.Fields, mode)...)
-		if _, ok := p.List.Fields["id"]; !ok {
-			add("list.fields.id", "必须提取 id（原生 id，用作 token 后缀）")
-		}
+	mode := "html"
+	if p.List.JSONPath != "" {
+		mode = "json"
+	}
+	errs = append(errs, validateFields("list.fields", p.List.Fields, mode)...)
+	if _, ok := p.List.Fields["id"]; !ok {
+		add("list.fields.id", "必须提取 id（原生 id，用作 token 后缀）")
 	}
 
 	// resolve：把链接交给第三方解析接口（支持 POST）
@@ -167,59 +149,57 @@ func (p *Package) Validate() []error {
 		errs = append(errs, validateFields("resolve.fields", p.Resolve.Fields, "json")...)
 	}
 
-	if !native {
-		// detail
-		if p.Detail != nil {
-			if strings.TrimSpace(p.Detail.URL) == "" {
-				add("detail.url", "不能为空")
-			} else {
-				checkTemplate(&errs, "detail.url", p.Detail.URL)
-			}
-			errs = append(errs, validateFields("detail.fields", p.Detail.Fields, "detail")...)
-			if !caps["detail"] {
-				add("capabilities", "提供了 detail 段就必须声明 detail 能力")
-			}
-		} else if caps["detail"] {
-			add("detail", "声明了 detail 能力但没有 detail 段")
+	// detail
+	if p.Detail != nil {
+		if strings.TrimSpace(p.Detail.URL) == "" {
+			add("detail.url", "不能为空")
+		} else {
+			checkTemplate(&errs, "detail.url", p.Detail.URL)
 		}
+		errs = append(errs, validateFields("detail.fields", p.Detail.Fields, "detail")...)
+		if !caps["detail"] {
+			add("capabilities", "提供了 detail 段就必须声明 detail 能力")
+		}
+	} else if caps["detail"] {
+		add("detail", "声明了 detail 能力但没有 detail 段")
+	}
 
-		// download
-		if p.Download != nil {
-			if p.Download.Kind != "http" && p.Download.Kind != "hls" {
-				add("download.kind", "只能是 http 或 hls")
-			}
-			if p.Download.URL != "" {
-				checkTemplate(&errs, "download.url", p.Download.URL)
-			}
-			for k, v := range p.Download.Headers {
-				checkTemplate(&errs, "download.headers."+k, v)
-			}
-			for i, h := range p.Download.ExcludeHeaderHosts {
-				if !hostPattern.MatchString(strings.ToLower(h)) {
-					add(fmt.Sprintf("download.excludeHeaderHosts[%d]", i), "必须是纯域名：%q", h)
-				}
-			}
-			for status, r := range p.Download.OnStatus {
-				if len(status) != 3 || status[0] < '1' || status[0] > '5' {
-					add("download.onStatus", "状态码必须三位：%q", status)
-				}
-				if r.Action != "refreshDetail" {
-					add("download.onStatus."+status+".action", "目前只支持 refreshDetail")
-				}
-			}
-			for i, c := range p.Download.Candidates {
-				if strings.TrimSpace(c.URL) == "" {
-					add(fmt.Sprintf("download.candidates[%d].url", i), "不能为空")
-				} else {
-					checkTemplate(&errs, fmt.Sprintf("download.candidates[%d].url", i), c.URL)
-				}
-			}
-			if !caps["download"] {
-				add("capabilities", "提供了 download 段就必须声明 download 能力")
-			}
-		} else if caps["download"] {
-			add("download", "声明了 download 能力但没有 download 段")
+	// download
+	if p.Download != nil {
+		if p.Download.Kind != "http" && p.Download.Kind != "hls" {
+			add("download.kind", "只能是 http 或 hls")
 		}
+		if p.Download.URL != "" {
+			checkTemplate(&errs, "download.url", p.Download.URL)
+		}
+		for k, v := range p.Download.Headers {
+			checkTemplate(&errs, "download.headers."+k, v)
+		}
+		for i, h := range p.Download.ExcludeHeaderHosts {
+			if !hostPattern.MatchString(strings.ToLower(h)) {
+				add(fmt.Sprintf("download.excludeHeaderHosts[%d]", i), "必须是纯域名：%q", h)
+			}
+		}
+		for status, r := range p.Download.OnStatus {
+			if len(status) != 3 || status[0] < '1' || status[0] > '5' {
+				add("download.onStatus", "状态码必须三位：%q", status)
+			}
+			if r.Action != "refreshDetail" {
+				add("download.onStatus."+status+".action", "目前只支持 refreshDetail")
+			}
+		}
+		for i, c := range p.Download.Candidates {
+			if strings.TrimSpace(c.URL) == "" {
+				add(fmt.Sprintf("download.candidates[%d].url", i), "不能为空")
+			} else {
+				checkTemplate(&errs, fmt.Sprintf("download.candidates[%d].url", i), c.URL)
+			}
+		}
+		if !caps["download"] {
+			add("capabilities", "提供了 download 段就必须声明 download 能力")
+		}
+	} else if caps["download"] {
+		add("download", "声明了 download 能力但没有 download 段")
 	}
 
 	// auth

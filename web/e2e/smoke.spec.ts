@@ -102,3 +102,22 @@ test('设置页提供外部工具入口', async ({ page }) => {
   await page.goto('/settings')
   await expect(page.getByText('外部工具', { exact: false }).first()).toBeVisible()
 })
+
+test('内置解析器入口替代源管理页', async ({ page, request }) => {
+  const sources = await request.get('/api/sources')
+  expect(sources.ok()).toBeTruthy()
+  const body = await sources.json() as { items: Array<{ id: string; origin?: string; enabled?: boolean }> }
+  expect(body.items.length).toBeGreaterThanOrEqual(5)
+  expect(body.items.every(item => item.origin === 'builtin')).toBe(true)
+
+  await page.goto('/settings')
+  await expect(page.getByText('内置解析器', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('导入 / 编辑', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('在线索引', { exact: true })).toHaveCount(0)
+
+  await page.goto('/diagnostics')
+  await expect(page.getByText('解析引擎', { exact: true })).toBeVisible()
+
+  await page.goto('/platforms')
+  await expect(page.getByRole('heading', { name: '平台管理' })).toBeVisible()
+})

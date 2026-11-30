@@ -53,7 +53,6 @@ type Instance struct {
 	Paths    config.Paths
 	Store    *store.Store
 	Server   *api.Server
-	Sources  *rule.Manager
 	Download *download.Manager
 	Source   *rule.Manager
 	Existing bool
@@ -198,7 +197,7 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 	}
 	websource.Configure(settings.Proxy)
 	autosource.ConfigureHandoff(settings.YtdlpHandoffEnabled())
-	mgr := rule.NewManager(config.ImportedSourcesDir(), reg)
+	mgr := rule.NewManager(config.SourceStatePath(), reg)
 	if err := mgr.SetBuiltins(builtinsources.Packages()); err != nil {
 		cleanup()
 		return nil, fmt.Errorf("加载内置解析器失败: %w", err)
@@ -230,9 +229,14 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 	rankSvc.Register("ytdlp", rankpkg.NewYtDlpFetcher(ytClient))
 	rankSvc.Register("native", &rankpkg.ListSourceFetcher{Reg: reg})
 	rankSvc.Register("rule", &rankpkg.ListSourceFetcher{Reg: reg})
-	// 所有已配置的列表源统一生成榜单：内置、导入、声明式、原生都走同一条路径。
+	// 内置解析器的列表源统一生成榜单。
 	if err := rankSvc.SyncListSources(reg.ListSources()); err != nil {
-		logf("同步源榜单失败: %v", err)
+		logf("同步内置源榜单失败: %v", err)
+	}
+	if n, err := rankSvc.DisableMissingSourceCharts(builtinsources.IDs()); err != nil {
+		logf("停用失效源榜单失败: %v", err)
+	} else if n > 0 {
+		logf("已停用 %d 个引用已移除外部源的榜单", n)
 	}
 	if err := rankSvc.EnsureCharts(rankpkg.BilibiliCharts()); err != nil {
 		cleanup()
@@ -319,17 +323,16 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/", actualPort)
 	inst := &Instance{
-		Sources: mgr,
-		URL:     url, Port: actualPort, Paths: paths, Store: st, Server: srv,
+		URL: url, Port: actualPort, Paths: paths, Store: st, Server: srv,
 		Download: dl, Source: mgr, http: httpSrv, extra: extra, ln: ln, lock: lock,
 	}
 	releaseLock = false
-	if installed := mgr.List(); len(installed) > 0 {
-		srv.LogBuffer().Add("source", fmt.Sprintf("已加载 %d 个外部源包", len(installed)))
+	if loaded := mgr.List(); len(loaded) > 0 {
+		srv.LogBuffer().Add("source", fmt.Sprintf("已加载 %d 个内置解析器", len(loaded)))
 	}
 	for _, e := range loadErrs {
-		logf("源包加载失败: %v", e)
-		srv.LogBuffer().Add("source", "源包加载失败: "+e.Error())
+		logf("内置解析器加载失败: %v", e)
+		srv.LogBuffer().Add("source", "内置解析器加载失败: "+e.Error())
 	}
 	srv.LogBuffer().Add("boot", fmt.Sprintf("服务启动 %s（%s）", url, opt.Version))
 	if !opt.NoBrowser {
@@ -359,9 +362,6 @@ func (i *Instance) Close() {
 	}
 	if i.Download != nil {
 		i.Download.Stop()
-	}
-	if i.Sources != nil {
-		i.Sources.Close()
 	}
 	if i.Store != nil {
 		_ = i.Store.Close()

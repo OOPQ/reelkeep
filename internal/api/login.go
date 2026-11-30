@@ -47,7 +47,7 @@ func (s *Server) handleDesktopLoginCapture(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if s.srcMgr == nil {
-		bad(w, "源管理器未启用")
+		bad(w, "内置解析器未启用")
 		return
 	}
 	if err := s.srcMgr.SetAuth(body.ID, cookie); err != nil {
@@ -68,7 +68,7 @@ func (s *Server) handleDesktopLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.srcMgr == nil {
-		bad(w, "源管理器未启用")
+		bad(w, "内置解析器未启用")
 		return
 	}
 	var item *rule.ItemView

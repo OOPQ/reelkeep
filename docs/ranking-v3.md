@@ -22,7 +22,7 @@ Chart 1 ── N ChartSnapshot 1 ── N ChartEntry N ── 1 Item
 |---|---|
 | `ytdlp` | `--flat-playlist` 列表，通常是频道/播放列表，`kind=latest` |
 | `bilibili` | B 站公开排行榜 JSON API，`kind=numeric` |
-| `rule` | 源包 ranks：内置源、导入源、声明式/原生统一走这一条路径 |
+| `rule` | 内置解析器的 ranks |
 
 ### Bilibili
 
@@ -48,11 +48,11 @@ https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=origin
 
 这类榜单没有真实数字排名，`kind=latest`，名次只是列表顺序。
 
-### 源包 ranks
+### 内置解析器 ranks
 
-启动、导入、启用、恢复源包时，会扫描源清单里的 `ranks` 并同步为 `src-<source>-<rank>` 榜单：
+启动或启用内置解析器时，会扫描解析器定义里的 `ranks` 并同步为 `src-<source>-<rank>` 榜单：
 
-- 内置源和外部源、声明式源和原生 Extractor 使用同一套逻辑；
+- 所有内置解析器使用同一套逻辑；
 - 新 rank 默认启用，但不会自动抓取；
 - 已删除的 rank 隐藏但保留快照，重启不会自动恢复；
 - 删除后的榜单可从「添加榜单 → 榜单目录」重新添加。
@@ -109,7 +109,7 @@ DELETE /api/platforms/tiktok
 - 新增榜单通过 `/api/chart-catalog` 枚举，支持中文/英文模糊搜索：
   - Bilibili：全站榜、原创榜、动画/音乐/游戏等常用分区；
   - yt-dlp：当前 `sources.json` 中配置的频道/列表 URL；
-  - 源包：所有已配置源（内置/导入）的 ranks，删除后可从这里恢复。
+  - 内置解析器：所有已配置解析器的 ranks，删除后可从这里恢复。
 - 也可以手动填任意 yt-dlp 列表 URL。
 - 创建目录内榜单时带 `id`，已存在的 `added=true`，前端禁用重复添加。
 - 榜单支持收藏（`favorite`），前端可只看收藏；收藏状态保存在 `rank_charts`。

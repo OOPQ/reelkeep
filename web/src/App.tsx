@@ -1,23 +1,23 @@
+import * as React from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useUiStore } from '@/store/ui'
-import { AppShell, PlaceholderPage } from '@/components/app-shell'
-import { LibraryPage } from '@/features/library/library-page'
-import { HistoryPage } from '@/features/history/history-page'
-import { DedupePage } from '@/features/dedupe/dedupe-page'
-import { HealthPage } from '@/features/health/health-page'
-import { InboxPage } from '@/features/inbox/inbox-page'
-import { QueuePage } from '@/features/queue/queue-page'
-import { CollectionsPage } from '@/features/collections/collections-page'
-import { TagsPage } from '@/features/collections/tags-page'
-import { SettingsPage } from '@/features/settings/settings-page'
-import { BinPage } from '@/features/bin/bin-page'
-import { SourcesPage } from '@/features/sources/sources-page'
-import { ChartsPage } from '@/features/charts/charts-page'
-import { PlatformsPage } from '@/features/platforms/platforms-page'
+import { AppShell } from '@/components/app-shell'
+
+const LibraryPage = React.lazy(() => import('@/features/library/library-page').then(m => ({ default: m.LibraryPage })))
+const HistoryPage = React.lazy(() => import('@/features/history/history-page').then(m => ({ default: m.HistoryPage })))
+const MaintenancePage = React.lazy(() => import('@/features/maintenance/maintenance-page').then(m => ({ default: m.MaintenancePage })))
+const InboxPage = React.lazy(() => import('@/features/inbox/inbox-page').then(m => ({ default: m.InboxPage })))
+const QueuePage = React.lazy(() => import('@/features/queue/queue-page').then(m => ({ default: m.QueuePage })))
+const CollectionsPage = React.lazy(() => import('@/features/collections/collections-page').then(m => ({ default: m.CollectionsPage })))
+const TagsPage = React.lazy(() => import('@/features/collections/tags-page').then(m => ({ default: m.TagsPage })))
+const SettingsPage = React.lazy(() => import('@/features/settings/settings-page').then(m => ({ default: m.SettingsPage })))
+const BinPage = React.lazy(() => import('@/features/bin/bin-page').then(m => ({ default: m.BinPage })))
+const ChartsPage = React.lazy(() => import('@/features/charts/charts-page').then(m => ({ default: m.ChartsPage })))
+const DiagnosticsPage = React.lazy(() => import('@/features/diagnostics/diagnostics-page').then(m => ({ default: m.DiagnosticsPage })))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -43,16 +43,19 @@ export default function App() {
               <Route path="history" element={<HistoryPage />} />
               <Route index element={<LibraryPage />} />
               <Route path="queue" element={<QueuePage />} />
+              <Route path="manage" element={<Navigate to="/settings?tab=sources" replace />} />
+              <Route path="sources" element={<Navigate to="/settings?tab=sources&sub=sources" replace />} />
+              <Route path="platforms" element={<Navigate to="/settings?tab=sources&sub=platforms" replace />} />
               <Route path="charts" element={<ChartsPage />} />
-              <Route path="platforms" element={<PlatformsPage />} />
-        <Route path="inbox" element={<InboxPage />} />
+              <Route path="inbox" element={<InboxPage />} />
               <Route path="collections" element={<CollectionsPage />} />
               <Route path="collections/:id" element={<CollectionsPage />} />
               <Route path="tags" element={<TagsPage />} />
-              <Route path="dedupe" element={<DedupePage />} />
-        <Route path="health" element={<HealthPage />} />
+              <Route path="dedupe" element={<Navigate to="/maintenance?tab=dedupe" replace />} />
+              <Route path="health" element={<Navigate to="/maintenance?tab=health" replace />} />
+              <Route path="maintenance" element={<MaintenancePage />} />
+              <Route path="diagnostics" element={<DiagnosticsPage />} />
               <Route path="bin" element={<BinPage />} />
-              <Route path="sources" element={<SourcesPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>

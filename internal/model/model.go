@@ -50,6 +50,28 @@ type Row struct {
 	Tags            []TagRef `json:"tags,omitempty"`
 	// UID 是稳定媒体身份，不属于 35 列 DB 契约；仅随 JSON/CSV 导出。
 	UID string `json:"uid,omitempty"`
+	// Cover 是派生字段，不写入 items；由封面资产表填充。
+	Cover *CoverRef `json:"cover,omitempty"`
+	// Preview 是短视频动图引用，由 preview_assets 填充。
+	Preview *PreviewRef `json:"preview,omitempty"`
+}
+
+// PreviewRef 是前端悬停预览所需的引用。
+type PreviewRef struct {
+	UID     string `json:"uid,omitempty"`
+	State   string `json:"state"` // queued | fetching | ready | retry | failed | unavailable
+	Format  string `json:"format,omitempty"`
+	Version string `json:"version,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// CoverRef 是前端渲染封面所需的唯一引用。
+type CoverRef struct {
+	UID     string `json:"uid,omitempty"`
+	State   string `json:"state"` // ready | queued | fetching | retry | failed | unavailable
+	Version string `json:"version,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 // TagRef 是媒体库条目携带的标签。
@@ -127,10 +149,16 @@ type RankChart struct {
 	Category    string `json:"category,omitempty"`
 	URLTemplate string `json:"urlTemplate,omitempty"`
 	Config      string `json:"config,omitempty"`
+	SourceID    string `json:"sourceId,omitempty"`
+	ChartKey    string `json:"chartKey,omitempty"`
+	Origin      string `json:"origin,omitempty"`
 	Enabled     bool   `json:"enabled"`
+	Favorite    bool   `json:"favorite,omitempty"`
 	Hidden      bool   `json:"hidden,omitempty"`
-	CreatedAt   string `json:"createdAt,omitempty"`
-	UpdatedAt   string `json:"updatedAt,omitempty"`
+	// Deleted 区分“用户删除”和“源/rank 暂时移除”；后者在源恢复时重新可见。
+	Deleted   bool   `json:"-"`
+	CreatedAt string `json:"createdAt,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
 // RankEntry 是某次榜单快照里的一个条目。
@@ -179,27 +207,46 @@ type Collection struct {
 }
 
 // LinkCandidate 是链接收件箱里的一条候选；确认后才进入台账/下载。
-type LinkCandidate struct {
-	ID          int64  `json:"id"`
-	BatchID     string `json:"batchId"`
-	URL         string `json:"url"`
-	Source      string `json:"source"`
-	Title       string `json:"title,omitempty"`
-	PageURL     string `json:"pageUrl,omitempty"`
-	MediaURL    string `json:"mediaUrl,omitempty"`
-	Token       string `json:"token,omitempty"`
-	UID         string `json:"uid,omitempty"`
-	Size        int64  `json:"size,omitempty"`
-	ContentType string `json:"contentType,omitempty"`
-	Mode        string `json:"mode,omitempty"`
-	Online      bool   `json:"online"`
-	Range       bool   `json:"range"`
-	ProbeError  string `json:"probeError,omitempty"`
-	Error       string `json:"error,omitempty"`
-	Status      string `json:"status"` // pending | queued | added | ignored | failed
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
+// InboxItem 是统一待入库项：链接、榜单条目、列表抓取结果都先落在这里。
+type InboxItem struct {
+	ID          int64     `json:"id"`
+	DedupeKey   string    `json:"-"`
+	Kind        string    `json:"kind"` // link | chart | list | url
+	BatchID     string    `json:"batchId"`
+	BatchName   string    `json:"batchName,omitempty"`
+	URL         string    `json:"url"`
+	Source      string    `json:"source"`
+	SourceID    string    `json:"sourceId,omitempty"`
+	Engine      string    `json:"engine,omitempty"`
+	Origin      string    `json:"origin,omitempty"`
+	ChartID     string    `json:"chartId,omitempty"`
+	ChartKey    string    `json:"chartKey,omitempty"`
+	Rank        string    `json:"rank,omitempty"`
+	Title       string    `json:"title,omitempty"`
+	PageURL     string    `json:"pageUrl,omitempty"`
+	MediaURL    string    `json:"mediaUrl,omitempty"`
+	CoverURL    string    `json:"coverUrl,omitempty"`
+	Duration    string    `json:"duration,omitempty"`
+	Seconds     string    `json:"seconds,omitempty"`
+	Token       string    `json:"token,omitempty"`
+	UID         string    `json:"uid,omitempty"`
+	Cover       *CoverRef `json:"cover,omitempty"`
+	Size        int64     `json:"size,omitempty"`
+	ContentType string    `json:"contentType,omitempty"`
+	Mode        string    `json:"mode,omitempty"`
+	Online      bool      `json:"online"`
+	Range       bool      `json:"range"`
+	ProbeError  string    `json:"probeError,omitempty"`
+	Error       string    `json:"error,omitempty"`
+	Status      string    `json:"status"` // pending | queued | added | ignored | failed
+	HasRow      bool      `json:"hasRow"`
+	RowJSON     string    `json:"-"`
+	CreatedAt   string    `json:"createdAt"`
+	UpdatedAt   string    `json:"updatedAt"`
 }
+
+// LinkCandidate 保留旧名字，API/测试兼容；实际存储统一为 InboxItem。
+type LinkCandidate = InboxItem
 
 // DownloadTask 是一条下载任务（持久化在 download_tasks 表）。
 type DownloadTask struct {

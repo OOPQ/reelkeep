@@ -57,9 +57,10 @@ func (s *Server) handleSourceZipImport(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		okList = append(okList, imported{ID: p.ID, Name: p.Name, Version: p.Version})
+		s.syncSourceCharts(p)
 	}
 	if len(okList) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "ZIP 里没有可导入的源包", "errors": errs})
+		writeAPIErrorExtra(w, http.StatusOK, errInvalidRequest, "ZIP 里没有可导入的源包", false, map[string]any{"errors": errs})
 		return
 	}
 	s.Bump(false)

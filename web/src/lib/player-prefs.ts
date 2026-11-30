@@ -2,6 +2,28 @@
 const VOLUME_KEY = 'pektino.player.volume'
 const MUTED_KEY = 'pektino.player.muted'
 const PLAY_MODE_KEY = 'pektino.player.playMode'
+const RATE_KEY = 'pektino.player.rate'
+
+export const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3] as const
+
+export function normalizePlaybackRate(value: unknown): number {
+  const n = Number(value)
+  return PLAYBACK_RATES.includes(n as (typeof PLAYBACK_RATES)[number]) ? n : 1
+}
+
+export function loadPlayerRate(): number {
+  try {
+    return normalizePlaybackRate(localStorage.getItem(RATE_KEY))
+  } catch {
+    return 1
+  }
+}
+
+export function savePlayerRate(value: number) {
+  try {
+    localStorage.setItem(RATE_KEY, String(normalizePlaybackRate(value)))
+  } catch {}
+}
 
 export type PlayMode = 'off' | 'one' | 'next' | 'all'
 

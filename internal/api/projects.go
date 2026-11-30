@@ -56,7 +56,29 @@ func (s *Server) handlePickFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	path, err := picker()
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "已取消"})
+		bad(w, "已取消")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": path})
+}
+
+func (s *Server) SetFilePicker(fn func() (string, error)) {
+	s.mu.Lock()
+	s.filePicker = fn
+	s.mu.Unlock()
+}
+
+func (s *Server) handlePickFile(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	picker := s.filePicker
+	s.mu.RUnlock()
+	if picker == nil {
+		bad(w, "当前不是桌面窗口")
+		return
+	}
+	path, err := picker()
+	if err != nil || strings.TrimSpace(path) == "" {
+		bad(w, "已取消")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": path})
@@ -90,7 +112,7 @@ func (s *Server) handleDesktopWindow(w http.ResponseWriter, r *http.Request) {
 		Action string `json:"action"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	win := s.window()
@@ -160,7 +182,7 @@ func (s *Server) handleProjectsOpen(w http.ResponseWriter, r *http.Request) {
 		Path string `json:"path"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	root, err := config.EnsureProject(strings.TrimSpace(body.Path))

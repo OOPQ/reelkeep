@@ -27,7 +27,7 @@ func (s *Server) handleDesktopLoginCapture(w http.ResponseWriter, r *http.Reques
 		ID string `json:"id"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	s.mu.RLock()
@@ -64,7 +64,7 @@ func (s *Server) handleDesktopLogin(w http.ResponseWriter, r *http.Request) {
 		ID string `json:"id"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	if s.srcMgr == nil {

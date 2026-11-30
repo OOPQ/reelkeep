@@ -6,7 +6,6 @@ import { isDownloadBusy } from './download-status'
 import {
   Archive,
   CalendarClock,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -21,9 +20,7 @@ import {
   Layers,
   Library,
   ListChecks,
-  Link2,
   MoreHorizontal,
-  Plus,
   RotateCcw,
   Search,
   SlidersHorizontal,
@@ -39,8 +36,6 @@ import { usePreview } from '@/features/preview/preview-provider'
 import { scrollViewTop } from '@/lib/scroll'
 import { TABLE_COL_LABELS, type TableColKey } from '@/store/ui'
 import { cn, formatCount } from '@/lib/utils'
-import { post } from '@/lib/api'
-import { Progress } from '@/components/ui/progress'
 import type { DownloadItem, Row } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -56,7 +51,6 @@ import { useLibraryRows, useRowTokens } from './use-library-rows'
 import { SelectionBar } from './selection-bar'
 import { CollectionPicker } from './collection-picker'
 import { TagPicker } from './tag-picker'
-import { LinkScrapeDialog, ScrapeDialog } from './scrape-dialog'
 import type { RowMenuActions } from './row-context-menu'
 
 const STATUS_OPTIONS = [
@@ -187,8 +181,6 @@ const [per, setPer] = React.useState(Number(searchParams.get('per')) || 50)
   const resetTableCols = useUiStore(s => s.resetTableCols)
   const [pickerTokens, setPickerTokens] = React.useState<string[] | null>(null)
   const [tagPickerTokens, setTagPickerTokens] = React.useState<string[] | null>(null)
-  const [scrapeOpen, setScrapeOpen] = React.useState(false)
-  const [linkOpen, setLinkOpen] = React.useState(false)
   const [savedViews, setSavedViews] = React.useState<SavedView[]>(() => {
     try { return JSON.parse(localStorage.getItem('pektino.views.v1') || '[]') } catch { return [] }
   })
@@ -341,7 +333,6 @@ const [per, setPer] = React.useState(Number(searchParams.get('per')) || 50)
   }, [filterSources])
 
   const filterCount = [flag !== 'none', res !== 'all', minDur !== '', tagIds.length > 0, !!collectionId].filter(Boolean).length
-  const hasFilters = filterCount > 0 || query || status !== 'all' || source !== 'all' || flag !== 'none' || tagIds.length > 0 || !!collectionId
 
   const toggleTag = (id: number) => {
     setSearchParams(prev => {
@@ -410,8 +401,6 @@ const [per, setPer] = React.useState(Number(searchParams.get('per')) || 50)
   const onFav = (row: Row) => {
     actions.fav([row.token], row.fav !== '1')
   }
-
-  const selectedRows = (data?.rows || []).filter(r => selected.includes(r.token))
 
   const menu: RowMenuActions = {
     open: openPreviewList,
@@ -602,7 +591,6 @@ const [per, setPer] = React.useState(Number(searchParams.get('per')) || 50)
   }
 
   const stats = data?.stats
-  const job = data?.job as { running?: boolean; rank?: string; progress?: { phase?: string; done?: number; total?: number } } | undefined
   const sourceLabel = source === 'all' ? '全部来源' : sourceOptions.find(o => o.value === source)?.label || source
   const flagLabel = FLAG_OPTIONS.find(f => f.value === flag)?.label || '不限标记'
 
@@ -772,27 +760,6 @@ const [per, setPer] = React.useState(Number(searchParams.get('per')) || 50)
             <LayoutGrid className="size-3.5" /> 画廊
           </Button>
         </div>
-        <div className="flex items-center">
-          <Button size="sm" variant="default" className="rounded-r-none" onClick={() => setScrapeOpen(true)}>
-            <Plus className="size-3.5" /> 获取数据
-          </Button>
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button size="sm" variant="default" className="rounded-l-none border-l border-[color:color-mix(in_srgb,var(--primary)_55%,transparent)] px-1.5" aria-label="更多抓取方式">
-                <ChevronDown className="size-3.5" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-[180px] p-1.5" align="end">
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] hover:bg-[color:var(--surface-2)]"
-                onClick={() => setLinkOpen(true)}
-              >
-                <Link2 className="size-3.5" /> 链接抓取
-              </button>
-            </PopoverContent>
-          </Popover>
-        </div>
         <Popover open={moreOpen} onOpenChange={setMoreOpen}>
           <PopoverTrigger asChild>
             <Button size="sm" variant="outline" aria-label="更多操作">
@@ -854,19 +821,6 @@ const [per, setPer] = React.useState(Number(searchParams.get('per')) || 50)
         </div>
       ) : null}
 
-      {job?.running ? (
-        <div className="flex items-center gap-3 rounded-[10px] border border-[color:color-mix(in_srgb,var(--primary)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--primary)_6%,var(--surface))] px-3 py-2">
-          <span className="shrink-0 text-[10px] text-[color:var(--primary-2)]">
-            {job.progress?.phase || '抓取中'}{job.rank ? ` · ${job.rank}` : ''}
-          </span>
-          <Progress value={job.progress?.total ? Math.round(((job.progress.done || 0) / job.progress.total) * 100) : 0} className="max-w-[360px]" />
-          <span className="text-[9.5px] text-[color:var(--subtle)]">
-            {job.progress?.done || 0}/{job.progress?.total || 0}
-          </span>
-          <Button size="sm" variant="ghost" className="ml-auto h-7" onClick={async () => { await post('/api/job/cancel', {}); toast.success('已请求取消'); refetch() }}>取消任务</Button>
-        </div>
-      ) : null}
-
       {batchMode ? (
         <div className="flex items-center gap-2 rounded-[10px] border border-[color:color-mix(in_srgb,var(--primary)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--primary)_6%,var(--surface))] px-3 py-2 text-[10px] text-[color:var(--primary-2)]">
           临时视图：本批新增 {batchSet?.size || 0} 条
@@ -907,13 +861,14 @@ const [per, setPer] = React.useState(Number(searchParams.get('per')) || 50)
             onRate={menu.rate}
             multi={multi}
             downloads={downloadMap}
+            media={data?.media}
             menu={menu}
             sortKey={sortKey}
             sortDir={sortDir}
             onSort={sort}
           />
         ) : (
-            <LibraryGallery rows={displayRows} downloads={downloadMap} selected={selected} onToggle={toggleSelected} onOpen={openPreviewList} onFav={onFav} onRate={menu.rate} onDownload={menu.download} menu={menu} />
+            <LibraryGallery rows={displayRows} downloads={downloadMap} media={data?.media} selected={selected} onToggle={toggleSelected} onOpen={openPreviewList} onFav={onFav} onRate={menu.rate} onDownload={menu.download} menu={menu} />
         )}
       </div>
 
@@ -957,8 +912,6 @@ const [per, setPer] = React.useState(Number(searchParams.get('per')) || 50)
         tokens={tagPickerTokens || []}
         onOpenChange={open => { if (!open) setTagPickerTokens(null) }}
       />
-      <ScrapeDialog open={scrapeOpen} onOpenChange={setScrapeOpen} sources={data?.sources || []} />
-      <LinkScrapeDialog open={linkOpen} onOpenChange={setLinkOpen} />
     </div>
   )
 }

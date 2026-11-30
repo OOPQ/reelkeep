@@ -14,6 +14,7 @@ export function useAppState(refetchMs = 15_000) {
     staleTime: 5_000,
     refetchInterval: query => {
       const state = query.state.data as AppState | undefined
+      if (state?.coverQueue?.pending) return 3_000
       return state?.job?.running || state?.download?.running ? 1_500 : refetchMs
     },
     refetchOnWindowFocus: false,

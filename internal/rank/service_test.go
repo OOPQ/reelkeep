@@ -19,6 +19,33 @@ func (f fakeFetcher) Fetch(context.Context, model.RankChart, Request) ([]model.R
 	return f.entries, nil
 }
 
+func TestServiceFavoriteChart(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := New(st)
+	if err := svc.EnsureCharts([]model.RankChart{{ID: "fav", Name: "Fav", Engine: "fake", Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	c, ok, err := svc.SetFavorite("fav", true)
+	if err != nil || !ok || !c.Favorite {
+		t.Fatalf("favorite = %+v ok=%v err=%v", c, ok, err)
+	}
+	got, ok, err := svc.Chart("fav")
+	if err != nil || !ok || !got.Favorite {
+		t.Fatalf("stored favorite = %+v ok=%v err=%v", got, ok, err)
+	}
+	if err := svc.EnsureCharts([]model.RankChart{{ID: "fav", Name: "Fav 2", Engine: "fake", Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ = svc.Chart("fav")
+	if !got.Favorite || got.Name != "Fav 2" {
+		t.Fatalf("favorite should survive sync: %+v", got)
+	}
+}
+
 func TestServiceSnapshotAndDiff(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "data.db"))
 	if err != nil {

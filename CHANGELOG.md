@@ -1,6 +1,33 @@
 # 更新日志
 
-## 未发布
+## 1.4.0 — 2026-12-01
+
+### 榜单维护
+- `/api/charts` 增加派生字段 `pageUrl`：yt-dlp 用配置 URL，规则源用 `siteUrl + rank.path`，B 站回退到排行榜总页
+- 榜单列表、详情头部增加「打开榜单页面」链接
+- 榜单条目表格增加「打开原页面」外链按钮
+
+### P1：中期体验与安全
+- 新增存储治理概览：媒体/数据库/cache/快照/转码备份/数据库备份占用、可释放空间、查重/体检/压缩/备份闭环
+- 新增结构化日志：`level/at/requestId/fields`、内存 500 条、`data/logs/app.jsonl` JSONL、慢请求 warn
+- 新增 `/api/logs`、`/api/diagnostics`、`/api/diagnostics/export` 与独立「诊断」页
+- 新增任务 SSE `/api/tasks/events`；任务中心优先 SSE，失败自动降级轮询
+- 前端路由全部懒加载，PreviewDialog 懒加载；charts/preview 大页面拆分
+- 自动更新增加 Ed25519 清单签名校验、更新状态、更新前数据库备份与 Windows 回滚上一版
+- NSIS 安装包缓存到 `updates`；卸载时清理
+- 新增 `/api/update/status`、`/api/update/rollback`
+- 构建/CI 支持注入 `REELKEEP_UPDATE_PUBLIC_KEY`；发布支持可选 `SHA256SUMS.sig`
+
+### P0：可维护性 / 可观测性
+- 新增 `GET /api/tasks` 统一任务读模型；任务中心只读这一个接口，不再分别轮询 `/api/state` 与 `/api/dedupe/status`
+- 任务中心新增转码、工具安装进度；下载暂停/继续/中断、抓取/查重/转码取消统一走 `actions`
+- 新增 `internal/task`，任务状态在执行器与 UI 之间只做投影，不复制状态
+- 新增 `schema_migrations` 版本表；迁移在事务内执行，失败回滚并阻止启动；版本 1 兼容现有老库
+- 统一 API 错误协议：错误响应新增 `code/message/retryable/requestId`，保留旧 `error` 字段；所有响应带 `X-Request-Id`
+- 前端新增 `ApiError`，HTTP 错误自动解析稳定错误码
+- 拆分 `internal/api/handlers.go` 与 `scrape.go`：按状态、封面、合集、快照、媒体写操作、配置、资源、抓取任务、链接抓取、诊断等职责拆文件
+- 新增 Playwright 关键路径 smoke：启动、导入、维护中心、榜单弹窗、任务接口、设置页；使用隔离 `.tmp-e2e-*` 项目与系统 Chrome
+- `/api/state`、`api=4`、现有业务字段保持兼容
 
 ### 列表源 / 旧源兼容
 - 新增 `source.ListSource`：列表源只返回 `ItemRef`（provider/nativeID/pageURL），不再负责详情/下载
@@ -16,6 +43,10 @@
 - 新增完整闭环测试：`listSource -> Provider -> 下载 -> 扫盘回填`
 - 新增 `GET /api/list-sources` 与 `/api/state.listSources`；旧源以 `tier=legacy` 出现
 - `sources.json` / 源包支持可选 `provider`、`tier`、`replacement`、`deprecated`
+- 所有带 `ranks` 的源（内置/导入、声明式/原生）统一生成 `rule` 榜单，不再只同步原生 Extractor
+- 源榜单默认启用；源删除/恢复、rank 增删与用户删除状态分离，重启不会误恢复已删榜单
+- 榜单目录加入所有源 ranks，删除后可手动恢复；`/api/charts` 支持创建 `engine=rule` 榜单
+- 榜单来源筛选正确识别内置源（`origin=builtin`），内置源不再显示为外部源
 
 ### 数据身份 / 迁移
 - 新增 Provider 身份：`provider@nativeID`（如 `youtube@dQw4w9WgXcQ`），`source/source_id` 分别存 provider/nativeID
@@ -742,3 +773,78 @@
 - 源清单里的 `enabled` 现在真正生效；旧版清单全部启用
 - 媒体目录在 Go 里用 `filepath.WalkDir`，遇到不可读文件跳过而不是整次失败
 - `stats.lastScan` 目前是请求时刻（后续改为真实扫描时间）
+
+### 原生 Extractor（.rkx）
+- 新增 native extractor 子进程 JSON-RPC 协议（stdin/stdout；handshake/list/detail/resolve/url/playlist/health）
+- 新增 `.rkx` 包导入（source.json + extractor 二进制），支持版本目录与热替换
+- 新增 `POST /api/sources/import-rkx`、`POST /api/sources/restore`；覆盖导入备份 `.bak`
+- 原生源的 ranks 自动生成项目榜单（engine=native，默认停用），可抓取快照并导入 items
+- 源管理与 `/manage` 总览展示原生源、进程状态和自有源榜单
+- 新增 `docs/native-extractors.md`、Host/Bundle 测试
+
+### 模块重构 / 原生源维护
+- 抽出 `internal/sourcepkg`：版本目录、`.rkx` 安全解压、manifest 存储
+- 榜单同步集中到 `rank.SyncSourceCharts`，boot 与 API 不再各写一份
+- 新增 `source.ItemRef.RankEntry` / `rank.EntryRow` 统一字段映射，封面不再漏传
+- 原生源新增版本列表与 `POST /api/sources/rollback`，版本目录保留 `source.json`
+- 源管理页改为“我的源 / 导入编辑 / 在线索引 / 引擎状态”分栏，并加入版本回滚
+
+### 待入库收件箱
+- 新增统一 `inbox_items`，迁移旧 `link_candidates`
+- 榜单导入、列表抓取、链接抓取全部先进入待入库，不再直接 applyScrape
+- 新增 `/api/inbox`、`/api/inbox/apply`、`/api/inbox/summary`；旧 `/api/linkgrabber` 保留兼容
+- 榜单 `/stage` 替代直接 `/import`，旧路径保留但只做 staging
+- 收件箱改名「待入库」，支持封面、来源/榜单标记、逐条/批量入库
+
+### 媒体库与获取解耦
+- 媒体库移除「获取数据」「链接抓取」入口、弹窗和状态，只保留浏览/整理/播放
+- 抓取组件迁移到 `features/acquire`，榜单页统一提供按来源抓取、链接抓取、本地视频
+- 待入库继续复用链接抓取；媒体库空状态提供去榜单获取入口
+- 榜单页增加「获取数据」菜单和「添加榜单」主操作
+
+### 信息架构整理
+- 侧栏收口：移除「源与榜单」「平台」「源管理」并列入口，保留「榜单」「待入库」「设置」
+- 新增「设置 → 内容源」：解析器源 / 平台，旧 `/sources`、`/platforms`、`/manage` 自动重定向
+- 更新文档与导航，媒体库不再承载获取入口
+
+### 榜单获取体验
+- 「添加榜单」改为弹窗，平台目录、榜单目录和自定义 URL 在同一弹窗内完成
+- 「按来源抓取」移到榜单列表目录，和榜单上下文放在一起
+- 榜单列表支持筛选、每榜待入库数量和 URL 深链（?chart=）
+- 榜单条目支持详情弹窗、加入待入库、打开原页面
+- 新增当前榜单待入库预览弹窗：批量入库、单条入库/解析、忽略、删除
+- 新增 `/api/inbox/chart-counts` 和 `/api/inbox?chartId=` 支持榜单维度待入库统计
+
+### 榜单 / 待入库联动
+- 榜单页重构为「搜索 + 来源 + 收藏 + 高级筛选」布局，左右栏分组展示榜单与快照
+- 新增榜单收藏：每条榜单可星标，顶部「收藏」可只看收藏；收藏状态持久化到 `rank_charts.favorite`
+- 榜单列表按来源分组并修复滚动/点击切换闪烁，筛选条件写入 URL
+- 榜单条目支持点击封面打开预览，预览内支持上一项/下一项、方向键切换
+- 榜单/待入库预览弹窗封面放大，保持 16:9；移除在线搜索 YouTube 频道入口
+- 榜单抓取支持选择数量（默认 50 条，支持自定义 1–200），快照表格支持每页 20/50/100 和分页
+- 榜单条目入库状态合并媒体库 `items`：已在媒体库的条目显示「已入库」
+- 收藏榜单优先置顶；待入库榜单筛选改为主题下拉，修复暗色模式原生选项黑底
+- 榜单快照和待入库表格支持拖拽调整列宽，封面随列宽自动缩放，列宽保存到项目偏好
+- 新增工具智能安装/更新：检测 yt-dlp、ffmpeg、ffprobe，一键安装并显示进度
+- 边下边播暂时关闭：相关流接口和读取实现保留，默认不展示入口；HLS 恢复 faststart 输出
+- 播放器倍速扩展到 0.5×–3×，保持音调，播放速度会被记住
+- 新增维护中心：查重、体检、审计、资产清理和工具统一入口
+- 压缩任务持久化：media_jobs 记录状态、备份、恢复和清理，启动时修复未完成交换
+- 压缩后同步刷新台账、时长/分辨率、预览，并使查重报告失效
+- 动态预览改为 8 秒多段式内容预览：按影片 12/34/56/78% 取样，静音 MP4，GIF 回退
+- 封面改为 `cover_assets` 资产状态机：按 uid 统一管理 pending/ready/failed/version，待入库和媒体库共用同一封面引用
+- 修复待入库有封面、进入媒体库后显示黑色：封面缓存完成后刷新版本；下载封面带 Referer，WebP 统一转 JPEG，失败会重试
+- 榜单条目增加「回收站」「已删除」状态，并支持按入库状态过滤
+- 新增维护审计：检查待入库、下载、标签、合集、榜单和封面之间的跨表关联
+- 待入库批量入库改为数据库事务，条目写入和状态更新原子提交
+- 榜单快照增加保留策略：最近 100 次 + 每日/每周锚点，自动清理旧条目
+- 任务中心从右下角浮层移到顶栏任务按钮，默认收起，点击展开，不再遮挡页面操作
+- 拆分内置解析器为按站点文件，并增加 Go 定义 helper，行为与 JSON 样本逐字段一致
+- 内置站点解析器改为编译进 Go 代码，不再向 `%APPDATA%\Reelkeep\sources` 写入 JSON；外部源保留为高级导入
+- 新增全局任务中心：统一显示抓取、下载、查重进度，可收起/展开，支持暂停、继续和中断
+- 媒体库表格封面改为随封面列宽自动缩放，行高同步增加；列宽继续沿用 `pektino.ui` 持久化
+- 榜单侧栏显示已配置源（内置/外部/平台来源）并可按源过滤
+- 榜单条目新增入库状态（已入库/待入库/未入库/失败），数据来自 `/api/charts/{id}/inbox-status`
+- 待入库改为表格，支持按榜单、状态、关键词筛选，并同步 `?chart=`
+- 待入库新增详情弹窗，支持上一项/下一项、键盘方向键、入库、解析、忽略、删除
+- 待入库操作统一失效榜单状态、榜单计数、待入库列表和角标

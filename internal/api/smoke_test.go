@@ -29,6 +29,12 @@ func TestHTTPContractSmoke(t *testing.T) {
 	}
 	cases := []tc{
 		{"state", "GET", "/api/state", nil, 200},
+		{"tasks", "GET", "/api/tasks?active=1", nil, 200},
+		{"logs", "GET", "/api/logs?limit=10", nil, 200},
+		{"diagnostics", "GET", "/api/diagnostics", nil, 200},
+		{"diagnostics export", "GET", "/api/diagnostics/export", nil, 200},
+		{"maintenance overview", "GET", "/api/maintenance/overview", nil, 200},
+		{"update status", "GET", "/api/update/status", nil, 200},
 		{"projects", "GET", "/api/projects", nil, 200},
 		{"desktop", "GET", "/api/desktop", nil, 200},
 		{"logo", "GET", "/api/logo", nil, 200},

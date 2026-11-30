@@ -469,7 +469,7 @@ export function DedupePage() {
                           <Checkbox checked={checked} disabled={item.protected} onCheckedChange={v => toggle(row.token, v === true)} aria-label={`选择 ${row.title || row.token}`} />
                         </div>
                         <button type="button" onClick={() => openGroupItem(group, row.token)} className="shrink-0" aria-label="预览">
-                          <CoverImage token={row.token} full alt={row.title || row.token} className="h-[74px] w-[55px] rounded-md" />
+                          <CoverImage token={row.token} cover={row.cover} full alt={row.title || row.token} className="h-[74px] w-[55px] rounded-md" />
                         </button>
                         <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 items-start gap-1.5">

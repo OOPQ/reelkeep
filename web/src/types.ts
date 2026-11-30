@@ -12,9 +12,27 @@ export type DownloadItem = {
   source?: string
 }
 
+export type CoverRef = {
+  uid?: string
+  state: 'ready' | 'queued' | 'fetching' | 'retry' | 'failed' | 'unavailable' | string
+  version?: string
+  url?: string
+  error?: string
+}
+
+export type PreviewRef = {
+  uid?: string
+  state: 'idle' | 'queued' | 'fetching' | 'ready' | 'retry' | 'failed' | 'unavailable' | string
+  format?: 'mp4' | 'gif'
+  version?: string
+  error?: string
+}
+
 export type Row = {
   token: string
   status: string
+  cover?: CoverRef
+  preview?: PreviewRef
   tags?: Array<{ id: number; name: string; color: string }>
   fav: string
   rank: string
@@ -80,6 +98,9 @@ export type Stats = {
 export type Source = {
   key: string
   name: string
+  origin?: 'builtin' | 'imported'
+  runtime?: string
+  enabled?: boolean
   pageSize?: number
   capabilities?: string[]
   ranks?: Array<{ key: string; label: string; group?: string }>
@@ -136,6 +157,7 @@ export type JobProgress = {
   at?: string
   added?: number
   updated?: number
+  staged?: number
   count?: number
   failed?: number
   kind?: string
@@ -176,14 +198,26 @@ export type DedupeGroup = {
 
 export type LinkCandidate = {
   id: number
+  kind?: 'link' | 'chart' | 'list' | 'url'
   batchId: string
+  batchName?: string
   url: string
   source: string
+  sourceId?: string
+  engine?: string
+  origin?: string
+  chartId?: string
+  chartKey?: string
+  rank?: string
   title?: string
   pageUrl?: string
   mediaUrl?: string
+  coverUrl?: string
+  duration?: string
+  seconds?: string
   token?: string
   uid?: string
+  cover?: CoverRef
   size?: number
   contentType?: string
   mode?: string
@@ -192,6 +226,7 @@ export type LinkCandidate = {
   probeError?: string
   error?: string
   status: 'pending' | 'queued' | 'added' | 'ignored' | 'failed'
+  hasRow?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -249,11 +284,27 @@ export type AppState = {
   api: number
   rev: number
   rowsRev: number
+  coverRev?: number
+  previewRev?: number
   stats: Stats
   sources: Source[]
   media: MediaConfig
   coverBase?: string
   coverQueue?: { pending?: number; failed?: number }
+  chartJob?: {
+    chartId?: string
+    chartName?: string
+    phase?: string
+    running?: boolean
+    done?: number
+    total?: number
+    coversDone?: number
+    coversTotal?: number
+    coversFailed?: number
+    startedAt?: string
+    finishedAt?: string
+    error?: string
+  }
   settings: AppSettings
   rows?: Row[]
   download?: {

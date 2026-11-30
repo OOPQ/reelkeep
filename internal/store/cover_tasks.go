@@ -43,6 +43,16 @@ func (s *Store) ResetFailedCoverTasks() error {
 	return err
 }
 
+// RequeueCoverTask turns a permanently-failed cover back into a pending task.
+// It is used when the UI explicitly requests a missing cover again.
+func (s *Store) RequeueCoverTask(token string) error {
+	token = s.ResolveToken(token)
+	_, err := s.db.Exec(`UPDATE cover_tasks SET status='pending', attempts=0, next_at='', updated_at=?
+		WHERE token=? AND status IN ('failed','done')`,
+		time.Now().Format("2006-01-02 15:04:05"), token)
+	return err
+}
+
 func (s *Store) ClaimCoverTasks(now string, limit int) ([]CoverTask, error) {
 	if limit <= 0 {
 		limit = 3

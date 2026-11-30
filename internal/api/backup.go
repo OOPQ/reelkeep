@@ -26,6 +26,7 @@ func (s *Server) handleBackupCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logbuf.Add("backup", "已创建数据库备份: "+info.Name)
+	s.invalidateStorageOverview()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "item": info, "items": backup.List(s.paths)})
 }
 
@@ -34,7 +35,7 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		bad(w, "invalid json")
+		badJSON(w)
 		return
 	}
 	if err := backup.PrepareRestore(s.paths, body.Name); err != nil {

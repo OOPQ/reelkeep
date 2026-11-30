@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { CircleAlert, Eye, FolderOpen, HeartPulse, RefreshCw, ScanSearch, Trash2 } from 'lucide-react'
+import { CircleAlert, Eye, FolderOpen, HeartPulse, RefreshCw, ScanSearch, ShieldCheck, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { HealthIssue, HealthReport } from '@/types'
 import { post } from '@/lib/api'
@@ -11,6 +11,32 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { CoverImage } from '@/components/cover-image'
+
+type AuditIssue = {
+  key: string
+  severity: 'info' | 'warning' | 'error'
+  count: number
+  detail: string
+  samples?: string[]
+}
+
+type AuditReport = {
+  generatedAt: string
+  issues: AuditIssue[]
+  warnings?: string[]
+}
+
+const AUDIT_LABEL: Record<string, string> = {
+  done_item_without_file: '已完成但缺少文件',
+  added_inbox_missing_item: '待入库已入库但条目缺失',
+  stale_pending_inbox: '待入库停留过久',
+  done_download_missing_item: '下载完成但条目缺失',
+  stale_downloading_task: '下载任务卡住',
+  orphan_item_tag: '标签关联失效',
+  orphan_collection_item: '合集关联失效',
+  orphan_rank_entry: '榜单条目孤立',
+  orphan_cover_task: '封面任务孤立',
+}
 
 const ISSUE_LABEL: Record<HealthIssue['issue'], string> = {
   missing: '文件不存在',
@@ -41,6 +67,24 @@ export function HealthPage() {
   const [busy, setBusy] = React.useState('')
   const [deep, setDeep] = React.useState(false)
   const [czkawka, setCzkawka] = React.useState(false)
+  const [audit, setAudit] = React.useState<AuditReport | null>(null)
+  const [auditBusy, setAuditBusy] = React.useState(false)
+
+  const runAudit = async () => {
+    setAuditBusy(true)
+    try {
+      const res = await fetch('/api/maintenance/audit', { cache: 'no-store' })
+      const data = await res.json() as { ok?: boolean; report?: AuditReport; error?: string }
+      if (!res.ok || !data.ok || !data.report) throw new Error(data.error || '维护审计失败')
+      setAudit(data.report)
+      const count = data.report.issues.filter(issue => issue.count > 0).length
+      if (!count) toast.success('维护审计完成，没有发现跨表问题')
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setAuditBusy(false)
+    }
+  }
 
   const scan = async () => {
     setBusy('scan')
@@ -161,6 +205,57 @@ export function HealthPage() {
           </Button>
         </div>
       </div>
+
+      <Card className="p-3">
+        <div className="flex flex-wrap items-start gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-2)] text-[color:var(--primary-2)]">
+            <ShieldCheck className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-[12px] font-medium">数据维护审计</div>
+            <div className="mt-0.5 text-[9.5px] text-[color:var(--subtle)]">
+              检查待入库、下载、标签、合集、榜单和封面之间的跨表关联；不会修改数据。
+            </div>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void runAudit()} disabled={auditBusy}>
+            {auditBusy ? <RefreshCw className="size-3.5 animate-spin" /> : <ShieldCheck className="size-3.5" />}
+            {auditBusy ? '审计中…' : audit ? '重新审计' : '运行审计'}
+          </Button>
+        </div>
+        {audit ? (
+          <div className="mt-3 space-y-1.5">
+            {audit.issues.filter(issue => issue.count > 0).length === 0 ? (
+              <div className="flex items-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--success)_28%,var(--border))] bg-[color:color-mix(in_srgb,var(--success)_6%,transparent)] px-2.5 py-2 text-[10px] text-[color:var(--success)]">
+                <ShieldCheck className="size-3.5" /> 未发现跨表关联问题 · {audit.generatedAt}
+              </div>
+            ) : (
+              audit.issues.filter(issue => issue.count > 0).map(issue => (
+                <div key={issue.key} className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)]/60 px-2.5 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10.5px] font-medium">{AUDIT_LABEL[issue.key] || issue.key}</span>
+                    <span className={`rounded-full border px-1.5 py-0.5 text-[8px] ${
+                      issue.severity === 'error'
+                        ? 'border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] text-[color:var(--danger)]'
+                        : 'border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] text-[color:var(--warning)]'
+                    }`}>
+                      {issue.count} 条
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[9px] text-[color:var(--muted)]">{issue.detail}</div>
+                  {issue.samples?.length ? (
+                    <div className="mt-1 truncate font-mono text-[8.5px] text-[color:var(--subtle)]" title={issue.samples.join(', ')}>
+                      {issue.samples.join(' · ')}
+                    </div>
+                  ) : null}
+                </div>
+              ))
+            )}
+            {audit.warnings?.length ? (
+              <div className="text-[9px] leading-4 text-[color:var(--warning)]">{audit.warnings.join('；')}</div>
+            ) : null}
+          </div>
+        ) : null}
+      </Card>
 
       {report?.warnings?.length ? (
         <div className="rounded-[var(--radius-card)] border border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] px-3.5 py-2.5 text-[10px] leading-5 text-[color:var(--muted)]">

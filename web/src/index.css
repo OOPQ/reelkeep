@@ -193,7 +193,7 @@ html.light .ui-overlay { background: rgba(24, 35, 47, .32); }
   z-index: 70;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--surface-3);
   box-shadow: 0 20px 60px rgba(0, 0, 0, .45);
   color: var(--foreground);
   overflow: hidden;

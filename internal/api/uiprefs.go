@@ -22,7 +22,7 @@ func (s *Server) handleUIPrefsSet(w http.ResponseWriter, r *http.Request) {
 		Prefs map[string]string `json:"prefs"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		bad(w, "invalid json")
+		badJSON(w)
 		return
 	}
 	if len(body.Prefs) > 50 {

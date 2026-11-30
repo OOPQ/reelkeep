@@ -27,5 +27,6 @@ func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
 	s.rev++
 	s.rowsRev++
 	s.mu.Unlock()
+	s.invalidateStorageOverview()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": removed})
 }

@@ -41,11 +41,16 @@ func TestChartsAPI(t *testing.T) {
 		t.Fatalf("latest = %v", latest)
 	}
 	status, imported := postJSONAccept(t, ts, "/api/charts/fake/import", map[string]any{"limit": 2})
-	if status != 200 || imported["added"] != float64(2) {
+	if status != 200 || imported["staged"] != float64(2) {
 		t.Fatalf("import status=%d body=%v", status, imported)
 	}
-	if row, ok, err := st.GetRow("youtube@a"); err != nil || !ok || row.Engine != "ytdlp" {
+	applyAllInbox(t, st, ts)
+	if row, ok, err := st.GetRow("youtube@a"); err != nil || !ok || row.Engine != "fake" {
 		t.Fatalf("row=%+v ok=%v err=%v", row, ok, err)
+	}
+	statusResp := getJSON(t, ts, "/api/charts/fake/inbox-status")
+	if statuses, _ := statusResp["statuses"].(map[string]any); statuses["youtube@a"] != "added" {
+		t.Fatalf("library row should mark chart entry as added: %v", statusResp)
 	}
 
 	page := getJSON(t, ts, "/api/charts/fake/latest?offset=1&limit=1")
@@ -56,10 +61,6 @@ func TestChartsAPI(t *testing.T) {
 	status, inbox := postJSONAccept(t, ts, "/api/charts/fake/inbox", map[string]any{"token": "youtube@b"})
 	if status != 200 || inbox["ok"] != true {
 		t.Fatalf("inbox status=%d body=%v", status, inbox)
-	}
-	candidates, err := st.ListLinkCandidates()
-	if err != nil || len(candidates) != 1 || candidates[0].Token != "youtube@b" {
-		t.Fatalf("candidates=%+v err=%v", candidates, err)
 	}
 
 	catalog := getJSON(t, ts, "/api/chart-catalog?q=%E5%8A%A8%E7%94%BB")
@@ -74,8 +75,38 @@ func TestChartsAPI(t *testing.T) {
 	if status != 200 || created["chart"] == nil {
 		t.Fatalf("create status=%d body=%v", status, created)
 	}
+	customChart, _ := created["chart"].(map[string]any)
+	customID, _ := customChart["id"].(string)
+	listAfterCreate := getJSON(t, ts, "/api/charts")
+	foundPageURL := false
+	for _, raw := range listAfterCreate["charts"].([]any) {
+		item, _ := raw.(map[string]any)
+		chart, _ := item["chart"].(map[string]any)
+		if chart["id"] == customID {
+			if item["pageUrl"] == "https://www.youtube.com/@YouTube/videos" {
+				foundPageURL = true
+			}
+			break
+		}
+	}
+	if !foundPageURL {
+		t.Fatalf("yt-dlp chart should expose pageUrl: %v", listAfterCreate["charts"])
+	}
+	if status, created := postJSONAccept(t, ts, "/api/charts", map[string]any{
+		"id": "src-demo-weekly", "name": "Demo · 周榜", "provider": "demo", "engine": "rule",
+		"kind": "latest", "sourceId": "demo", "chartKey": "weekly",
+	}); status != 200 || created["chart"] == nil {
+		t.Fatalf("create source chart status=%d body=%v", status, created)
+	} else if chart, _ := created["chart"].(map[string]any); chart["sourceId"] != "demo" || chart["engine"] != "rule" {
+		t.Fatalf("source chart = %v", chart)
+	}
 	if status, toggled := postJSONAccept(t, ts, "/api/charts/fake/toggle", map[string]any{"enabled": false}); status != 200 || toggled["chart"] == nil {
 		t.Fatalf("toggle status=%d body=%v", status, toggled)
+	}
+	if status, favored := postJSONAccept(t, ts, "/api/charts/fake/favorite", map[string]any{"favorite": true}); status != 200 || favored["chart"] == nil {
+		t.Fatalf("favorite status=%d body=%v", status, favored)
+	} else if chart, _ := favored["chart"].(map[string]any); chart["favorite"] != true {
+		t.Fatalf("favorite chart = %v", chart)
 	}
 	if status, cleared := postJSONAccept(t, ts, "/api/charts/fake/clear", nil); status != 200 || cleared["ok"] != true {
 		t.Fatalf("clear status=%d body=%v", status, cleared)

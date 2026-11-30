@@ -9,8 +9,8 @@ import (
 
 // ensureIdentitySchema 建立 token 别名表和 deleted_tokens.uid。
 // 不新增 provider/native_id 列：source/source_id 直接承担这两个语义。
-func (s *Store) ensureIdentitySchema() error {
-	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS token_aliases (
+func ensureIdentitySchema(q queryer) error {
+	if _, err := q.Exec(`CREATE TABLE IF NOT EXISTS token_aliases (
 		old_token     TEXT PRIMARY KEY,
 		old_token_key TEXT NOT NULL,
 		new_token     TEXT NOT NULL,
@@ -20,26 +20,26 @@ func (s *Store) ensureIdentitySchema() error {
 	)`); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_token_aliases_key ON token_aliases(old_token_key)`); err != nil {
+	if _, err := q.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_token_aliases_key ON token_aliases(old_token_key)`); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_token_aliases_new ON token_aliases(new_token)`); err != nil {
+	if _, err := q.Exec(`CREATE INDEX IF NOT EXISTS idx_token_aliases_new ON token_aliases(new_token)`); err != nil {
 		return err
 	}
-	has, err := s.hasColumn("deleted_tokens", "uid")
+	has, err := hasColumn(q, "deleted_tokens", "uid")
 	if err != nil {
 		return err
 	}
 	if !has {
-		if _, err := s.db.Exec(`ALTER TABLE deleted_tokens ADD COLUMN uid TEXT DEFAULT ''`); err != nil {
+		if _, err := q.Exec(`ALTER TABLE deleted_tokens ADD COLUMN uid TEXT DEFAULT ''`); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Store) hasColumn(table, column string) (bool, error) {
-	rows, err := s.db.Query("PRAGMA table_info(" + table + ")")
+func hasColumn(q queryer, table, column string) (bool, error) {
+	rows, err := q.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return false, err
 	}

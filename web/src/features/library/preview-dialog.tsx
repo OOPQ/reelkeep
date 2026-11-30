@@ -1,42 +1,26 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
-import {
-  ChevronLeft,
-  Camera,
-  Pencil,
-  ChevronRight,
-  Copy,
-  Download,
-  ExternalLink,
-  FastForward,
-  FileDown,
-  List,
-  Maximize,
-  Minimize,
-  Pause,
-  Volume2,
-  VolumeX,
-  Play,
-  Star,
-  Trash2,
-  X,
-} from 'lucide-react'
+import { Download, FastForward, Maximize, Minimize, Pause, Volume2, VolumeX, Play } from 'lucide-react'
 import type { DownloadItem, MediaConfig, Row, Snapshot } from '@/types'
-import { cn, copyText, copyValue, coverUrl, formatCount, formatDate, formatTime, mediaUrl, rowTitle, statusOf } from '@/lib/utils'
-import { clampVolume, hasStoredPlayerPrefs, loadPlayerMuted, loadPlayerPlayMode, loadPlayerVolume, normalizePlayMode, savePlayerMuted, savePlayerPlayMode, savePlayerVolume, type PlayMode } from '@/lib/player-prefs'
+import { cn, copyText, copyValue, coverUrl, formatBytes, formatTime, mediaUrl, rowTitle, statusOf, streamUrl } from '@/lib/utils'
+import { clampVolume, hasStoredPlayerPrefs, loadPlayerMuted, loadPlayerPlayMode, loadPlayerRate, loadPlayerVolume, normalizePlayMode, PLAYBACK_RATES, savePlayerMuted, savePlayerPlayMode, savePlayerRate, savePlayerVolume, type PlayMode } from '@/lib/player-prefs'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { post } from '@/lib/api'
 import { unlockAudio } from '@/lib/sound'
 import { confirmAction } from '@/store/confirm'
 import { useUiStore } from '@/store/ui'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogClose, DialogContent } from '@/components/ui/dialog'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/icon-button'
-import { RatingInput } from '@/components/rating-input'
-import { isDownloadBusy, downloadErrorText, DownloadProgress } from './download-status'
-import { StatusBadge } from '@/components/status-badge'
+import { isDownloadBusy, DownloadProgress } from './download-status'
 import { CoverImage } from '@/components/cover-image'
+import { PreviewFooter } from './preview-footer'
+import { PreviewInfoPanel } from './preview-info-panel'
+import { TimelineDialog } from './preview-timeline-dialog'
+
+// Edge playback is paused until the buffering/seek behavior is stable.
+// Keep the implementation and stream endpoint for a later opt-in rollout.
+const ENABLE_STREAM_PLAY = false
 
 type Props = {
   rows: Row[]
@@ -66,6 +50,8 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
   const expectPlaying = React.useRef(false)
   const [videoReady, setVideoReady] = React.useState(false)
   const [videoError, setVideoError] = React.useState(false)
+  const [buffering, setBuffering] = React.useState(false)
+  const [streamMode, setStreamMode] = React.useState(false)
   const [copied, setCopied] = React.useState<'page' | 'download' | null>(null)
   const [seek, setSeek] = React.useState<number | null>(null)
   const [busySnap, setBusySnap] = React.useState(false)
@@ -91,7 +77,7 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
   const [isFullscreen, setIsFullscreen] = React.useState(false)
   const [controlsVisible, setControlsVisible] = React.useState(true)
   const controlsTimer = React.useRef(0)
-  const [playbackRate, setPlaybackRate] = React.useState(1)
+  const [playbackRate, setPlaybackRate] = React.useState(() => loadPlayerRate())
   const resumeApplied = React.useRef(false)
   const lastResumeSave = React.useRef(0)
   const saveResumeRef = React.useRef<() => void>(() => {})
@@ -260,6 +246,7 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
     staleTime: 3_000,
   })
   const canPlay = Boolean(row?.file_name && media?.base && media?.key)
+  const canStream = ENABLE_STREAM_PLAY && Boolean(!row?.file_name && row?.url && media?.base && media?.key)
   const downloadBusy = Boolean(row && downloadItem && isDownloadBusy(row, downloadItem))
   const downloadFailed = Boolean(row && downloadItem && !downloadBusy && (downloadItem.state === 'failed' || downloadItem.state === 'dead'))
   // 未下载但有下载地址时才给下载入口；下载中的状态交给按钮自己显示。
@@ -282,6 +269,8 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
     userPaused.current = false
     setVideoReady(false)
     setVideoError(false)
+    setBuffering(false)
+    setStreamMode(false)
     setCopied(null)
     setSeek(null)
     setVolumeHint('')
@@ -391,6 +380,21 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
               setAccelerating(true)
             }
           }, 300)
+        }
+        blurActive()
+        return
+      }
+      if (e.key === '[' || e.key === ']') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        const current = Math.max(0, PLAYBACK_RATES.indexOf(playbackRate as (typeof PLAYBACK_RATES)[number]))
+        const next = PLAYBACK_RATES[Math.max(0, Math.min(PLAYBACK_RATES.length - 1, current + (e.key === ']' ? 1 : -1)))]
+        setPlaybackRate(next)
+        savePlayerRate(next)
+        const v = videoRef.current
+        if (v) {
+          v.playbackRate = next
+          v.preservesPitch = true
         }
         blurActive()
         return
@@ -508,7 +512,11 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
 
   if (!row) return null
 
-  const videoSrc = canPlay ? mediaUrl(media!.base, media!.key, row.token, Number(row.last_seen?.replace(/\D/g, '').slice(-9)) || 0) : ''
+  const videoSrc = canPlay
+    ? mediaUrl(media!.base, media!.key, row.token, Number(row.last_seen?.replace(/\D/g, '').slice(-9)) || 0)
+    : playing && streamMode && canStream
+      ? streamUrl(media!.base, media!.key, row.token, Number(row.last_seen?.replace(/\D/g, '').slice(-9)) || 0)
+      : ''
   const source = statusOf(row.status)
   const memberships = tagsQuery.data?.items || []
   const collectionMemberships = collectionsQuery.data?.items || []
@@ -591,7 +599,7 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
 
   const download = async () => {
     unlockAudio()
-    if (downloading) return
+    if (downloading) return false
     setDownloading(true)
     try {
       const r = await post<{ ok: boolean; error?: string }>('/api/download', { tokens: [row.token], status: 'new' })
@@ -599,11 +607,27 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
       toast.success('已加入下载队列', { action: { label: '查看队列', onClick: () => navigate('/queue') } })
       qc.invalidateQueries({ queryKey: ['state'] })
     qc.invalidateQueries({ queryKey: ['library-rows'] })
+      return true
     } catch (e) {
       toast.error((e as Error).message)
+      return false
     } finally {
       setDownloading(false)
     }
+  }
+
+  const startStream = async () => {
+    if (!row || !canStream || (playing && !videoError)) return
+    unlockAudio()
+    if (!downloadBusy) {
+      const started = await download()
+      if (!started) return
+    }
+    setVideoError(false)
+    setVideoReady(false)
+    setBuffering(true)
+    setStreamMode(true)
+    setPlaying(true)
   }
 
   const revealFile = async () => {
@@ -703,8 +727,12 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
 
   const setRate = (rate: number) => {
     setPlaybackRate(rate)
+    savePlayerRate(rate)
     const v = videoRef.current
-    if (v) v.playbackRate = rate
+    if (v) {
+      v.playbackRate = rate
+      v.preservesPitch = true
+    }
   }
 
   const saveResume = () => {
@@ -744,20 +772,6 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
     seekTo(time)
   }
 
-  const togglePip = async () => {
-    const v = videoRef.current
-    if (!v) return
-    try {
-      if (document.pictureInPictureElement) {
-        await document.exitPictureInPicture()
-      } else {
-        await v.requestPictureInPicture()
-      }
-    } catch (e) {
-      toast.error('当前浏览器不支持画中画')
-    }
-  }
-
   const toggleStageFullscreen = () => {
     const el = stageRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> }) | null
     if (!el) return
@@ -788,57 +802,26 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
         bodyClassName="flex min-h-0 flex-col p-0 md:flex-row"
         className="h-[min(92vh,780px)] w-[min(1180px,calc(100vw-48px))]"
         footer={
-          <div className="flex w-full items-center justify-between gap-3">
-            <span className="hidden text-[9.5px] text-[color:var(--subtle)] md:inline">
-              空格 播放/暂停 · 长按 {longPressRate}× · ←→ 5s · ↑↓ 音量 · F 全屏 · M 静音 · Del 删除
-            </span>
-            <div className="ml-auto flex items-center gap-1.5">
-              <div className="mr-1 flex items-center gap-0.5">
-                <IconButton label="上一项" size="sm" onClick={goPrev} disabled={!prev}>
-                  <ChevronLeft className="size-3.5" />
-                </IconButton>
-                <span className="min-w-[38px] text-center text-[9px] tabular-nums text-[color:var(--subtle)]">{index + 1}/{rows.length}</span>
-                <IconButton label="下一项" size="sm" onClick={goNext} disabled={!next}>
-                  <ChevronRight className="size-3.5" />
-                </IconButton>
-              </div>
-              <Button size="sm" variant="outline" onClick={() => setTimelineOpen(true)}>
-                <List className="size-3.5" /> 时间轴
-              </Button>
-              <Button size="sm" variant="outline" onClick={takeSnapshot} disabled={!canPlay || busySnap || !!pendingSnap}>
-                <Camera className="size-3.5" /> {busySnap ? '保存中…' : pendingSnap ? '生成中…' : '快照'}
-              </Button>
-              <Button size="sm" variant="outline" disabled title="下一批接入">
-                画中画
-              </Button>
-              {!row.file_name && downloadItem ? (
-                downloadBusy ? (
-                  <div className="w-28 rounded-md border border-white/15 bg-white/5 px-2 py-1">
-                    <DownloadProgress item={downloadItem} />
-                  </div>
-                ) : downloadFailed ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void download()}
-                    title={downloadItem.error || '下载失败'}
-                    className="max-w-[240px] border-[color:var(--danger)]/45 text-[color:var(--danger)]"
-                  >
-                    <Download className="size-3.5 shrink-0" />
-                    <span className="truncate">下载失败 · {downloadErrorText(downloadItem)}</span>
-                  </Button>
-                ) : null
-              ) : null}
-              <Button size="sm" variant="outline" onClick={() => void remove()} title="移入回收站">
-                <Trash2 className="size-3.5" /> 删除
-              </Button>
-              <DialogClose asChild>
-                <Button size="sm" variant="ghost">
-                  关闭
-                </Button>
-              </DialogClose>
-            </div>
-          </div>
+          <PreviewFooter
+            index={index}
+            total={rows.length}
+            hasPrev={!!prev}
+            hasNext={!!next}
+            longPressRate={longPressRate}
+            canPlay={canPlay}
+            busySnap={busySnap}
+            pendingSnap={!!pendingSnap}
+            downloadItem={downloadItem}
+            downloadBusy={downloadBusy}
+            downloadFailed={downloadFailed}
+            row={row}
+            onPrev={goPrev}
+            onNext={goNext}
+            onTimeline={() => setTimelineOpen(true)}
+            onSnapshot={() => void takeSnapshot()}
+            onDownload={() => void download()}
+            onRemove={() => void remove()}
+          />
         }
       >
         <div
@@ -848,7 +831,7 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
 
           className={cn(
             'group relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[color:var(--background)]',
-            (canPlay || downloadable) ? 'cursor-pointer' : 'cursor-default',
+            (canPlay || canStream || downloadable) ? 'cursor-pointer' : 'cursor-default',
             !controlsVisible && 'cursor-none',
             nav?.token === row?.token && (nav.dir === 'next' ? 'pv-enter-next' : 'pv-enter-prev'),
             deleting && 'pv-deleting',
@@ -861,7 +844,8 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
             // 控制条、按钮、输入框、进度条上的点击不触发播放/暂停。
             if (t.closest('button, a, input, select, textarea, [role="slider"]')) return
             if (!canPlay) {
-              if (downloadable) void download()
+              if (canStream) void startStream()
+              else if (downloadable) void download()
               return
             }
             if (!videoRef.current) {
@@ -884,14 +868,14 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
           }}
         >
           <div className="pointer-events-none absolute inset-0 z-0">
-            <CoverImage token={row.token} full fit="contain" eager alt={rowTitle(row)} className={cn('h-full w-full', videoReady ? 'opacity-0' : 'opacity-100')} />
+            <CoverImage token={row.token} cover={row.cover} full fit="contain" eager alt={rowTitle(row)} className={cn('h-full w-full', videoReady ? 'opacity-0' : 'opacity-100')} />
           </div>
 
-          {controlsVisible && (!playing || !isPlaying) && (canPlay || downloadable || downloadBusy) ? (
+          {controlsVisible && (!playing || !isPlaying) && (canPlay || canStream || downloadable || downloadBusy) ? (
             <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center opacity-0 group-hover:opacity-100">
               <div className="absolute inset-0 bg-black/20" />
               <div className="relative flex flex-col items-center gap-1.5">
-                {canPlay ? (
+                {canPlay || canStream ? (
                   <Play className="size-14 fill-current text-white/95 drop-shadow-[0_2px_16px_rgba(0,0,0,0.65)] transition-transform duration-150 group-hover:scale-105 md:size-16" />
                 ) : downloadBusy ? (
                   <div className="w-36 rounded-md border border-white/15 bg-black/55 px-2.5 py-1.5 backdrop-blur">
@@ -901,7 +885,7 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
                   <Download className="size-14 text-white/95 drop-shadow-[0_2px_16px_rgba(0,0,0,0.65)] transition-transform duration-150 group-hover:scale-105 md:size-16" />
                 )}
                 <span className="text-[10.5px] font-medium tracking-wide text-white/85 drop-shadow-[0_1px_8px_rgba(0,0,0,0.8)]">
-                  {canPlay ? '播放' : downloadBusy ? '下载中' : downloadFailed ? '重试下载' : '下载'}
+                  {canPlay ? '播放' : canStream ? '边下边播' : downloadBusy ? '下载中' : downloadFailed ? '重试下载' : '下载'}
                 </span>
               </div>
             </div>
@@ -919,9 +903,9 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
               muted={isMuted}
               loop={playMode === 'one'}
 onTimeUpdate={e => { const t = e.currentTarget.currentTime; setCurrentTime(t); if (t > 3 && Date.now() - lastResumeSave.current > 5000) { lastResumeSave.current = Date.now(); try { localStorage.setItem(`pektino.resume.${row.token}`, String(Math.floor(t))) } catch { } } }}
-onLoadedMetadata={e => { const d = e.currentTarget.duration || Number(row.seconds) || 0; setDuration(d); e.currentTarget.volume = volume; e.currentTarget.muted = isMuted; e.currentTarget.loop = playMode === 'one'; e.currentTarget.playbackRate = playbackRate; prefsReady.current = true; if (!resumeApplied.current) { resumeApplied.current = true; try { const saved = Number(localStorage.getItem(`pektino.resume.${row.token}`) || 0); if (saved > 3 && (!d || saved < d - 5)) { e.currentTarget.currentTime = saved; setCurrentTime(saved) } } catch { } } }}
+onLoadedMetadata={e => { const d = e.currentTarget.duration || Number(row.seconds) || 0; setDuration(d); e.currentTarget.volume = volume; e.currentTarget.muted = isMuted; e.currentTarget.loop = playMode === 'one'; e.currentTarget.playbackRate = playbackRate; e.currentTarget.preservesPitch = true; prefsReady.current = true; if (!resumeApplied.current) { resumeApplied.current = true; try { const saved = Number(localStorage.getItem(`pektino.resume.${row.token}`) || 0); if (saved > 3 && (!d || saved < d - 5)) { e.currentTarget.currentTime = saved; setCurrentTime(saved) } } catch { } } }}
               onDurationChange={e => setDuration(e.currentTarget.duration || Number(row.seconds) || 0)}
-              onPlaying={() => { setVideoReady(true); setIsPlaying(true) }}
+              onPlaying={() => { setVideoReady(true); setBuffering(false); setIsPlaying(true) }}
 onPause={() => { setIsPlaying(false); saveResume(); if (!expectPlaying.current) userPaused.current = true }}
               onEnded={() => {
                 expectPlaying.current = false
@@ -958,7 +942,7 @@ onPlay={e => {
                   return
                 }
                 setIsPlaying(true)
-                if (videoRef.current) videoRef.current.playbackRate = playbackRate
+                if (videoRef.current) { videoRef.current.playbackRate = playbackRate; videoRef.current.preservesPitch = true }
                 recordPlay()
               }}
               onVolumeChange={e => {
@@ -968,15 +952,19 @@ onPlay={e => {
                 setVolume(nextVolume)
                 if (prefsReady.current) persistPrefs(nextVolume, v.muted)
               }}
-              onCanPlay={() => setVideoReady(true)}
-              onError={() => { setVideoError(true); setPlaying(false); setIsPlaying(false); toast.error('视频加载失败：文件可能已被移动，或编码浏览器不支持') }}
+              onCanPlay={() => { setVideoReady(true); setBuffering(false) }}
+              onWaiting={() => setBuffering(true)}
+              onStalled={() => setBuffering(true)}
+              onError={() => { setVideoError(true); setPlaying(false); setIsPlaying(false); setBuffering(false); toast.error(streamMode ? '边下边播暂不可用，下载完成后可播放' : '视频加载失败：文件可能已被移动，或编码浏览器不支持') }}
               className="absolute inset-0 z-10 h-full w-full object-contain outline-none"
             />
           ) : null}
 
           <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
-            {playing && !videoReady && !videoError ? (
-              <span className="rounded-full border border-white/15 bg-black/55 px-3 py-1 text-[10px] text-white/80 backdrop-blur">加载视频…</span>
+            {playing && !videoError && (!videoReady || buffering) ? (
+              <span className="rounded-full border border-white/15 bg-black/55 px-3 py-1 text-[10px] text-white/80 backdrop-blur">
+                {streamMode && downloadItem ? `缓冲中 · ${downloadItem.bytes > 0 ? formatBytes(downloadItem.bytes) : '0 B'}${(downloadItem.total || 0) > 0 ? ` / ${formatBytes(downloadItem.total || 0)}` : ''}` : '加载视频…'}
+              </span>
             ) : null}
           </div>
 
@@ -1035,7 +1023,7 @@ onPlay={e => {
                     <option value="all" className="bg-[color:var(--surface)]">列表循环</option>
                   </select>
                   <select value={playbackRate} aria-label="播放倍速" onChange={e => setRate(Number(e.target.value))} className="h-6 rounded border border-white/20 bg-black/55 px-1 text-[9px] text-white outline-none">
-                    {[1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate} className="bg-[color:var(--surface)]">{rate}×</option>)}
+                    {PLAYBACK_RATES.map(rate => <option key={rate} value={rate} className="bg-[color:var(--surface)]">{rate}×</option>)}
                   </select>
                   <IconButton label={isFullscreen ? '退出全屏' : '全屏'} size="sm" onClick={toggleStageFullscreen}>
                     {isFullscreen ? <Minimize className="size-3.5" /> : <Maximize className="size-3.5" />}
@@ -1095,149 +1083,25 @@ onPlay={e => {
 
         </div>
 
-        <aside className="w-full shrink-0 overflow-auto border-t border-[color:var(--border)] p-4 md:w-[320px] md:border-l md:border-t-0">
-          <div className="text-[9px] tracking-[.9px] text-[color:var(--subtle)]">ITEM / {index + 1} OF {rows.length}</div>
-          <h2 className="mt-1 break-all text-[15px] font-semibold leading-snug">{rowTitle(row)}</h2>
-          <div className="mt-3 flex items-baseline gap-2">
-            <b className="text-[24px] leading-none tracking-[-.5px]">{row.duration || '—'}</b>
-            <span className="text-[10px] text-[color:var(--subtle)]">{row.res || '—'}</span>
-          </div>
-          <div className="mt-1 flex items-center gap-2">
-            <StatusBadge status={row.status} />
-            <RatingInput value={row.rating} onChange={setRating} />
-          </div>
-
-          <div className="mt-2">
-            <div className="flex items-center gap-2">
-              <span className="ui-field-label">合集</span>
-              <span className="text-[9px] text-[color:var(--subtle)]">{collectionMemberships.filter(c => c.has).length} 个</span>
-              <Button size="sm" variant="ghost" className="ml-auto h-6 px-1.5" onClick={() => setCollectionEditing(v => !v)}>
-                <Pencil className="size-3" /> {collectionEditing ? '完成' : '编辑'}
-              </Button>
-            </div>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {(collectionEditing ? collectionMemberships : collectionMemberships.filter(c => c.has)).map(col => (
-                <button
-                  key={col.id}
-                  type="button"
-                  disabled={!collectionEditing}
-                  onClick={() => collectionEditing && toggleCollection(col)}
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[9px] transition-colors',
-                    collectionEditing ? 'cursor-pointer' : 'cursor-default',
-                    col.has
-                      ? 'border-[color:color-mix(in_srgb,var(--primary)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--primary)_8%,transparent)] text-[color:var(--primary-2)]'
-                      : 'border-[color:var(--border)] bg-[color:var(--surface-2)] text-[color:var(--muted)]',
-                    collectionEditing && !col.has && 'hover:border-[color:var(--border-strong)]',
-                  )}
-                >
-                  <span className="size-1.5 rounded-full" style={{ background: col.color }} />
-                  {col.name}
-                </button>
-              ))}
-              {!collectionMemberships.length ? <span className="text-[9px] text-[color:var(--subtle)]">还没有合集</span> : null}
-              {!collectionEditing && collectionMemberships.length && !collectionMemberships.some(c => c.has) ? <span className="text-[9px] text-[color:var(--subtle)]">未加入合集</span> : null}
-            </div>
-          </div>
-
-          <div className="mt-2">
-            <div className="flex items-center gap-2">
-              <span className="ui-field-label">标签</span>
-              <span className="text-[9px] text-[color:var(--subtle)]">{memberships.filter(c => c.has).length} 个</span>
-              <Button size="sm" variant="ghost" className="ml-auto h-6 px-1.5" onClick={() => setTagsEditing(v => !v)}>
-                <Pencil className="size-3" /> {tagsEditing ? '完成' : '编辑'}
-              </Button>
-            </div>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {(tagsEditing ? memberships : memberships.filter(c => c.has)).map(col => (
-                <button
-                  key={col.id}
-                  type="button"
-                  disabled={!tagsEditing}
-                  onClick={() => tagsEditing && toggleTag(col)}
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[9px] transition-colors',
-                    tagsEditing ? 'cursor-pointer' : 'cursor-default',
-                    col.has
-                      ? 'border-[color:color-mix(in_srgb,var(--primary)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--primary)_8%,transparent)] text-[color:var(--primary-2)]'
-                      : 'border-[color:var(--border)] bg-[color:var(--surface-2)] text-[color:var(--muted)]',
-                    tagsEditing && !col.has && 'hover:border-[color:var(--border-strong)]',
-                  )}
-                >
-                  <span className="size-1.5 rounded-full" style={{ background: col.color }} />
-                  {col.name}
-                </button>
-              ))}
-              {!memberships.length ? <span className="text-[9px] text-[color:var(--subtle)]">还没有标签</span> : null}
-              {!tagsEditing && memberships.length && !memberships.some(c => c.has) ? <span className="text-[9px] text-[color:var(--subtle)]">未添加标签</span> : null}
-            </div>
-          </div>
-
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <Stat label="站点观看" value={formatCount(row.views)} />
-            <Stat label="点赞" value={formatCount(row.likes)} />
-            <Stat label="来源" value={row.source || '—'} />
-            <Stat label="文件大小" value={row.file_size ? `${(Number(row.file_size) / 1024 / 1024).toFixed(1)} MB` : '—'} />
-          </div>
-
-          <div className="mt-4 space-y-2 border-t border-[color:var(--border)] pt-3 text-[10px]">
-            {row.file_path ? (
-              <div className="flex items-start justify-between gap-3">
-                <span className="shrink-0 text-[color:var(--subtle)]">文件路径</span>
-                <button
-                  type="button"
-                  onClick={() => void revealFile()}
-                  title="打开所在文件夹"
-                  className="min-w-0 truncate text-right text-[color:var(--primary-2)] hover:underline"
-                >
-                  {row.file_path}
-                </button>
-              </div>
-            ) : null}
-            <div className="flex justify-between gap-3">
-              <span className="text-[color:var(--subtle)]">发现</span>
-              <span className="text-right text-[color:var(--muted)]">{formatDate(row.first_seen)}</span>
-            </div>
-            <div className="flex justify-between gap-3">
-              <span className="text-[color:var(--subtle)]">文件入库</span>
-              <span className="text-right text-[color:var(--muted)]">{row.file_added_at ? formatDate(row.file_added_at) : '—'}</span>
-            </div>
-            <div className="flex justify-between gap-3">
-              <span className="text-[color:var(--subtle)]">播放</span>
-              <span className="text-right text-[color:var(--muted)]">{row.play_count || 0} 次</span>
-            </div>
-            <div className="flex justify-between gap-3">
-              <span className="text-[color:var(--subtle)]">状态</span>
-              <span className="text-right text-[color:var(--muted)]">{source.label}</span>
-            </div>
-          </div>
-
-          <div className="mt-4 flex flex-wrap gap-1.5">
-            <Button
-              size="sm"
-              variant="outline"
-              className={cn(row.fav === '1' && 'border-[color:color-mix(in_srgb,var(--danger)_40%,var(--border))] text-[color:var(--danger)]')}
-              onClick={() => onFav(row)}
-            >
-              <Star className={cn('size-3.5', row.fav === '1' && 'fill-current')} />
-              {row.fav === '1' ? '已收藏' : '收藏'}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => void copy('page')}>
-              <Copy className="size-3.5" /> {copied === 'page' ? '已复制' : '复制页面链接'}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => void copy('download')} disabled={!row.url}>
-              <FileDown className="size-3.5" /> {copied === 'download' ? '已复制' : '复制下载链接'}
-            </Button>
-            {row.source !== 'local' && row.page_url ? (
-              <Button size="sm" variant="outline" asChild>
-                <a href={row.page_url} target="_blank" rel="noreferrer">
-                  <ExternalLink className="size-3.5" /> 原页面
-                </a>
-              </Button>
-            ) : null}
-          </div>
-
-        </aside>
+        <PreviewInfoPanel
+          row={row}
+          index={index}
+          total={rows.length}
+          sourceLabel={source.label}
+          collectionMemberships={collectionMemberships}
+          memberships={memberships}
+          collectionEditing={collectionEditing}
+          tagsEditing={tagsEditing}
+          copied={copied}
+          onCollectionEditing={setCollectionEditing}
+          onTagsEditing={setTagsEditing}
+          onToggleCollection={col => void toggleCollection(col)}
+          onToggleTag={col => void toggleTag(col)}
+          onRating={setRating}
+          onFav={() => onFav(row)}
+          onCopy={kind => void copy(kind)}
+          onReveal={() => void revealFile()}
+        />
       </DialogContent>
     </Dialog>
     <TimelineDialog
@@ -1249,83 +1113,5 @@ onPlay={e => {
       onCover={setSnapshotCover}
     />
     </>
-  )
-}
-
-function TimelineDialog({
-  open,
-  onOpenChange,
-  snapshots,
-  onSeek,
-  onDelete,
-  onCover,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  snapshots: Snapshot[]
-  onSeek: (time: number) => void
-  onDelete: (name: string) => void
-  onCover: (name: string) => void
-}) {
-  const ordered = React.useMemo(() => [...snapshots].sort((a, b) => a.time - b.time), [snapshots])
-  const hasCover = ordered.some(s => s.isCover)
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        onOpenAutoFocus={e => e.preventDefault()}
-        onFocus={e => { if (e.target === e.currentTarget) e.currentTarget.blur() }}
-        title="播放时间轴"
-        description={`${snapshots.length} 个进度快照 · 按时间串联`}
-        className="w-[min(700px,calc(100vw-40px))]"
-        footer={
-          <div className="flex w-full items-center justify-between gap-2">
-            <Button size="sm" variant="outline" onClick={() => onCover('')} disabled={!hasCover}>恢复默认封面</Button>
-            <span className="hidden text-[9.5px] text-[color:var(--subtle)] sm:inline">快照保存在项目 data/snapshots</span>
-            <Button size="sm" variant="outline" onClick={() => onOpenChange(false)}>关闭</Button>
-          </div>
-        }
-      >
-        <div className="max-h-[500px] overflow-auto p-4">
-          {!ordered.length ? (
-            <div className="py-12 text-center text-[11px] text-[color:var(--subtle)]">还没有快照，播放时点「快照」记录当前进度。</div>
-          ) : (
-            <div className="relative pl-8">
-              <div className="absolute bottom-3 left-[11px] top-3 w-px bg-[color:var(--border-strong)]" />
-              {ordered.map((s, index) => (
-                <div key={s.name} className="relative pb-3 last:pb-0">
-                  <span className={cn('absolute -left-8 top-3 grid size-6 place-items-center rounded-full border text-[9px] font-semibold', s.isCover ? 'border-[color:var(--danger)] bg-[color:var(--danger)] text-white' : 'border-[color:var(--border-strong)] bg-[color:var(--surface)] text-[color:var(--subtle)]')}>{index + 1}</span>
-                  <div className={cn('rounded-lg border bg-[color:var(--surface-2)] p-2 transition-colors', s.isCover ? 'border-[color:color-mix(in_srgb,var(--danger)_45%,var(--border))]' : 'border-[color:var(--border)]')}>
-                    <div className="flex items-center gap-2.5">
-                      <img src={s.url} alt="" className="aspect-video w-[128px] shrink-0 rounded-md object-cover" loading="lazy" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[15px] font-semibold text-[color:var(--foreground)]">{formatTime(s.time)}</span>
-                          {s.isCover ? <span className="rounded border border-[color:color-mix(in_srgb,var(--danger)_45%,var(--border))] px-1 py-0.5 text-[8px] text-[color:var(--danger)]">当前封面</span> : null}
-                        </div>
-                        <div className="mt-0.5 text-[9px] text-[color:var(--subtle)]">{s.createdAt}</div>
-                      </div>
-                      <div className="flex shrink-0 flex-col gap-1">
-                        <Button size="sm" variant="outline" className="h-7" onClick={() => onSeek(s.time)}>跳转</Button>
-                        <Button size="sm" variant="ghost" className="h-7" onClick={() => onCover(s.isCover ? '' : s.name)}>{s.isCover ? '默认封面' : '设为封面'}</Button>
-                        <Button size="sm" variant="ghost" className="h-7 text-[color:var(--danger)]" onClick={() => onDelete(s.name)}>删除</Button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-[9px] border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-1.5">
-      <div className="text-[9px] text-[color:var(--subtle)]">{label}</div>
-      <div className="truncate text-[11px] font-medium">{value}</div>
-    </div>
   )
 }

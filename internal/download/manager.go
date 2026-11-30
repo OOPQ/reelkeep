@@ -472,6 +472,21 @@ func (m *Manager) Enqueue(t model.DownloadTask) (bool, error) {
 	return true, nil
 }
 
+// Boost moves a queued task to the front so on-demand playback starts soon.
+func (m *Manager) Boost(token string) {
+	m.mu.Lock()
+	for _, t := range m.tasks {
+		if t.M.Token != token || t.M.State != "queued" {
+			continue
+		}
+		t.M.AddedAt = now()
+		_ = m.st.SaveTask(t.M)
+		break
+	}
+	m.mu.Unlock()
+	m.wakeup()
+}
+
 func (m *Manager) removePart(t *Task) {
 	_, part := m.pathsFor(t)
 	remove := func() {

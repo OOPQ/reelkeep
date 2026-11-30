@@ -18,7 +18,7 @@ func TestListURLManifestAppearsAsListSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	infos := r.ListSources()
-	if len(infos) != 1 || infos[0].Key != "yt-list" || infos[0].Provider != "youtube" || infos[0].ListURL == "" {
+	if len(infos) != 1 || infos[0].Key != "yt-list" || infos[0].Provider != "youtube" || infos[0].ListURL == "" || infos[0].Origin != "builtin" {
 		t.Fatalf("list sources = %+v", infos)
 	}
 }

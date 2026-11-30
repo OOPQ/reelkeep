@@ -206,7 +206,7 @@ func TestLinkPreviewDoesNotWriteAndMarksDuplicate(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 	waitJob(t, s)
-	resp, err = http.Get(ts.URL + "/api/linkgrabber")
+	resp, err = http.Get(ts.URL + "/api/inbox")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,15 +215,16 @@ func TestLinkPreviewDoesNotWriteAndMarksDuplicate(t *testing.T) {
 	}{}
 	_ = json.NewDecoder(resp.Body).Decode(&inbox)
 	_ = resp.Body.Close()
-	added := 0
+	pending := 0
 	for _, it := range inbox.Items {
-		if it.Status == "added" {
-			added++
+		if it.Status == "pending" && it.HasRow {
+			pending++
 		}
 	}
-	if added != 1 {
-		t.Fatalf("提交后应有一条候选标记 added: %+v", inbox.Items)
+	if pending != 1 {
+		t.Fatalf("提交后应有一条待入库项带行: %+v", inbox.Items)
 	}
+	applyAllInbox(t, st, ts)
 	_ = s
 }
 
@@ -242,6 +243,7 @@ func TestScrapeByURL(t *testing.T) {
 		t.Fatalf("链接抓取没有启动: %v", out)
 	}
 	waitJob(t, s)
+	applyAllInbox(t, st, ts)
 	row, ok, err := st.GetRow("fake@9")
 	if err != nil || !ok {
 		t.Fatalf("没有入库: %v", err)
@@ -275,6 +277,7 @@ func TestScrapeMultipleURLs(t *testing.T) {
 		t.Fatalf("批量链接抓取没有启动: %v", out)
 	}
 	waitJob(t, s)
+	applyAllInbox(t, st, ts)
 	rows, err := st.LoadRows()
 	if err != nil {
 		t.Fatal(err)

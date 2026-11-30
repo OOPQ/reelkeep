@@ -4,8 +4,8 @@ import (
 	"time"
 )
 
-func (s *Store) ensurePlatformSchema() error {
-	_, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS platform_installs (
+func ensurePlatformSchema(q queryer) error {
+	_, err := q.Exec(`CREATE TABLE IF NOT EXISTS platform_installs (
   platform_id TEXT PRIMARY KEY,
   installed_at TEXT NOT NULL DEFAULT ''
 )`)

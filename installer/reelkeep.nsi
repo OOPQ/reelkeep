@@ -1,4 +1,4 @@
-﻿Unicode true
+Unicode true
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -56,6 +56,10 @@ Section "Install"
   nsExec::ExecToLog 'taskkill /IM ${EXENAME} /F'
   Pop $0
 
+  ; 保留安装包，供新版本失败时回滚到上一版。
+  CreateDirectory "$INSTDIR\updates"
+  SetOutPath "$INSTDIR\updates"
+  CopyFiles /SILENT "$EXEPATH" "Reelkeep-Setup-${VERSION}.exe"
   SetOutPath "$INSTDIR"
   File "..\reelkeep-desktop.exe"
   File "..\README.md"
@@ -120,6 +124,7 @@ Section "Uninstall"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\yt-dlp.exe"
   Delete "$INSTDIR\Uninstall.exe"
+  RMDir /r "$INSTDIR\updates"
   RMDir "$INSTDIR"
 
   Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"

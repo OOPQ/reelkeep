@@ -2,13 +2,14 @@ package store
 
 import (
 	"database/sql"
+	"strings"
 	"time"
 
 	"github.com/OOPQ/reelkeep/internal/model"
 )
 
-func (s *Store) ensureRankSchema() error {
-	_, err := s.db.Exec(`
+func ensureRankSchema(q queryer) error {
+	_, err := q.Exec(`
 CREATE TABLE IF NOT EXISTS rank_charts (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL DEFAULT '',
@@ -20,8 +21,13 @@ CREATE TABLE IF NOT EXISTS rank_charts (
   category TEXT NOT NULL DEFAULT '',
   url_template TEXT NOT NULL DEFAULT '',
   config TEXT NOT NULL DEFAULT '',
+  source_id TEXT NOT NULL DEFAULT '',
+  chart_key TEXT NOT NULL DEFAULT '',
+  origin TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1,
+  favorite INTEGER NOT NULL DEFAULT 0,
   hidden INTEGER NOT NULL DEFAULT 0,
+  deleted INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT ''
 );
@@ -54,18 +60,30 @@ CREATE INDEX IF NOT EXISTS idx_rank_entries_uid ON rank_entries(uid);
 	if err != nil {
 		return err
 	}
-	if has, err := s.hasColumn("rank_entries", "cover_url"); err != nil {
+	if has, err := hasColumn(q, "rank_entries", "cover_url"); err != nil {
 		return err
 	} else if !has {
-		if _, err = s.db.Exec(`ALTER TABLE rank_entries ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''`); err != nil {
+		if _, err = q.Exec(`ALTER TABLE rank_entries ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''`); err != nil {
 			return err
 		}
 	}
-	if has, err := s.hasColumn("rank_charts", "hidden"); err != nil {
-		return err
-	} else if !has {
-		_, err = s.db.Exec(`ALTER TABLE rank_charts ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`)
-		return err
+	for _, col := range []string{"favorite", "hidden", "deleted"} {
+		if has, err := hasColumn(q, "rank_charts", col); err != nil {
+			return err
+		} else if !has {
+			if _, err := q.Exec(`ALTER TABLE rank_charts ADD COLUMN ` + col + ` INTEGER NOT NULL DEFAULT 0`); err != nil {
+				return err
+			}
+		}
+	}
+	for _, col := range []string{"source_id", "chart_key", "origin"} {
+		if has, err := hasColumn(q, "rank_charts", col); err != nil {
+			return err
+		} else if !has {
+			if _, err := q.Exec(`ALTER TABLE rank_charts ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -79,21 +97,24 @@ func (s *Store) SaveRankChart(c model.RankChart) error {
 		c.Kind = "numeric"
 	}
 	_, err := s.db.Exec(`INSERT INTO rank_charts
-		(id,name,provider,engine,kind,period,region,category,url_template,config,enabled,hidden,created_at,updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		(id,name,provider,engine,kind,period,region,category,url_template,config,source_id,chart_key,origin,enabled,favorite,hidden,deleted,created_at,updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		  name=excluded.name, provider=excluded.provider, engine=excluded.engine,
 		  kind=excluded.kind, period=excluded.period, region=excluded.region,
 		  category=excluded.category, url_template=excluded.url_template,
-		  config=excluded.config, enabled=excluded.enabled, hidden=excluded.hidden,
+		  config=excluded.config, source_id=excluded.source_id, chart_key=excluded.chart_key,
+		  origin=excluded.origin, enabled=excluded.enabled, favorite=excluded.favorite, hidden=excluded.hidden,
+		  deleted=excluded.deleted,
 		  updated_at=excluded.updated_at`,
 		c.ID, c.Name, c.Provider, c.Engine, c.Kind, c.Period, c.Region, c.Category,
-		c.URLTemplate, c.Config, boolInt(c.Enabled), boolInt(c.Hidden), now, now)
+		c.URLTemplate, c.Config, c.SourceID, c.ChartKey, c.Origin,
+		boolInt(c.Enabled), boolInt(c.Favorite), boolInt(c.Hidden), boolInt(c.Deleted), now, now)
 	return err
 }
 
 func (s *Store) ListRankCharts() ([]model.RankChart, error) {
-	rows, err := s.db.Query(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,enabled,hidden,created_at,updated_at
+	rows, err := s.db.Query(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,source_id,chart_key,origin,enabled,favorite,hidden,deleted,created_at,updated_at
 		FROM rank_charts WHERE hidden=0 ORDER BY name, id`)
 	if err != nil {
 		return nil, err
@@ -102,13 +123,16 @@ func (s *Store) ListRankCharts() ([]model.RankChart, error) {
 	var out []model.RankChart
 	for rows.Next() {
 		var c model.RankChart
-		var enabled, hidden int
+		var enabled, favorite, hidden, deleted int
 		if err := rows.Scan(&c.ID, &c.Name, &c.Provider, &c.Engine, &c.Kind, &c.Period,
-			&c.Region, &c.Category, &c.URLTemplate, &c.Config, &enabled, &hidden, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			&c.Region, &c.Category, &c.URLTemplate, &c.Config, &c.SourceID, &c.ChartKey, &c.Origin,
+			&enabled, &favorite, &hidden, &deleted, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
 		c.Enabled = enabled != 0
+		c.Favorite = favorite != 0
 		c.Hidden = hidden != 0
+		c.Deleted = deleted != 0
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -116,10 +140,10 @@ func (s *Store) ListRankCharts() ([]model.RankChart, error) {
 
 func (s *Store) GetRankChart(id string) (model.RankChart, bool, error) {
 	var c model.RankChart
-	var enabled, hidden int
-	err := s.db.QueryRow(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,enabled,hidden,created_at,updated_at
+	var enabled, favorite, hidden, deleted int
+	err := s.db.QueryRow(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,source_id,chart_key,origin,enabled,favorite,hidden,deleted,created_at,updated_at
 		FROM rank_charts WHERE id=?`, id).Scan(&c.ID, &c.Name, &c.Provider, &c.Engine, &c.Kind,
-		&c.Period, &c.Region, &c.Category, &c.URLTemplate, &c.Config, &enabled, &hidden, &c.CreatedAt, &c.UpdatedAt)
+		&c.Period, &c.Region, &c.Category, &c.URLTemplate, &c.Config, &c.SourceID, &c.ChartKey, &c.Origin, &enabled, &favorite, &hidden, &deleted, &c.CreatedAt, &c.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return c, false, nil
 	}
@@ -127,7 +151,9 @@ func (s *Store) GetRankChart(id string) (model.RankChart, bool, error) {
 		return c, false, err
 	}
 	c.Enabled = enabled != 0
+	c.Favorite = favorite != 0
 	c.Hidden = hidden != 0
+	c.Deleted = deleted != 0
 	return c, true, nil
 }
 
@@ -138,7 +164,7 @@ func (s *Store) DeleteRankChart(id string, purge bool) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE rank_charts SET hidden=1, enabled=0, updated_at=? WHERE id=?`,
+	res, err := tx.Exec(`UPDATE rank_charts SET hidden=1, enabled=0, deleted=1, updated_at=? WHERE id=?`,
 		time.Now().Format("2006-01-02 15:04:05"), id)
 	if err != nil {
 		return false, err
@@ -171,6 +197,93 @@ func (s *Store) ClearRankSnapshots(id string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// UpdateSourceCharts 批量更新某个源生成的榜单状态。
+func (s *Store) UpdateSourceCharts(sourceID string, enabled *bool, hidden *bool) error {
+	if strings.TrimSpace(sourceID) == "" {
+		return nil
+	}
+	set := []string{}
+	args := []any{}
+	if enabled != nil {
+		set = append(set, "enabled=?")
+		args = append(args, boolInt(*enabled))
+	}
+	if hidden != nil {
+		set = append(set, "hidden=?")
+		args = append(args, boolInt(*hidden))
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	args = append(args, sourceID)
+	_, err := s.db.Exec("UPDATE rank_charts SET "+strings.Join(set, ", ")+" WHERE source_id=?", args...)
+	return err
+}
+
+// SetSourceChartsVisible 只更新指定 rank key 的隐藏状态，避免旧 rank 重新出现。
+func (s *Store) SetSourceChartsVisible(sourceID string, keys []string, hidden bool) error {
+	if strings.TrimSpace(sourceID) == "" || len(keys) == 0 {
+		return nil
+	}
+	ph := make([]string, 0, len(keys))
+	args := make([]any, 0, len(keys)+2)
+	args = append(args, boolInt(hidden), sourceID)
+	for _, k := range keys {
+		ph = append(ph, "?")
+		args = append(args, k)
+	}
+	_, err := s.db.Exec("UPDATE rank_charts SET hidden=? WHERE source_id=? AND chart_key IN ("+strings.Join(ph, ",")+")", args...)
+	return err
+}
+
+// HideSourceChartsExcept 隐藏某个源已经不再提供的榜单，但保留已删除 rank 的
+// 隐藏状态，避免重启时把用户删掉的榜单自动恢复。
+func (s *Store) HideSourceChartsExcept(sourceID string, keys []string) error {
+	if strings.TrimSpace(sourceID) == "" {
+		return nil
+	}
+	if len(keys) == 0 {
+		_, err := s.db.Exec("UPDATE rank_charts SET hidden=1 WHERE source_id=?", sourceID)
+		return err
+	}
+	ph := make([]string, 0, len(keys))
+	args := make([]any, 0, len(keys)+1)
+	args = append(args, sourceID)
+	for _, k := range keys {
+		ph = append(ph, "?")
+		args = append(args, k)
+	}
+	_, err := s.db.Exec("UPDATE rank_charts SET hidden=1 WHERE source_id=? AND chart_key NOT IN ("+strings.Join(ph, ",")+")", args...)
+	return err
+}
+
+// UnhideSourceCharts 恢复源当前提供、但未被用户删除的榜单。
+// 源被移除或某个 rank 暂时消失后重新出现时，不需要用户手动恢复。
+func (s *Store) UnhideSourceCharts(sourceID string, keys []string) error {
+	if strings.TrimSpace(sourceID) == "" || len(keys) == 0 {
+		return nil
+	}
+	ph := make([]string, 0, len(keys))
+	args := make([]any, 0, len(keys)+1)
+	args = append(args, sourceID)
+	for _, k := range keys {
+		ph = append(ph, "?")
+		args = append(args, k)
+	}
+	_, err := s.db.Exec("UPDATE rank_charts SET hidden=0 WHERE source_id=? AND deleted=0 AND chart_key IN ("+strings.Join(ph, ",")+")", args...)
+	return err
+}
+
+func (s *Store) SetRankChartFavorite(id string, favorite bool) (bool, error) {
+	res, err := s.db.Exec(`UPDATE rank_charts SET favorite=?, updated_at=? WHERE id=? AND hidden=0`,
+		boolInt(favorite), time.Now().Format("2006-01-02 15:04:05"), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 func (s *Store) RenameRankChart(id, name string) (bool, error) {
@@ -301,6 +414,12 @@ func (s *Store) RankEntryByToken(snapshotID int64, token string) (model.RankEntr
 		return e, false, nil
 	}
 	return e, err == nil, err
+}
+
+func (s *Store) UpdateRankEntryCover(snapshotID int64, token, cover string) error {
+	_, err := s.db.Exec(`UPDATE rank_entries SET cover_url=? WHERE snapshot_id=? AND token=?`,
+		cover, snapshotID, token)
+	return err
 }
 
 func (s *Store) ListRankSnapshots(chartID string, limit int) ([]model.RankSnapshot, error) {

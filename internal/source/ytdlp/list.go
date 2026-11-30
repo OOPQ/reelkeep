@@ -95,9 +95,13 @@ func (l *ListAdapter) List(ctx context.Context, req source.ListRequest) ([]sourc
 			if i < len(pages) {
 				page = pages[i]
 			}
+			cover := strings.TrimSpace(info.Thumbnail)
+			if cover == "" && len(info.Thumbnails) > 0 {
+				cover = strings.TrimSpace(info.Thumbnails[0].URL)
+			}
 			out = append(out, source.ItemRef{
 				Provider: provider, NativeID: native, PageURL: pageURL,
-				TitleHint: strings.TrimSpace(info.Title), Rank: req.Rank, Page: page,
+				TitleHint: strings.TrimSpace(info.Title), CoverURL: cover, Rank: req.Rank, Page: page,
 			})
 		}
 	}

@@ -1,77 +1,42 @@
 import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
-import { BarChart3, ChevronLeft, ChevronRight, Inbox, Plus, RefreshCw, Settings2, Trash2 } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { BarChart3, ExternalLink, Inbox, RefreshCw, RotateCcw, Settings2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { post } from '@/lib/api'
+import { useAppState } from '@/features/use-app-state'
+import { LinkScrapeDialog, ScrapeDialog } from '@/features/acquire/scrape-dialog'
 import { confirmAction } from '@/store/confirm'
 import { cn } from '@/lib/utils'
+import { useResizableColumns } from '@/lib/resizable-columns'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
 import { ApiError } from '@/components/api-error'
+import { ChartAddDialog } from './chart-add-dialog'
+import { ChartEntries } from './chart-entries'
+import { ChartEntryDetailDialog } from './chart-entry-detail'
+import { ChartFilters as ChartFiltersBar } from './chart-filters'
+import { ChartInboxDialog } from './chart-inbox-dialog'
+import { ChartList } from './chart-list'
+import { ChartMaintainDialog } from './chart-maintain-dialog'
+import { kindLabel } from './chart-utils'
+import {
+  EMPTY_CHART_FILTERS,
+  chartFiltersFromParams,
+  chartSourceID,
+  countActiveFilters,
+  filterCharts,
+  type ChartFilters,
+} from './chart-views'
+import type { Chart, ChartEntry, ChartInfo, LatestResponse, PlatformInfo, Snapshot } from './types'
 
-type Chart = {
-  id: string
-  name: string
-  provider: string
-  engine: string
-  kind: string
-  period?: string
-  enabled: boolean
-}
-
-type Snapshot = {
-  id: number
-  chartId: string
-  capturedAt: string
-  status: string
-  total: number
-  error?: string
-  entries?: ChartEntry[]
-}
-
-type ChartEntry = {
-  rank: number
-  token: string
-  title?: string
-  pageUrl?: string
-  coverUrl?: string
-  score?: number
-}
-
-type ChartInfo = { chart: Chart; latest?: Snapshot }
-type LatestResponse = { ok: boolean; snapshot: Snapshot | null; total?: number }
-type CatalogItem = {
-  id: string
-  name: string
-  provider: string
-  engine: string
-  kind: string
-  period?: string
-  url: string
-  description?: string
-  added: boolean
-}
-
-type PlatformInfo = {
-  id: string
-  name: string
-  aliases?: string[]
-  engine: string
-  description?: string
-  auth?: string
-  capabilities?: string[]
-  defaultCharts?: Array<{ id: string; name: string; kind: string; url: string; period?: string }>
-  mode: 'chart' | 'link'
-  installed: boolean
-  configured: boolean
-  chartCount: number
-  featured?: boolean
-}
+const CHART_COLUMNS_KEY = 'pektino.chart.columns.v1'
+const CHART_COLUMN_DEFAULTS = { rank: 40, cover: 216, token: 150, score: 72, status: 82, actions: 76 }
+const CHART_COLUMN_MINS = { rank: 32, cover: 96, token: 80, score: 56, status: 66, actions: 60 }
+const CHART_COLUMN_MAXS = { rank: 80, cover: 480, token: 360, score: 160, status: 180, actions: 140 }
 
 async function fetchJSON<T>(path: string): Promise<T> {
   const res = await fetch(path, { cache: 'no-store' })
@@ -79,108 +44,261 @@ async function fetchJSON<T>(path: string): Promise<T> {
   return res.json() as Promise<T>
 }
 
-function CoverThumb({ url, title }: { url?: string; title?: string }) {
-  const [bad, setBad] = React.useState(false)
-  React.useEffect(() => setBad(false), [url])
-  if (!url || bad) {
-    return (
-      <div className="flex aspect-video w-20 items-center justify-center rounded bg-[color:var(--surface-2)] text-[color:var(--subtle)]">
-        <BarChart3 className="size-4" />
-      </div>
-    )
-  }
-  return (
-    <img
-      src={url}
-      alt={title || ''}
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setBad(true)}
-      className="aspect-video w-20 rounded object-cover"
-    />
-  )
-}
-
 export function ChartsPage() {
   const qc = useQueryClient()
-  const navigate = useNavigate()
-  const pageSize = 20
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [pageSize, setPageSize] = React.useState(20)
+  const [fetchLimit, setFetchLimit] = React.useState(50)
   const [page, setPage] = React.useState(0)
-  const [selected, setSelected] = React.useState('')
+  const [entryFilter, setEntryFilter] = React.useState('all')
+  const [selected, setSelected] = React.useState(searchParams.get('chart') || '')
+  const normalizedFetchLimit = Math.min(200, Math.max(1, Math.round(fetchLimit || 50)))
   const [busy, setBusy] = React.useState('')
   const [importing, setImporting] = React.useState(false)
   const [customOpen, setCustomOpen] = React.useState(false)
-  const [custom, setCustom] = React.useState({ name: '', provider: 'bilibili', period: 'all', url: '' })
+  const [addMode, setAddMode] = React.useState<'platform' | 'custom'>('platform')
+  const [custom, setCustom] = React.useState({ name: '', provider: 'auto', period: 'all', url: '' })
   const [maintainOpen, setMaintainOpen] = React.useState(false)
   const [renameValue, setRenameValue] = React.useState('')
   const [catalogQuery, setCatalogQuery] = React.useState('')
-  const [discoverOn, setDiscoverOn] = React.useState(false)
   const [platformBusy, setPlatformBusy] = React.useState('')
   const [platformLimit, setPlatformLimit] = React.useState(50)
+  const [scrapeOpen, setScrapeOpen] = React.useState(false)
+  const [scrapeMode, setScrapeMode] = React.useState<'online' | 'local'>('online')
+  const [linkOpen, setLinkOpen] = React.useState(false)
+  const [inboxOpen, setInboxOpen] = React.useState(false)
+  const [detailEntry, setDetailEntry] = React.useState<ChartEntry | null>(null)
+  const [filters, setFilters] = React.useState<ChartFilters>(() => chartFiltersFromParams(searchParams))
+  const [favoriteBusy, setFavoriteBusy] = React.useState('')
+  const chartColumns = useResizableColumns(CHART_COLUMNS_KEY, CHART_COLUMN_DEFAULTS, {
+    min: CHART_COLUMN_MINS,
+    max: CHART_COLUMN_MAXS,
+  })
+  const { data: appState } = useAppState()
 
   const chartsQuery = useQuery<{ ok: boolean; charts: ChartInfo[] }>({
     queryKey: ['charts'],
     queryFn: () => fetchJSON('/api/charts'),
     refetchInterval: 30000,
   })
-  const catalog = useQuery<{ ok: boolean; items: CatalogItem[] }>({
-    queryKey: ['chart-catalog', catalogQuery],
-    queryFn: () => fetchJSON(`/api/chart-catalog?q=${encodeURIComponent(catalogQuery)}`),
-    enabled: customOpen,
+  const externalSources = useQuery<{
+    ok: boolean
+    items: Array<{ id: string; name: string; origin?: string; enabled?: boolean; runtime?: string }>
+  }>({
+    queryKey: ['sources'],
+    queryFn: () => fetchJSON('/api/sources'),
   })
   const platforms = useQuery<{ ok: boolean; platforms: PlatformInfo[]; total: number }>({
     queryKey: ['platforms', catalogQuery, platformLimit],
     queryFn: () =>
-      fetchJSON(
-        `/api/platforms?q=${encodeURIComponent(catalogQuery)}&offset=0&limit=${platformLimit}`,
-      ),
+      fetchJSON(`/api/platforms?q=${encodeURIComponent(catalogQuery)}&mode=chart&offset=0&limit=${platformLimit}`),
     enabled: customOpen,
   })
-  const discover = useQuery<{ ok: boolean; items: CatalogItem[]; error?: string }>({
-    queryKey: ['chart-discover', catalogQuery],
-    queryFn: () =>
-      fetchJSON(
-        `/api/chart-catalog/discover?q=${encodeURIComponent(catalogQuery)}&platform=youtube`,
-      ),
-    enabled: customOpen && discoverOn && catalogQuery.trim().length > 0,
-    retry: false,
+  const inboxCounts = useQuery<{ ok: boolean; counts: Record<string, number> }>({
+    queryKey: ['inbox-counts'],
+    queryFn: () => fetchJSON('/api/inbox/chart-counts'),
+    refetchInterval: 30000,
   })
   const charts = chartsQuery.data?.charts || []
-  const activeId = selected || charts[0]?.chart.id || ''
-  const chart = charts.find(c => c.chart.id === activeId)?.chart
+  const pendingByChart = inboxCounts.data?.counts || {}
 
-  React.useEffect(() => {
-    setPage(0)
-  }, [activeId])
+  const sourceChoices = React.useMemo(() => {
+    const byID = new Map<string, { id: string; name: string; origin: 'builtin' | 'imported'; enabled: boolean; platform?: boolean }>()
+    for (const src of appState?.sources || []) {
+      byID.set(src.key.toLowerCase(), {
+        id: src.key,
+        name: src.name || src.key,
+        origin: src.origin === 'builtin' ? 'builtin' : 'imported',
+        enabled: true,
+      })
+    }
+    for (const src of externalSources.data?.items || []) {
+      const id = (src.id || '').toLowerCase()
+      if (!id) continue
+      const old = byID.get(id)
+      byID.set(id, {
+        id: src.id,
+        name: src.name || old?.name || src.id,
+        origin: src.origin === 'builtin' ? 'builtin' : 'imported',
+        enabled: old?.enabled ?? src.enabled ?? true,
+      })
+    }
+    for (const info of charts) {
+      const id = chartSourceID(info)
+      if (!id || byID.has(id)) continue
+      const label = info.chart.provider || info.chart.sourceId || id
+      byID.set(id, {
+        id: label,
+        name: label ? label.charAt(0).toUpperCase() + label.slice(1) : id,
+        origin: 'builtin',
+        enabled: true,
+        platform: true,
+      })
+    }
+    return [...byID.values()].sort((a, b) => {
+      if (a.platform !== b.platform) return a.platform ? -1 : 1
+      if (a.origin !== b.origin) return a.origin === 'builtin' ? -1 : 1
+      return a.name.localeCompare(b.name, 'zh-CN')
+    })
+  }, [appState?.sources, externalSources.data?.items, charts])
+
+  const chartSourceName = (info: ChartInfo) =>
+    info.sourceLabel ||
+    sourceChoices.find(s => s.id.toLowerCase() === chartSourceID(info))?.name ||
+    info.chart.provider ||
+    '其他'
+  const chartCountBySource = React.useMemo(() => {
+    const out: Record<string, number> = {}
+    for (const info of charts) out[chartSourceID(info)] = (out[chartSourceID(info)] || 0) + 1
+    return out
+  }, [charts])
+  const filteredCharts = React.useMemo(
+    () => filterCharts(charts, filters, pendingByChart),
+    [charts, filters, pendingByChart],
+  )
+  const activeId = React.useMemo(() => {
+    const current = filteredCharts.find(info => info.chart.id === selected)
+    return current?.chart.id || filteredCharts[0]?.chart.id || ''
+  }, [filteredCharts, selected])
+  const activeInfo = charts.find(c => c.chart.id === activeId)
+  const chart = activeInfo?.chart
+  const favoriteCount = charts.filter(c => c.chart.favorite).length
+  const hasFilters = countActiveFilters(filters) > 0
+  const advancedFilterCount = countActiveFilters({ ...filters, q: '', source: 'all', favorites: 'all' })
+  const sourceOptions = React.useMemo(
+    () => [
+      { value: 'all', label: '全部来源' },
+      ...sourceChoices.map(src => ({
+        value: src.id.toLowerCase(),
+        label: `${src.name} · ${chartCountBySource[src.id.toLowerCase()] || 0}`,
+      })),
+    ],
+    [sourceChoices, chartCountBySource],
+  )
+  const groupedCharts = React.useMemo(() => {
+    const order = new Map(sourceChoices.map((src, index) => [src.id.toLowerCase(), index]))
+    const favorites: ChartInfo[] = []
+    const groups = new Map<string, { id: string; name: string; items: ChartInfo[] }>()
+    for (const info of filteredCharts) {
+      if (info.chart.favorite) {
+        favorites.push(info)
+        continue
+      }
+      const id = chartSourceID(info)
+      let group = groups.get(id)
+      if (!group) {
+        group = { id, name: chartSourceName(info), items: [] }
+        groups.set(id, group)
+      }
+      group.items.push(info)
+    }
+    const byName = (a: ChartInfo, b: ChartInfo) => a.chart.name.localeCompare(b.chart.name, 'zh-CN')
+    const rest = [...groups.values()]
+      .map(group => ({ ...group, items: group.items.sort(byName) }))
+      .sort((a, b) => {
+        const ai = order.get(a.id) ?? Number.MAX_SAFE_INTEGER
+        const bi = order.get(b.id) ?? Number.MAX_SAFE_INTEGER
+        if (ai !== bi) return ai - bi
+        return a.name.localeCompare(b.name, 'zh-CN')
+      })
+    return favorites.length
+      ? [{ id: '__favorites__', name: '收藏', items: favorites.sort(byName) }, ...rest]
+      : rest
+  }, [filteredCharts, sourceChoices])
+
+  const chartStatus = useQuery<{
+    ok: boolean
+    statuses: Record<string, string>
+    counts: Record<string, number>
+  }>({
+    queryKey: ['chart-status', activeId],
+    queryFn: () => fetchJSON(`/api/charts/${encodeURIComponent(activeId)}/inbox-status`),
+    enabled: !!activeId,
+    refetchInterval: 15000,
+  })
+  const entryStatus = chartStatus.data?.statuses || {}
 
   const latestQuery = useQuery<LatestResponse>({
-    queryKey: ['chart-latest', activeId, page],
+    queryKey: ['chart-latest', activeId, page, pageSize, entryFilter],
     queryFn: () =>
       fetchJSON(
-        `/api/charts/${encodeURIComponent(activeId)}/latest?offset=${page * pageSize}&limit=${pageSize}`,
+        `/api/charts/${encodeURIComponent(activeId)}/latest?offset=${page * pageSize}&limit=${pageSize}` +
+          (entryFilter === 'all' ? '' : `&status=${encodeURIComponent(entryFilter)}`),
       ),
     enabled: !!activeId,
+    refetchInterval: q => (q.state.data?.snapshot?.entries || []).some(e => !e.coverUrl) ? 3000 : false,
+  })
+  const detailAllQuery = useQuery<LatestResponse>({
+    queryKey: ['chart-latest-all', activeId],
+    queryFn: () =>
+      fetchJSON(`/api/charts/${encodeURIComponent(activeId)}/latest?offset=0&limit=200`),
+    enabled: !!activeId && !!detailEntry,
+    staleTime: 15_000,
   })
   const snapshot = latestQuery.data?.snapshot
   const total = latestQuery.data?.total ?? snapshot?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / pageSize))
+  const detailEntries = detailAllQuery.data?.snapshot?.entries || snapshot?.entries || []
+  const detailIndex = detailEntry ? detailEntries.findIndex(e => e.token === detailEntry.token) : -1
 
   React.useEffect(() => {
-    if (page > 0 && page >= pages) setPage(Math.max(0, pages - 1))
-  }, [page, pages])
+    setPage(0)
+  }, [activeId, pageSize, entryFilter])
 
-  const runFetch = async (id: string) => {
+  React.useEffect(() => {
+    // 分页查询切换时 data 会短暂为空；此时 total=0 不能把用户强行拉回第一页。
+    if (!latestQuery.isSuccess || total <= 0) return
+    if (page > 0 && page >= pages) setPage(Math.max(0, pages - 1))
+  }, [page, pages, total, latestQuery.isSuccess])
+
+  React.useEffect(() => {
+    if (!activeId || selected === activeId) return
+    setSelected(activeId)
+  }, [activeId, selected])
+
+  React.useEffect(() => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev)
+      const put = (key: string, value: string) => {
+        if (value) next.set(key, value)
+        else next.delete(key)
+      }
+      put('q', filters.q.trim())
+      put('source', filters.source === 'all' ? '' : filters.source)
+      put('favorites', filters.favorites === 'only' ? '1' : '')
+      put('enabled', filters.enabled === 'all' ? '' : filters.enabled)
+      put('snapshot', filters.snapshot === 'all' ? '' : filters.snapshot)
+      put('pending', filters.pending === 'all' ? '' : filters.pending)
+      put('kind', filters.kind === 'all' ? '' : filters.kind)
+      put('chart', activeId)
+      if (next.toString() === prev.toString()) return prev
+      return next
+    }, { replace: true })
+  }, [filters, activeId, setSearchParams])
+
+  const patchFilters = (patch: Partial<ChartFilters>) => {
+    setFilters(prev => ({ ...prev, ...patch }))
+    setPage(0)
+  }
+
+  const resetFilters = () => {
+    setFilters(EMPTY_CHART_FILTERS)
+    setPage(0)
+  }
+
+  const runFetch = async (id: string, limit = normalizedFetchLimit) => {
     setBusy(id)
     try {
       const r = await post<{ ok: boolean; unchanged?: boolean; error?: string; snapshot?: Snapshot }>(
         `/api/charts/${encodeURIComponent(id)}/fetch`,
-        { limit: 50 },
+        { limit },
       )
       if (!r.ok) throw new Error(r.error || '抓取失败')
       toast.success(r.unchanged ? '榜单没有变化' : `已抓取 ${r.snapshot?.total || 0} 条`)
       setPage(0)
       await qc.invalidateQueries({ queryKey: ['charts'] })
       await qc.invalidateQueries({ queryKey: ['chart-latest', id] })
+      await qc.invalidateQueries({ queryKey: ['chart-latest-all', id] })
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -192,13 +310,16 @@ export function ChartsPage() {
     if (!activeId) return
     setImporting(true)
     try {
-      const r = await post<{ ok: boolean; added?: number; updated?: number; skipped?: number; error?: string }>(
-        `/api/charts/${encodeURIComponent(activeId)}/import`,
+      const r = await post<{ ok: boolean; staged?: number; skipped?: number; error?: string }>(
+        `/api/charts/${encodeURIComponent(activeId)}/stage`,
         { limit: 20 },
       )
-      if (!r.ok) throw new Error(r.error || '导入失败')
-      toast.success(`已导入：新增 ${r.added || 0}，更新 ${r.updated || 0}，跳过 ${r.skipped || 0}`)
+      if (!r.ok) throw new Error(r.error || '加入待入库失败')
+      toast.success(`已加入待入库 ${r.staged || 0} 条，跳过 ${r.skipped || 0} 条`)
       await qc.invalidateQueries({ queryKey: ['state'] })
+      await qc.invalidateQueries({ queryKey: ['inbox-counts'] })
+      await qc.invalidateQueries({ queryKey: ['chart-inbox', activeId] })
+      await qc.invalidateQueries({ queryKey: ['chart-status', activeId] })
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -218,15 +339,33 @@ export function ChartsPage() {
     }
   }
 
+  const toggleFavorite = async (id: string, favorite: boolean) => {
+    setFavoriteBusy(id)
+    try {
+      const r = await post<{ ok: boolean; error?: string }>(`/api/charts/${encodeURIComponent(id)}/favorite`, {
+        favorite,
+      })
+      if (!r.ok) throw new Error(r.error || '更新收藏失败')
+      await qc.invalidateQueries({ queryKey: ['charts'] })
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setFavoriteBusy('')
+    }
+  }
+
   const addInbox = async (entry: ChartEntry) => {
     try {
       const r = await post<{ ok: boolean; error?: string }>(
         `/api/charts/${encodeURIComponent(activeId)}/inbox`,
         { token: entry.token },
       )
-      if (!r.ok) throw new Error(r.error || '加入收件箱失败')
-      toast.success('已加入收件箱')
+      if (!r.ok) throw new Error(r.error || '加入待入库失败')
+      toast.success('已加入待入库')
       await qc.invalidateQueries({ queryKey: ['state'] })
+      await qc.invalidateQueries({ queryKey: ['inbox-counts'] })
+      await qc.invalidateQueries({ queryKey: ['chart-inbox', activeId] })
+      await qc.invalidateQueries({ queryKey: ['chart-status', activeId] })
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -274,6 +413,7 @@ export function ChartsPage() {
       setPage(0)
       await qc.invalidateQueries({ queryKey: ['charts'] })
       await qc.invalidateQueries({ queryKey: ['chart-latest', activeId] })
+      await qc.invalidateQueries({ queryKey: ['chart-latest-all', activeId] })
     } catch (e) {
       toast.error((e as Error).message)
     }
@@ -301,31 +441,6 @@ export function ChartsPage() {
     }
   }
 
-  const addCatalog = async (item: CatalogItem) => {
-    try {
-      const r = await post<{ ok: boolean; chart?: Chart; error?: string }>('/api/charts', {
-        id: item.id,
-        name: item.name,
-        provider: item.provider,
-        engine: item.engine,
-        kind: item.kind,
-        period: item.period || '',
-        url: item.url,
-      })
-      if (!r.ok || !r.chart) throw new Error(r.error || '添加失败')
-      setSelected(r.chart.id)
-      setCustomOpen(false)
-      setCatalogQuery('')
-      setDiscoverOn(false)
-      await qc.invalidateQueries({ queryKey: ['charts'] })
-      await qc.invalidateQueries({ queryKey: ['chart-catalog'] })
-      await qc.invalidateQueries({ queryKey: ['chart-discover'] })
-      toast.success('榜单已添加')
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
-  }
-
   const installPlatform = async (p: PlatformInfo) => {
     setPlatformBusy(p.id)
     try {
@@ -336,10 +451,9 @@ export function ChartsPage() {
       if (!r.ok) throw new Error(r.error || '引入平台失败')
       await qc.invalidateQueries({ queryKey: ['platforms'] })
       await qc.invalidateQueries({ queryKey: ['charts'] })
-      await qc.invalidateQueries({ queryKey: ['chart-catalog'] })
-      await qc.invalidateQueries({ queryKey: ['chart-discover'] })
       const first = r.charts?.[0]?.chart.id
       if (p.mode === 'chart' && first) setSelected(first)
+      if (p.mode === 'chart') setCustomOpen(false)
       if (p.mode === 'link') {
         toast.success(`${p.name} 已启用单条链接支持`)
         toast.info('这个平台没有榜单；请到收件箱直接粘贴链接')
@@ -361,12 +475,12 @@ export function ChartsPage() {
         engine: custom.provider === 'bilibili' ? 'bilibili' : 'ytdlp',
         kind: custom.provider === 'bilibili' ? 'numeric' : 'latest',
         period: custom.provider === 'bilibili' ? custom.period : '',
-        url: custom.provider === 'ytdlp' ? custom.url : '',
+        url: custom.provider === 'bilibili' ? '' : custom.url,
       })
       if (!r.ok || !r.chart) throw new Error(r.error || '创建失败')
       setSelected(r.chart.id)
       setCustomOpen(false)
-      setCustom({ name: '', provider: 'bilibili', period: 'all', url: '' })
+      setCustom({ name: '', provider: 'auto', period: 'all', url: '' })
       await qc.invalidateQueries({ queryKey: ['charts'] })
       toast.success('榜单已添加')
     } catch (e) {
@@ -375,459 +489,259 @@ export function ChartsPage() {
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
-      <Card className="overflow-hidden">
-        <div className="flex items-center justify-between border-b border-[color:var(--border)] px-4 py-3">
-          <div>
-            <div className="text-[10px] tracking-[.9px] text-[color:var(--subtle)]">CHARTS</div>
-            <div className="mt-0.5 text-[13px] font-semibold">热门榜单</div>
-          </div>
-          <Button size="sm" variant="ghost" onClick={() => setCustomOpen(v => !v)}>
-            <Plus className="mr-1 size-3.5" />
-            自定义
-          </Button>
-        </div>
-        {customOpen ? (
-          <div className="space-y-2 border-b border-[color:var(--border)] p-3">
-            <input
-              value={catalogQuery}
-              onChange={e => {
-                setCatalogQuery(e.target.value)
-                setDiscoverOn(false)
-                setPlatformLimit(50)
-              }}
-              placeholder="搜索支持的平台/榜单，如 B站、动画、YouTube"
-              autoFocus
-              className="h-8 w-full rounded border border-[color:var(--border)] bg-transparent px-2 text-[11px] outline-none"
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              className="w-full"
-              disabled={!catalogQuery.trim() || discover.isFetching}
-              onClick={() => setDiscoverOn(true)}
-            >
-              {discover.isFetching ? '搜索网络中…' : '在线搜索 YouTube 频道'}
-            </Button>
-            <div className="max-h-60 space-y-1 overflow-auto border-t border-[color:var(--border)] pt-2">
-              <div className="flex items-center justify-between">
-                <div className="text-[9px] uppercase tracking-[.7px] text-[color:var(--subtle)]">平台</div>
-                <div className="text-[9px] text-[color:var(--subtle)]">
-                  {platforms.data ? `${platforms.data.platforms.length}/${platforms.data.total}` : ''}
+    <div className="mx-auto flex min-h-full w-full max-w-[1600px] flex-col gap-4 p-4 xl:h-full xl:min-h-0 xl:overflow-hidden">
+      <ChartFiltersBar
+        filters={filters}
+        chartsCount={charts.length}
+        favoriteCount={favoriteCount}
+        hasFilters={hasFilters}
+        advancedFilterCount={advancedFilterCount}
+        sourceOptions={sourceOptions}
+        onPatch={patchFilters}
+        onReset={resetFilters}
+        onLinkScrape={() => setLinkOpen(true)}
+        onLocalScrape={() => {
+          setScrapeMode('local')
+          setScrapeOpen(true)
+        }}
+        onAddChart={() => {
+          setAddMode('platform')
+          setCustomOpen(true)
+        }}
+      />
+
+      <div className="grid min-h-0 flex-1 gap-4 xl:grid-cols-[minmax(360px,420px)_minmax(0,1fr)]">
+        <ChartList
+          groups={groupedCharts}
+          total={charts.length}
+          filtered={filteredCharts.length}
+          loading={chartsQuery.isLoading}
+          hasFilters={hasFilters}
+          activeId={activeId}
+          pendingByChart={pendingByChart}
+          sourceName={chartSourceName}
+          favoriteBusy={favoriteBusy}
+          onSelect={setSelected}
+          onToggleFavorite={(id, value) => void toggleFavorite(id, value)}
+          onToggleChart={(id, value) => void toggleChart(id, value)}
+          onResetFilters={resetFilters}
+          onScrape={() => {
+            setScrapeMode('online')
+            setScrapeOpen(true)
+          }}
+        />
+
+        <Card className="flex h-[70vh] min-h-[520px] min-w-0 flex-col overflow-hidden xl:h-full xl:min-h-0">
+          <div className="border-b border-[color:var(--border)] px-5 py-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[10px] tracking-[.9px] text-[color:var(--subtle)]">SNAPSHOT</div>
+                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
+                  <h2 className="truncate text-[16px] font-semibold tracking-[-.2px]">
+                    {filteredCharts.length ? chart?.name || '选择榜单' : '没有匹配的榜单'}
+                  </h2>
+                  {chart && !chart.enabled ? <Badge tone="bad">已停用</Badge> : null}
                 </div>
-              </div>
-              {platforms.isLoading ? (
-                <div className="p-2 text-[10px] text-[color:var(--subtle)]">加载平台…</div>
-              ) : (platforms.data?.platforms || []).length === 0 ? (
-                <div className="p-2 text-[10px] text-[color:var(--subtle)]">没有匹配的平台</div>
-              ) : (
-                <>
-                  {(platforms.data?.platforms || []).map(p => (
-                    <div
-                      key={p.id}
-                      className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[color:var(--surface-2)]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1">
-                          {p.featured ? <Badge tone="new">推荐</Badge> : null}
-                          <span className="truncate text-[11px]">{p.name}</span>
-                          <Badge tone={p.mode === 'chart' ? 'muted' : 'default'}>
-                            {p.mode === 'chart' ? '榜单' : '单链接'}
-                          </Badge>
-                          {p.installed ? (
-                            <Badge tone="ok">{p.mode === 'chart' ? '已引入' : '链接已启用'}</Badge>
-                          ) : p.configured ? (
-                            <Badge tone="muted">已配置</Badge>
-                          ) : null}
-                          {p.auth === 'required' ? <Badge tone="bad">需登录</Badge> : null}
-                        </div>
-                        <div className="truncate text-[9px] text-[color:var(--subtle)]">
-                          {p.mode === 'chart'
-                            ? `默认 ${p.defaultCharts?.length || 0} 个榜单`
-                            : '无榜单，直接粘贴链接'}
-                          {p.chartCount ? ` · 当前 ${p.chartCount} 个` : ''}
-                        </div>
-                      </div>
-                      {p.mode === 'link' ? (
-                        p.installed ? (
-                          <Button size="sm" variant="outline" onClick={() => navigate('/inbox')}>
-                            粘贴链接
-                          </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={platformBusy === p.id}
-                            onClick={() => void installPlatform(p)}
-                          >
-                            {platformBusy === p.id ? '启用中…' : '启用链接'}
-                          </Button>
-                        )
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant={p.installed ? 'ghost' : 'outline'}
-                          disabled={p.installed || platformBusy === p.id}
-                          onClick={() => void installPlatform(p)}
-                        >
-                          {p.installed ? '已引入' : platformBusy === p.id ? '引入中…' : '引入榜单'}
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-                  {(platforms.data?.platforms.length || 0) < (platforms.data?.total || 0) ? (
-                    <div className="flex gap-1">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="flex-1"
-                        onClick={() => setPlatformLimit(v => v + 100)}
-                      >
-                        加载更多
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setPlatformLimit(platforms.data?.total || 2000)}
-                      >
-                        全部
-                      </Button>
-                    </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-[color:var(--subtle)]">
+                  <span>{activeInfo ? chartSourceName(activeInfo) : '—'}</span>
+                  <span>·</span>
+                  <span>{kindLabel(chart?.kind)}</span>
+                  {snapshot ? (
+                    <>
+                      <span>·</span>
+                      <span>{total} 条</span>
+                      <span>·</span>
+                      <span>{snapshot.capturedAt}</span>
+                    </>
                   ) : null}
-                </>
-              )}
-            </div>
-
-            <div className="max-h-56 space-y-1 overflow-auto border-t border-[color:var(--border)] pt-2">
-              <div className="text-[9px] uppercase tracking-[.7px] text-[color:var(--subtle)]">
-                榜单目录
-              </div>
-              {catalog.isLoading ? (
-                <div className="p-2 text-[10px] text-[color:var(--subtle)]">搜索中…</div>
-              ) : (catalog.data?.items || []).length === 0 ? (
-                <div className="p-2 text-[10px] text-[color:var(--subtle)]">没有匹配的榜单</div>
-              ) : (
-                (catalog.data?.items || []).map(item => (
-                  <div
-                    key={item.id}
-                    className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[color:var(--surface-2)]"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[11px]">{item.name}</div>
-                      <div className="truncate text-[9px] text-[color:var(--subtle)]">
-                        {item.provider} · {item.kind}
-                        {item.period ? ` · ${item.period}` : ''}
-                      </div>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant={item.added ? 'ghost' : 'outline'}
-                      disabled={item.added}
-                      onClick={() => void addCatalog(item)}
-                    >
-                      {item.added ? '已添加' : '添加'}
-                    </Button>
-                  </div>
-                ))
-              )}
-            </div>
-            {discoverOn ? (
-              <div className="space-y-1 border-t border-[color:var(--border)] pt-2">
-                <div className="text-[9px] uppercase tracking-[.7px] text-[color:var(--subtle)]">
-                  在线发现 · YouTube 频道
                 </div>
-                {discover.isFetching ? (
-                  <div className="p-2 text-[10px] text-[color:var(--subtle)]">搜索网络中…</div>
-                ) : discover.error ? (
-                  <div className="p-2 text-[10px] text-[color:var(--danger)]">
-                    {(discover.error as Error).message}
-                  </div>
-                ) : (discover.data?.items || []).length === 0 ? (
-                  <div className="p-2 text-[10px] text-[color:var(--subtle)]">没有找到频道</div>
-                ) : (
-                  (discover.data?.items || []).map(item => (
-                    <div
-                      key={item.id}
-                      className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[color:var(--surface-2)]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[11px]">{item.name}</div>
-                        <div className="truncate text-[9px] text-[color:var(--subtle)]">
-                          {item.description || item.provider}
-                        </div>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant={item.added ? 'ghost' : 'outline'}
-                        disabled={item.added}
-                        onClick={() => void addCatalog(item)}
-                      >
-                        {item.added ? '已添加' : '添加'}
-                      </Button>
-                    </div>
-                  ))
-                )}
               </div>
-            ) : null}
-            <details className="pt-1">
-              <summary className="cursor-pointer text-[10px] text-[color:var(--subtle)]">
-                没有找到？手动添加自定义 URL
-              </summary>
-              <div className="mt-2 space-y-2">
-                <input
-                  value={custom.name}
-                  onChange={e => setCustom(c => ({ ...c, name: e.target.value }))}
-                  placeholder="榜单名称"
-                  className="h-8 w-full rounded border border-[color:var(--border)] bg-transparent px-2 text-[11px] outline-none"
-                />
-                <select
-                  value={custom.provider}
-                  onChange={e => setCustom(c => ({ ...c, provider: e.target.value }))}
-                  className="h-8 w-full rounded border border-[color:var(--border)] bg-[color:var(--surface)] px-2 text-[11px] outline-none"
-                >
-                  <option value="bilibili">Bilibili 排行榜</option>
-                  <option value="ytdlp">yt-dlp 列表 URL</option>
-                </select>
-                {custom.provider === 'bilibili' ? (
-                  <select
-                    value={custom.period}
-                    onChange={e => setCustom(c => ({ ...c, period: e.target.value }))}
-                    className="h-8 w-full rounded border border-[color:var(--border)] bg-[color:var(--surface)] px-2 text-[11px] outline-none"
-                  >
-                    <option value="all">全站榜</option>
-                    <option value="origin">原创榜</option>
-                  </select>
-                ) : (
-                  <input
-                    value={custom.url}
-                    onChange={e => setCustom(c => ({ ...c, url: e.target.value }))}
-                    placeholder="https://... 列表/频道 URL"
-                    className="h-8 w-full rounded border border-[color:var(--border)] bg-transparent px-2 text-[11px] outline-none"
-                  />
-                )}
-                <Button size="sm" className="w-full" onClick={() => void createChart()}>
-                  添加榜单
+              <div className="flex shrink-0 items-center gap-1.5">
+                {activeInfo?.pageUrl ? (
+                  <Button size="icon-sm" variant="ghost" asChild title="打开榜单页面">
+                    <a href={activeInfo.pageUrl} target="_blank" rel="noreferrer" aria-label="打开榜单页面">
+                      <ExternalLink className="size-3.5" />
+                    </a>
+                  </Button>
+                ) : null}
+                <Button size="icon-sm" variant="ghost" disabled={!chart} onClick={openMaintain} title="维护榜单" aria-label="维护榜单">
+                  <Settings2 className="size-3.5" />
                 </Button>
-              </div>
-            </details>
-          </div>
-        ) : null}
-        <div className="max-h-[62vh] overflow-auto p-2">
-          {chartsQuery.isLoading ? (
-            <div className="space-y-2 p-2">
-              <Skeleton className="h-10" />
-              <Skeleton className="h-10" />
-            </div>
-          ) : charts.length === 0 ? (
-            <div className="p-4 text-[11px] text-[color:var(--muted)]">还没有可用榜单</div>
-          ) : (
-            charts.map(info => {
-              const active = info.chart.id === activeId
-              return (
-                <div
-                  key={info.chart.id}
-                  className={cn(
-                    'mb-1 flex items-center gap-1 rounded-md px-1.5 py-1.5 transition-colors',
-                    active ? 'bg-[color:var(--surface-2)]' : 'hover:bg-[color:var(--surface-2)]',
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelected(info.chart.id)}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <span
-                      className={cn(
-                        'block truncate text-[12px] font-medium',
-                        info.chart.enabled ? 'text-[color:var(--text)]' : 'text-[color:var(--subtle)]',
-                      )}
-                    >
-                      {info.chart.name}
-                    </span>
-                    <span className="block truncate text-[9px] text-[color:var(--subtle)]">
-                      {info.chart.provider} · {info.chart.kind}
-                      {info.latest ? ` · ${info.latest.total} 条` : ''}
-                    </span>
-                  </button>
-                  <Badge tone={info.latest?.status === 'ok' ? 'ok' : info.latest ? 'bad' : 'muted'}>
-                    {info.latest?.status || '未抓取'}
-                  </Badge>
-                  <Switch
-                    checked={info.chart.enabled}
-                    onCheckedChange={v => void toggleChart(info.chart.id, v === true)}
-                    aria-label="启用榜单"
-                  />
-                </div>
-              )
-            })
-          )}
-        </div>
-      </Card>
-
-      <Card className="min-w-0 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[color:var(--border)] px-4 py-3">
-          <div>
-            <div className="text-[10px] tracking-[.9px] text-[color:var(--subtle)]">SNAPSHOT</div>
-            <div className="mt-0.5 flex items-center gap-2 text-[13px] font-semibold">
-              {chart?.name || '榜单'}
-              {snapshot ? <Badge tone="muted">{snapshot.capturedAt}</Badge> : null}
-              {chart && !chart.enabled ? <Badge tone="bad">已停用</Badge> : null}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" disabled={!chart} onClick={openMaintain}>
-              <Settings2 className="mr-1 size-3.5" />
-              维护
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!snapshot || importing}
-              onClick={() => void importChart()}
-            >
-              导入前 20 条
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!activeId || !chart?.enabled || !!busy}
-              onClick={() => activeId && void runFetch(activeId)}
-            >
-              <RefreshCw className={cn('mr-1.5 size-3.5', busy === activeId && 'animate-spin')} />
-              抓取
-            </Button>
-          </div>
-        </div>
-        {latestQuery.isLoading ? (
-          <div className="space-y-2 p-4">
-            <Skeleton className="h-8" />
-            <Skeleton className="h-8" />
-            <Skeleton className="h-8" />
-          </div>
-        ) : latestQuery.error ? (
-          <div className="p-4">
-            <ApiError error={latestQuery.error} />
-          </div>
-        ) : !snapshot ? (
-          <div className="flex flex-col items-center gap-2 px-4 py-16 text-center text-[11px] text-[color:var(--muted)]">
-            <BarChart3 className="size-8 text-[color:var(--subtle)]" />
-            这个榜单还没有快照，点右上角“抓取”。
-          </div>
-        ) : (
-          <>
-            <div className="max-h-[62vh] overflow-auto">
-              <table className="w-full text-left text-[11px]">
-                <thead className="sticky top-0 bg-[color:var(--surface)] text-[9px] uppercase tracking-[.8px] text-[color:var(--subtle)]">
-                  <tr>
-                    <th className="w-14 px-3 py-2">#</th>
-                    <th className="w-24 px-2 py-2">封面</th>
-                    <th className="px-2 py-2">标题</th>
-                    <th className="px-2 py-2">token</th>
-                    <th className="w-24 px-2 py-2 text-right">热度</th>
-                    <th className="w-12 px-3 py-2" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {(snapshot.entries || []).map(e => (
-                    <tr key={`${e.rank}-${e.token}`} className="border-t border-[color:var(--border)]">
-                      <td className="px-3 py-2 tabular-nums text-[color:var(--subtle)]">{e.rank}</td>
-                      <td className="px-2 py-1.5">
-                        <CoverThumb url={e.coverUrl} title={e.title} />
-                      </td>
-                      <td className="max-w-0 truncate px-2 py-2">
-                        {e.pageUrl ? (
-                          <a className="hover:underline" href={e.pageUrl} target="_blank" rel="noreferrer">
-                            {e.title || e.token}
-                          </a>
-                        ) : (
-                          e.title || e.token
-                        )}
-                      </td>
-                      <td className="max-w-[200px] truncate px-2 py-2 font-mono text-[10px] text-[color:var(--muted)]">
-                        {e.token}
-                      </td>
-                      <td className="px-2 py-2 text-right tabular-nums text-[color:var(--muted)]">
-                        {e.score ? Math.round(e.score).toLocaleString() : '—'}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          title="加入收件箱"
-                          onClick={() => void addInbox(e)}
-                        >
-                          <Inbox className="size-3.5" />
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex items-center justify-between border-t border-[color:var(--border)] px-3 py-2 text-[10px] text-[color:var(--muted)]">
-              <span>
-                共 {total} 条 · 第 {page + 1}/{pages} 页
-              </span>
-              <div className="flex items-center gap-1">
-                <Button size="sm" variant="ghost" disabled={page <= 0} onClick={() => setPage(p => p - 1)}>
-                  <ChevronLeft className="size-3.5" />
+                <Button size="sm" variant="outline" disabled={!chart} onClick={() => setInboxOpen(true)}>
+                  <Inbox className="mr-1 size-3.5" /> 待入库 {pendingByChart[activeId] || 0}
                 </Button>
                 <Button
                   size="sm"
-                  variant="ghost"
-                  disabled={page + 1 >= pages}
-                  onClick={() => setPage(p => p + 1)}
+                  variant="outline"
+                  disabled={!snapshot || importing}
+                  onClick={() => void importChart()}
+                  title="把最新快照的前 20 条加入待入库"
                 >
-                  <ChevronRight className="size-3.5" />
+                  加入待入库
+                </Button>
+                <div className="relative w-[94px]">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={200}
+                    step={1}
+                    inputMode="numeric"
+                    aria-label="抓取数量"
+                    title="抓取条数，支持 1–200，默认 50"
+                    value={fetchLimit || ''}
+                    onChange={e => setFetchLimit(e.target.value === '' ? 0 : Number(e.target.value))}
+                    onBlur={() => setFetchLimit(normalizedFetchLimit)}
+                    className="h-8 pr-7 text-right tabular-nums"
+                  />
+                  <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-[color:var(--subtle)]">
+                    条
+                  </span>
+                </div>
+                <Button
+                  size="sm"
+                  disabled={!activeId || !chart?.enabled || !!busy}
+                  onClick={() => activeId && void runFetch(activeId)}
+                >
+                  <RefreshCw className={cn('mr-1.5 size-3.5', busy === activeId && 'animate-spin')} />
+                  抓取
                 </Button>
               </div>
-            </div>
-          </>
-        )}
-      </Card>
-
-      <Dialog open={maintainOpen} onOpenChange={setMaintainOpen}>
-        <DialogContent
-          title={`维护榜单 · ${chart?.name || ''}`}
-          description="改名、清空历史或删除榜单；删除内置榜单会同时停止自动恢复。"
-          className="w-[min(520px,calc(100vw-32px))]"
-        >
-          <div className="space-y-4 p-4">
-            <div className="space-y-1.5">
-              <div className="text-[10px] text-[color:var(--subtle)]">名称</div>
-              <div className="flex items-center gap-2">
-                <input
-                  value={renameValue}
-                  onChange={e => setRenameValue(e.target.value)}
-                  className="h-9 flex-1 rounded border border-[color:var(--border)] bg-transparent px-2 text-[12px] outline-none"
-                />
-                <Button size="sm" onClick={() => void renameChart()} disabled={!renameValue.trim()}>
-                  保存
-                </Button>
-              </div>
-            </div>
-            <div className="rounded-md border border-[color:var(--border)] p-3">
-              <div className="text-[11px] font-medium">清空历史快照</div>
-              <div className="mt-1 text-[10px] text-[color:var(--muted)]">
-                保留榜单定义，删除全部已抓取快照和条目。
-              </div>
-              <Button className="mt-2" size="sm" variant="outline" onClick={() => void clearSnapshots()}>
-                清空历史
-              </Button>
-            </div>
-            <div className="rounded-md border border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] p-3">
-              <div className="text-[11px] font-medium text-[color:var(--danger)]">删除榜单</div>
-              <div className="mt-1 text-[10px] text-[color:var(--muted)]">
-                从榜单页移除，并删除全部快照；内置榜单下次启动不会恢复。
-              </div>
-              <Button className="mt-2" size="sm" variant="danger" onClick={() => void deleteChart()}>
-                <Trash2 className="mr-1 size-3.5" />
-                删除榜单
-              </Button>
             </div>
           </div>
-        </DialogContent>
-      </Dialog>
+          {filteredCharts.length === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+              <BarChart3 className="size-8 text-[color:var(--subtle)]" />
+              <div>
+                <div className="text-[13px] font-medium">没有符合条件的榜单</div>
+                <div className="mt-1 max-w-[320px] text-[11px] leading-relaxed text-[color:var(--muted)]">
+                  换一个来源或状态，也可以清除筛选后重新查看全部榜单。
+                </div>
+              </div>
+              <Button size="sm" variant="outline" onClick={resetFilters}>
+                <RotateCcw className="mr-1 size-3.5" /> 清除筛选
+              </Button>
+            </div>
+          ) : latestQuery.isLoading ? (
+            <div className="space-y-2 p-4">
+              <Skeleton className="h-8" />
+              <Skeleton className="h-8" />
+              <Skeleton className="h-8" />
+            </div>
+          ) : latestQuery.error ? (
+            <div className="p-4">
+              <ApiError error={latestQuery.error} />
+            </div>
+          ) : !snapshot ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-5 p-8 text-center">
+              <div className="grid size-16 place-items-center rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-2)]">
+                <BarChart3 className="size-7 text-[color:var(--subtle)]" />
+              </div>
+              <div>
+                <div className="text-[14px] font-medium">还没有抓取记录</div>
+                <div className="mt-1 max-w-[360px] text-[11px] leading-6 text-[color:var(--muted)]">
+                  点击「抓取」获取最新榜单。结果会先进入待入库，确认后再写入媒体库。
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={!chart?.enabled || !!busy}
+                  onClick={() => activeId && void runFetch(activeId)}
+                >
+                  <RefreshCw className={cn('mr-1.5 size-3.5', busy === activeId && 'animate-spin')} />
+                  立即抓取
+                </Button>
+                <Button size="sm" variant="outline" disabled={!chart} onClick={() => setInboxOpen(true)}>
+                  <Inbox className="mr-1 size-3.5" /> 查看待入库 {pendingByChart[activeId] || 0}
+                </Button>
+              </div>
+              <div className="grid w-full max-w-[480px] grid-cols-3 gap-2 text-left">
+                <div className="rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-2)] p-3">
+                  <div className="text-[9px] uppercase tracking-[.6px] text-[color:var(--subtle)]">来源</div>
+                  <div className="mt-1 truncate text-[11px]">{activeInfo ? chartSourceName(activeInfo) : '—'}</div>
+                </div>
+                <div className="rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-2)] p-3">
+                  <div className="text-[9px] uppercase tracking-[.6px] text-[color:var(--subtle)]">类型</div>
+                  <div className="mt-1 truncate text-[11px]">{kindLabel(chart?.kind)}</div>
+                </div>
+                <div className="rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-2)] p-3">
+                  <div className="text-[9px] uppercase tracking-[.6px] text-[color:var(--subtle)]">待入库</div>
+                  <div className="mt-1 truncate text-[11px]">{pendingByChart[activeId] || 0} 条</div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <ChartEntries
+                entries={snapshot.entries || []}
+                total={total}
+                page={page}
+                pages={pages}
+                pageSize={pageSize}
+                entryFilter={entryFilter}
+                entryStatus={entryStatus}
+                columns={chartColumns}
+                onPage={setPage}
+                onPageSize={setPageSize}
+                onEntryFilter={setEntryFilter}
+                onDetail={setDetailEntry}
+                onAddInbox={e => void addInbox(e)}
+              />
+            </>
+          )}
+        </Card>
+      </div>
+
+      <ChartAddDialog
+        open={customOpen}
+        onOpenChange={setCustomOpen}
+        addMode={addMode}
+        onAddMode={setAddMode}
+        catalogQuery={catalogQuery}
+        onCatalogQuery={value => {
+          setCatalogQuery(value)
+          setPlatformLimit(50)
+        }}
+        platforms={platforms}
+        platformBusy={platformBusy}
+        onLoadMore={() => setPlatformLimit(v => v + 100)}
+        onInstall={p => void installPlatform(p)}
+        custom={custom}
+        onCustom={setCustom}
+        onCreate={() => void createChart()}
+      />
+
+      <ChartMaintainDialog
+        open={maintainOpen}
+        onOpenChange={setMaintainOpen}
+        chartName={chart?.name}
+        renameValue={renameValue}
+        onRenameValue={setRenameValue}
+        onRename={() => void renameChart()}
+        onClear={() => void clearSnapshots()}
+        onDelete={() => void deleteChart()}
+      />
+
+      <ChartEntryDetailDialog
+        entries={detailEntries}
+        index={detailIndex}
+        chartName={chart?.name}
+        inboxStatus={entryStatus}
+        onClose={() => setDetailEntry(null)}
+        onIndexChange={next => setDetailEntry(detailEntries[next] || null)}
+        onAddInbox={async entry => {
+          await addInbox(entry)
+          setDetailEntry(null)
+        }}
+      />
+      <ChartInboxDialog open={inboxOpen} onOpenChange={setInboxOpen} chart={chart} />
+      <ScrapeDialog
+        open={scrapeOpen}
+        onOpenChange={setScrapeOpen}
+        sources={appState?.sources || []}
+        initialMode={scrapeMode}
+      />
+      <LinkScrapeDialog open={linkOpen} onOpenChange={setLinkOpen} />
     </div>
   )
 }

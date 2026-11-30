@@ -2,9 +2,9 @@ package store
 
 import "github.com/OOPQ/reelkeep/internal/model"
 
-func (s *Store) ensureUIDColumns() error {
+func ensureUIDColumns(q queryer) error {
 	alter := func(table, column, decl string) error {
-		rows, err := s.db.Query("PRAGMA table_info(" + table + ")")
+		rows, err := q.Query("PRAGMA table_info(" + table + ")")
 		if err != nil {
 			return err
 		}
@@ -20,7 +20,7 @@ func (s *Store) ensureUIDColumns() error {
 		}
 		rows.Close()
 		if !has {
-			_, err = s.db.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + decl)
+			_, err = q.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + decl)
 		}
 		return err
 	}

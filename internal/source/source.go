@@ -230,6 +230,7 @@ func NewRegistry(configPath string) (*Registry, error) {
 			File:          m.File,
 			Enabled:       enabled,
 			Order:         order,
+			Origin:        "builtin",
 			Capabilities:  caps,
 			SiteURL:       m.SiteURL,
 			PageSize:      m.PageSize,
@@ -292,6 +293,13 @@ func (r *Registry) AddList(id string, ls ListSource) {
 	r.listDyn[strings.ToLower(id)] = ls
 }
 
+// RemoveList 移除运行时列表源（禁用/删除源时使用）。
+func (r *Registry) RemoveList(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.listDyn, strings.ToLower(id))
+}
+
 // GetList 按 id 取列表源；没有 v2 实现时，把已启用的旧源包装成 LegacyList。
 func (r *Registry) GetList(id string) (ListSource, bool) {
 	r.mu.RLock()
@@ -334,15 +342,32 @@ func (r *Registry) GetList(id string) (ListSource, bool) {
 	return nil, false
 }
 
-// ListSources 返回可作为 v2 列表源使用的已启用源。
-// 现阶段主要是把旧源包装成 LegacyList；后续 ytdlp-list/rule-list 会走 RegisterList。
+// ListSources 返回所有可作为榜单/列表使用的已启用源。
+// 配置清单里的内置源和运行时导入的源走同一套判定，避免只有某种 runtime
+// 能出现在榜单目录里。同 id 的导入源覆盖内置清单。
 func (r *Registry) ListSources() []ListSourceInfo {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	out := make([]ListSourceInfo, 0, len(r.manifests)+len(r.listCtors)+len(r.listDyn))
-	seen := make(map[string]bool, len(r.manifests))
+	out := make([]ListSourceInfo, 0, len(r.manifests)+len(r.extra)+len(r.listCtors)+len(r.listDyn))
+	seen := make(map[string]bool, len(r.manifests)+len(r.extra))
+
+	// 导入源覆盖同名内置清单，和 Enabled() 的合并规则保持一致。
+	imported := make(map[string]Manifest, len(r.extra))
+	for _, m := range r.extra {
+		imported[m.Key] = m
+	}
+	all := make([]Manifest, 0, len(r.manifests)+len(r.extra))
 	for _, m := range r.manifests {
-		if !m.Enabled || !contains(m.Capabilities, "scrape") || (len(m.Ranks) == 0 && m.ListURL == "") {
+		if _, ok := imported[m.Key]; ok {
+			continue
+		}
+		all = append(all, m)
+	}
+	all = append(all, r.extra...)
+
+	for _, m := range all {
+		if !m.Enabled || m.Deprecated || !contains(m.Capabilities, "scrape") ||
+			(len(m.Ranks) == 0 && m.ListURL == "") {
 			continue
 		}
 		provider := m.Provider
@@ -351,11 +376,32 @@ func (r *Registry) ListSources() []ListSourceInfo {
 		}
 		tier := m.Tier
 		if tier == "" {
-			tier = "legacy"
+			if m.Origin == "imported" {
+				tier = "imported"
+			} else if m.Origin == "builtin" {
+				tier = "builtin"
+			} else {
+				tier = "legacy"
+			}
+		}
+		origin := m.Origin
+		if origin == "" {
+			origin = "builtin"
+		}
+		if _, ok := r.listDyn[m.Key]; ok {
+			if m.Origin == "imported" {
+				origin = "imported"
+				if tier == "legacy" {
+					tier = "imported"
+				}
+			} else {
+				origin = "builtin"
+				tier = "builtin"
+			}
 		}
 		seen[m.Key] = true
 		out = append(out, ListSourceInfo{
-			Key: m.Key, Name: m.Name, Provider: provider, Tier: tier,
+			Key: m.Key, Name: m.Name, Provider: provider, Tier: tier, Origin: origin,
 			Replacement: m.Replacement, Deprecated: m.Deprecated,
 			Capabilities: append([]string{}, m.Capabilities...), Ranks: m.Ranks, ListURL: m.ListURL,
 		})
@@ -370,7 +416,7 @@ func (r *Registry) ListSources() []ListSourceInfo {
 		}
 		seen[key] = true
 		out = append(out, ListSourceInfo{
-			Key: key, Name: key, Provider: ls.Provider(), Tier: "builtin",
+			Key: key, Name: key, Provider: ls.Provider(), Tier: "builtin", Origin: "builtin",
 			Capabilities: append([]string{}, ls.Capabilities()...),
 		})
 	}
@@ -378,10 +424,27 @@ func (r *Registry) ListSources() []ListSourceInfo {
 		if seen[key] {
 			continue
 		}
-		out = append(out, ListSourceInfo{
-			Key: key, Name: key, Provider: ls.Provider(), Tier: "builtin",
+		info := ListSourceInfo{
+			Key: key, Name: key, Provider: ls.Provider(), Tier: "builtin", Origin: "imported",
 			Capabilities: append([]string{}, ls.Capabilities()...),
-		})
+		}
+		if m, ok := imported[key]; ok {
+			info.Name = m.Name
+			info.Provider = m.Provider
+			info.Ranks = m.Ranks
+			info.Replacement = m.Replacement
+			info.Deprecated = m.Deprecated
+			if m.Origin == "builtin" {
+				info.Origin = "builtin"
+				info.Tier = "builtin"
+			} else if m.Tier != "" {
+				info.Tier = m.Tier
+			}
+			if info.Provider == "" {
+				info.Provider = m.Key
+			}
+		}
+		out = append(out, info)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out

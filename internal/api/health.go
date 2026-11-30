@@ -81,7 +81,7 @@ func (s *Server) handleHealthScan(w http.ResponseWriter, r *http.Request) {
 		Czkawka bool `json:"czkawka"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		bad(w, "invalid json")
+		badJSON(w)
 		return
 	}
 	s.mu.RLock()
@@ -246,6 +246,10 @@ func (s *Server) handleHealthScan(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	s.healthMu.Lock()
+	s.healthReport = &report
+	s.healthMu.Unlock()
+	s.invalidateStorageOverview()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "report": report})
 }
 
@@ -266,7 +270,7 @@ func (s *Server) handleHealthRefresh(w http.ResponseWriter, r *http.Request) {
 		Tokens []string `json:"tokens"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		bad(w, "invalid json")
+		badJSON(w)
 		return
 	}
 	if len(body.Tokens) == 0 {

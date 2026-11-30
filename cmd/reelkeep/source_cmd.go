@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OOPQ/reelkeep/internal/builtinsources"
 	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/rule"
@@ -66,6 +67,9 @@ func openManager() *rule.Manager {
 		reg = source.EmptyRegistry()
 	}
 	m := rule.NewManager(config.ImportedSourcesDir(), reg)
+	if err := m.SetBuiltins(builtinsources.Packages()); err != nil {
+		fmt.Fprintln(os.Stderr, "内置解析器加载失败:", err)
+	}
 	for _, e := range m.LoadAll() {
 		fmt.Fprintln(os.Stderr, "警告:", e)
 	}
@@ -91,7 +95,12 @@ func cmdSourceInstall(args []string) int {
 	}
 	m := openManager()
 	m.SetProxy(*proxy)
-	p, err := m.Import(data, *overwrite)
+	var p *rule.Package
+	if strings.HasSuffix(strings.ToLower(file), ".rkx") || (len(data) >= 2 && data[0] == 'P' && data[1] == 'K') {
+		p, err = m.ImportBundle(data, *overwrite)
+	} else {
+		p, err = m.Import(data, *overwrite)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "✗ 安装失败:", err)
 		return 1

@@ -2,6 +2,7 @@
 package cover
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -11,7 +12,22 @@ import (
 	"path/filepath"
 
 	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
 )
+
+// Normalize decodes a downloaded cover and writes a JPEG. Keeping all covers
+// as JPEG avoids serving WebP bytes with an image/jpeg content type.
+func Normalize(raw []byte) ([]byte, error) {
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 88}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
 
 // MakeThumb 生成缩略图；源图解码失败时返回错误（调用方忽略即可）。
 func MakeThumb(src, dst string, width int) error {

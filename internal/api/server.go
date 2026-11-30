@@ -29,46 +29,12 @@ import (
 // APIVersion 与旧版 /api/state 的 api 字段保持一致：前端靠它识别「后台还是旧进程」。
 const APIVersion = 4
 
-// LogEntry 是一条界面日志。
-type LogEntry struct {
-	Time    string `json:"time"`
-	Kind    string `json:"kind"`
-	Message string `json:"message"`
-}
-
-// Log 是最近 200 条内存日志。
-type Log struct {
-	mu      sync.Mutex
-	entries []LogEntry
-}
-
-// Add 追加一条日志。
-func (l *Log) Add(kind, msg string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.entries = append(l.entries, LogEntry{Time: time.Now().Format("15:04:05"), Kind: kind, Message: msg})
-	if len(l.entries) > 200 {
-		l.entries = append([]LogEntry(nil), l.entries[len(l.entries)-200:]...)
-	}
-}
-
-// Last 取最近 n 条。
-func (l *Log) Last(n int) []LogEntry {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if n <= 0 || n > len(l.entries) {
-		n = len(l.entries)
-	}
-	out := make([]LogEntry, n)
-	copy(out, l.entries[len(l.entries)-n:])
-	return out
-}
-
 // SlowReq 是慢请求记录。
 type SlowReq struct {
-	T    string `json:"t"`
-	Path string `json:"path"`
-	Ms   int64  `json:"ms"`
+	T         string `json:"t"`
+	Path      string `json:"path"`
+	Ms        int64  `json:"ms"`
+	RequestID string `json:"requestId,omitempty"`
 }
 
 // Metrics 是接口耗时指标（单机场景，内存里够用）。
@@ -83,7 +49,7 @@ type Metrics struct {
 	clientWarns  int64
 }
 
-func (m *Metrics) record(path string, ms int64) {
+func (m *Metrics) record(path string, ms int64, requestID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.total++
@@ -92,10 +58,25 @@ func (m *Metrics) record(path string, ms int64) {
 		m.maxMs, m.maxPath = ms, path
 	}
 	if ms >= 800 {
-		m.slow = append([]SlowReq{{T: time.Now().Format("15:04:05"), Path: path, Ms: ms}}, m.slow...)
+		m.slow = append([]SlowReq{{T: time.Now().Format("15:04:05"), Path: path, Ms: ms, RequestID: requestID}}, m.slow...)
 		if len(m.slow) > 20 {
 			m.slow = m.slow[:20]
 		}
+	}
+}
+
+func (m *Metrics) recordClientError(level, msg, url, requestID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if level == "warn" || level == "warning" {
+		m.clientWarns++
+		return
+	}
+	m.clientErrors = append([]any{map[string]any{
+		"t": time.Now().Format("15:04:05"), "msg": msg, "url": url, "requestId": requestID,
+	}}, m.clientErrors...)
+	if len(m.clientErrors) > 50 {
+		m.clientErrors = m.clientErrors[:50]
 	}
 }
 
@@ -137,24 +118,34 @@ type Server struct {
 	settings config.Settings
 	ytdlp    *ytdlp.Client
 	ytMu     sync.Mutex
+	tools    *toolState
 	version  string
 	assets   fs.FS // dist 目录
 	started  time.Time
 
-	mu           sync.RWMutex
-	rows         []model.Row
-	index        scan.Index
-	deleted      map[string]model.DeletedToken
-	rev          int64
-	rowsRev      int64
-	coverMissing int
-	coverWake    chan struct{}
-	coverCancel  context.CancelFunc
-	coverMu      sync.Mutex
-	coverHosts   map[string]*coverCircuit
-	uids         sync.Map // token -> uid，用于封面/缩略图按 uid 命名
-	mediaPort    int
-	coverPort    int
+	mu              sync.RWMutex
+	rows            []model.Row
+	index           scan.Index
+	deleted         map[string]model.DeletedToken
+	rev             int64
+	rowsRev         int64
+	coverRev        int64
+	previewRev      int64
+	coverMissing    int
+	coverWake       chan struct{}
+	coverCancel     context.CancelFunc
+	coverMu         sync.Mutex
+	coverHosts      map[string]*coverCircuit
+	previewWake     chan struct{}
+	previewCancel   context.CancelFunc
+	transcodeMu     sync.Mutex
+	transcode       *transcodeJob
+	transcodeCancel context.CancelFunc
+	chartJobMu      sync.Mutex
+	chartJob        *chartJob
+	uids            sync.Map // token -> uid，用于封面/缩略图按 uid 命名
+	mediaPort       int
+	coverPort       int
 
 	scanMu   sync.Mutex
 	cfgMu    sync.Mutex // 串行化设置保存，避免两次保存互相覆盖
@@ -179,12 +170,19 @@ type Server struct {
 	snapMu   sync.Mutex
 	snapJobs map[string]*snapshotJob
 
+	healthMu     sync.Mutex
+	healthReport *healthReport
+	overviewMu   sync.Mutex
+	overviewAt   time.Time
+	overview     *storageOverview
+
 	// 测试用：替换封面下载（默认走 fetchImage 的网络实现）
 	imageFetch func(string) ([]byte, error)
 
 	desktop      bool
 	win          WindowController
 	picker       func() (string, error)
+	filePicker   func() (string, error)
 	loginWin     func(id, loginURL string) error
 	loginCapture func(id string) (string, error)
 }
@@ -230,10 +228,12 @@ func New(paths config.Paths, st *store.Store, reg *source.Registry, mgr SourceMa
 		started:       time.Now(),
 		logbuf:        &Log{},
 		metrics:       &Metrics{},
+		tools:         newToolState(),
 		deleted:       map[string]model.DeletedToken{},
 		snapJobs:      map[string]*snapshotJob{},
 		dedupeIgnores: map[string]bool{},
 		coverWake:     make(chan struct{}, 1),
+		previewWake:   make(chan struct{}, 1),
 	}
 }
 
@@ -247,6 +247,7 @@ func (s *Server) SetAssetPorts(mediaPort, coverPort int) {
 // MediaHandler 只承载视频流，独立端口/源，避免封面慢请求占满连接池。
 func (s *Server) MediaHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /media/stream/", s.handleStream)
 	mux.HandleFunc("GET /media/", s.handleMedia)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -269,6 +270,13 @@ func (s *Server) Port() int { return s.port }
 
 // Log 暴露日志缓冲区。
 func (s *Server) LogBuffer() *Log { return s.logbuf }
+
+// SetLogFile 让结构化日志同时追加到项目日志文件。
+func (s *Server) SetLogFile(path string) {
+	if s.logbuf != nil {
+		s.logbuf.SetFile(path)
+	}
+}
 
 func randomKey() string {
 	b := make([]byte, 16)
@@ -689,16 +697,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/chart-catalog/discover", s.handleChartDiscover)
 	mux.HandleFunc("POST /api/charts", s.handleChartCreate)
 	mux.HandleFunc("POST /api/charts/{id}/fetch", s.handleChartFetch)
+	mux.HandleFunc("POST /api/charts/{id}/stage", s.handleChartImport)
 	mux.HandleFunc("POST /api/charts/{id}/import", s.handleChartImport)
 	mux.HandleFunc("POST /api/charts/{id}/toggle", s.handleChartToggle)
+	mux.HandleFunc("POST /api/charts/{id}/favorite", s.handleChartFavorite)
 	mux.HandleFunc("POST /api/charts/{id}/rename", s.handleChartRename)
 	mux.HandleFunc("POST /api/charts/{id}/clear", s.handleChartClear)
 	mux.HandleFunc("DELETE /api/charts/{id}", s.handleChartDelete)
 	mux.HandleFunc("POST /api/charts/{id}/inbox", s.handleChartInbox)
+	mux.HandleFunc("GET /api/charts/{id}/inbox-status", s.handleChartInboxStatus)
 	mux.HandleFunc("GET /api/charts/{id}/latest", s.handleChartLatest)
 	mux.HandleFunc("GET /api/charts/{id}/snapshots", s.handleChartSnapshots)
 	mux.HandleFunc("GET /api/charts/{id}/diff", s.handleChartDiff)
 	mux.HandleFunc("GET /api/state", s.handleState)
+	mux.HandleFunc("GET /api/tasks", s.handleTasks)
+	mux.HandleFunc("GET /api/tasks/events", s.handleTaskEvents)
 	mux.HandleFunc("GET /api/rows", s.handleRows)
 	mux.HandleFunc("GET /api/rows/tokens", s.handleRowTokens)
 	mux.HandleFunc("GET /api/invalid-files", s.handleInvalidFiles)
@@ -706,9 +719,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/cache/clear", s.handleCacheClear)
 	mux.HandleFunc("GET /api/update", s.handleUpdate)
 	mux.HandleFunc("POST /api/update/apply", s.handleUpdateApply)
+	mux.HandleFunc("GET /api/update/status", s.handleUpdateStatus)
+	mux.HandleFunc("POST /api/update/rollback", s.handleUpdateRollback)
 	mux.HandleFunc("GET /api/desktop", s.handleDesktop)
 	mux.HandleFunc("POST /api/desktop/window", s.handleDesktopWindow)
 	mux.HandleFunc("POST /api/desktop/pick-folder", s.handlePickFolder)
+	mux.HandleFunc("POST /api/desktop/pick-file", s.handlePickFile)
 	mux.HandleFunc("POST /api/desktop/login", s.handleDesktopLogin)
 	mux.HandleFunc("POST /api/desktop/login/capture", s.handleDesktopLoginCapture)
 	mux.HandleFunc("GET /api/projects", s.handleProjects)
@@ -716,6 +732,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/project", s.handleProject)
 	mux.HandleFunc("GET /api/export", s.handleExport)
 	mux.HandleFunc("GET /api/cover", s.handleCover)
+	mux.HandleFunc("GET /api/preview", s.handlePreview)
+	mux.HandleFunc("POST /api/preview/ensure", s.handlePreviewEnsure)
+	mux.HandleFunc("GET /api/preview/status", s.handlePreviewStatus)
+	mux.HandleFunc("GET /api/maintenance/transcode/presets", s.handleTranscodePresets)
+	mux.HandleFunc("GET /api/maintenance/transcode/status", s.handleTranscodeStatus)
+	mux.HandleFunc("GET /api/maintenance/transcode/jobs", s.handleTranscodeJobs)
+	mux.HandleFunc("GET /api/maintenance/transcode/candidates", s.handleTranscodeCandidates)
+	mux.HandleFunc("GET /api/maintenance/transcode/candidates/{token}", s.handleTranscodeCandidateDetail)
+	mux.HandleFunc("GET /api/maintenance/transcode/estimate", s.handleTranscodeEstimate)
+	mux.HandleFunc("POST /api/maintenance/transcode/estimate", s.handleTranscodeEstimateBatch)
+	mux.HandleFunc("POST /api/maintenance/transcode/jobs/{id}/restore", s.handleTranscodeRestore)
+	mux.HandleFunc("POST /api/maintenance/transcode/jobs/{id}/purge", s.handleTranscodePurge)
+	mux.HandleFunc("POST /api/maintenance/transcode/cleanup", s.handleTranscodeCleanup)
+	mux.HandleFunc("POST /api/maintenance/transcode", s.handleTranscodeStart)
+	mux.HandleFunc("POST /api/maintenance/transcode/cancel", s.handleTranscodeCancel)
 	mux.HandleFunc("GET /api/logo", s.handleLogo)
 	mux.HandleFunc("GET /api/deleted", s.handleDeleted)
 	mux.HandleFunc("GET /api/collections", s.handleCollections)
@@ -737,7 +768,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/project/open", s.handleProjectOpen)
 	mux.HandleFunc("GET /api/download", s.handleDownloadInfo)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
-	mux.HandleFunc("GET /api/diagnostics/scrape", s.handleDiagnostics)
+	mux.HandleFunc("GET /api/diagnostics/scrape", s.handleScrapeDiagnostics)
 	mux.HandleFunc("GET /api/diagnostics/scrape/file", s.handleDiagnosticsFile)
 
 	// 写操作
@@ -750,6 +781,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/scan", s.handleScan)
 	mux.HandleFunc("POST /api/config", s.handleConfig)
 	mux.HandleFunc("GET /api/dedupe", s.handleDedupe)
+	mux.HandleFunc("GET /api/dedupe/status", s.handleDedupeStatus)
 	mux.HandleFunc("POST /api/dedupe/scan", s.handleDedupeScan)
 	mux.HandleFunc("POST /api/dedupe/cancel", s.handleDedupeCancel)
 	mux.HandleFunc("POST /api/dedupe/ignore", s.handleDedupeIgnore)
@@ -758,6 +790,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ffmpeg/install", s.handleFFmpegInstall)
 	mux.HandleFunc("GET /api/ytdlp", s.handleYtDlpStatus)
 	mux.HandleFunc("POST /api/ytdlp/install", s.handleYtDlpInstall)
+	mux.HandleFunc("GET /api/tools/status", s.handleToolsStatus)
+	mux.HandleFunc("POST /api/tools/install", s.handleToolsInstall)
+	mux.HandleFunc("POST /api/tools/cancel", s.handleToolsCancel)
+	mux.HandleFunc("POST /api/tools/select", s.handleToolPick)
 	mux.HandleFunc("POST /api/collections", s.handleCollectionsWrite)
 	mux.HandleFunc("POST /api/log", s.handleClientLog)
 
@@ -771,8 +807,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sources/package", s.handleSourcePackage)
 	mux.HandleFunc("POST /api/sources/import", s.handleSourceImport)
 	mux.HandleFunc("POST /api/sources/import-zip", s.handleSourceZipImport)
+	mux.HandleFunc("POST /api/sources/import-rkx", s.handleSourceBundleImport)
 	mux.HandleFunc("POST /api/sources/enable", s.handleSourceEnable)
 	mux.HandleFunc("POST /api/sources/remove", s.handleSourceRemove)
+	mux.HandleFunc("POST /api/sources/restore", s.handleSourceRestore)
+	mux.HandleFunc("GET /api/sources/versions", s.handleSourceVersions)
+	mux.HandleFunc("POST /api/sources/rollback", s.handleSourceRollback)
 	mux.HandleFunc("GET /api/sources/export", s.handleSourceExport)
 	mux.HandleFunc("POST /api/sources/test", s.handleSourceTest)
 	mux.HandleFunc("POST /api/sources/test-all", s.handleSourceTestAll)
@@ -781,6 +821,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/sources/auth/clear", s.handleSourceAuthClear)
 	mux.HandleFunc("POST /api/sources/auth/test", s.handleSourceAuthTest)
 	mux.HandleFunc("POST /api/scrape", s.handleScrape)
+	mux.HandleFunc("GET /api/inbox", s.handleInbox)
+	mux.HandleFunc("GET /api/inbox/summary", s.handleInboxSummary)
+	mux.HandleFunc("GET /api/inbox/chart-counts", s.handleInboxChartCounts)
+	mux.HandleFunc("POST /api/inbox/apply", s.handleInboxApply)
+	mux.HandleFunc("POST /api/inbox/status", s.handleInboxStatus)
+	mux.HandleFunc("DELETE /api/inbox/items", s.handleInboxDelete)
 	mux.HandleFunc("POST /api/linkgrabber/preview", s.handleLinkPreview)
 	mux.HandleFunc("GET /api/linkgrabber", s.handleLinkCandidates)
 	mux.HandleFunc("POST /api/linkgrabber/status", s.handleLinkCandidateStatus)
@@ -812,6 +858,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("POST /api/health/scan", s.handleHealthScan)
 	mux.HandleFunc("POST /api/health/refresh", s.handleHealthRefresh)
+	mux.HandleFunc("GET /api/maintenance/audit", s.handleMaintenanceAudit)
+	mux.HandleFunc("GET /api/maintenance/overview", s.handleMaintenanceOverview)
+	mux.HandleFunc("GET /api/logs", s.handleLogs)
+	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
+	mux.HandleFunc("GET /api/diagnostics/export", s.handleDiagnosticsExport)
 	mux.HandleFunc("GET /api/backups", s.handleBackupList)
 	mux.HandleFunc("POST /api/backup", s.handleBackupCreate)
 	mux.HandleFunc("POST /api/backup/restore", s.handleBackupRestore)
@@ -821,7 +872,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ui-prefs", s.handleUIPrefsSet)
 	mux.HandleFunc("GET /", s.handleSPA)
 
-	return s.withGuard(s.withMetrics(mux))
+	return s.withRequestID(s.withGuard(s.withMetrics(mux)))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -829,18 +880,33 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	root := s.paths.Root
 	ver := s.version
 	s.mu.RUnlock()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": ver, "project": root})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "version": ver, "project": root, "schemaVersion": store.CurrentSchemaVersion(),
+	})
 }
 
 func (s *Server) withMetrics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		defer func() {
+			requestID := w.Header().Get("X-Request-Id")
 			if rec := recover(); rec != nil {
-				s.logbuf.Add("error", fmt.Sprintf("%s %s panic: %v", r.Method, r.URL.Path, rec))
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "internal"})
+				s.logbuf.AddEntry(LogEntry{
+					Level: "error", Kind: "panic", RequestID: requestID,
+					Message: fmt.Sprintf("%s %s panic: %v", r.Method, r.URL.Path, rec),
+					Fields:  map[string]any{"method": r.Method, "path": r.URL.Path},
+				})
+				internalError(w, "internal")
 			}
-			s.metrics.record(r.Method+" "+r.URL.Path, time.Since(start).Milliseconds())
+			ms := time.Since(start).Milliseconds()
+			s.metrics.record(r.Method+" "+r.URL.Path, ms, requestID)
+			if ms >= 800 {
+				s.logbuf.AddEntry(LogEntry{
+					Level: "warn", Kind: "slow", RequestID: requestID,
+					Message: fmt.Sprintf("慢请求 %s %s %dms", r.Method, r.URL.Path, ms),
+					Fields:  map[string]any{"method": r.Method, "path": r.URL.Path, "ms": ms},
+				})
+			}
 		}()
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(w, r)
@@ -856,10 +922,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func bad(w http.ResponseWriter, msg string) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": msg})
-}
-
 func (s *Server) handleNotYet(msg string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		bad(w, msg)
@@ -873,5 +935,18 @@ func (s *Server) Bump(rowsChanged bool) {
 	if rowsChanged {
 		s.rowsRev++
 	}
+	s.mu.Unlock()
+}
+
+// BumpCover invalidates browser cover URLs without forcing a full row refresh.
+func (s *Server) BumpCover() {
+	s.mu.Lock()
+	s.coverRev++
+	s.mu.Unlock()
+}
+
+func (s *Server) BumpPreview() {
+	s.mu.Lock()
+	s.previewRev++
 	s.mu.Unlock()
 }

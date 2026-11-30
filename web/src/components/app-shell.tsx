@@ -1,12 +1,11 @@
 import * as React from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
+  Activity,
   BarChart3,
   CircleHelp,
-  Globe2,
   Download,
   FolderOpen,
-  HeartPulse,
   History,
   Inbox,
   Layers,
@@ -14,45 +13,56 @@ import {
   Library,
   PanelLeftClose,
   PanelLeftOpen,
-  Plug,
   Search,
   RefreshCw,
-  ScanSearch,
   Settings,
   Sun,
   Moon,
   Trash2,
+  Wrench,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAppState } from '@/features/use-app-state'
 import { useUiStore } from '@/store/ui'
 import type { DownloadItem, MediaConfig, Row } from '@/types'
 import { useLibraryActions } from '@/features/library/use-library-actions'
-import { PreviewDialog } from '@/features/library/preview-dialog'
 import { PreviewProvider, usePreview } from '@/features/preview/preview-provider'
 import { playDownloadChime } from '@/lib/sound'
 import { cn, formatCount, projectNameFromRoot, setCoverBase } from '@/lib/utils'
 import { toast } from 'sonner'
 import { IconButton } from '@/components/ui/icon-button'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { ShortcutHelp } from '@/components/shortcut-help'
 import { CommandPalette } from '@/components/command-palette'
 import { TitleBar } from '@/components/title-bar'
 import { ProjectSwitcher } from '@/components/project-switcher'
+import { TaskCenter } from '@/components/task-center'
+import { ToolSetupBanner } from '@/features/tools/tool-status'
+
+const PreviewDialog = React.lazy(() => import('@/features/library/preview-dialog').then(m => ({ default: m.PreviewDialog })))
+
+function RouteFallback() {
+  return (
+    <div className="space-y-3 p-4">
+      <Skeleton className="h-8 w-52" />
+      <Skeleton className="h-[220px] rounded-xl" />
+      <Skeleton className="h-[160px] rounded-xl" />
+    </div>
+  )
+}
 
 const NAV = [
   { to: '/', label: '媒体库', icon: Library, key: 'library' },
   { to: '/history', label: '历史', icon: History, key: 'history' },
   { to: '/queue', label: '下载队列', icon: Download, key: 'queue' },
   { to: '/charts', label: '榜单', icon: BarChart3, key: 'charts' },
-  { to: '/platforms', label: '平台', icon: Globe2, key: 'platforms' },
-  { to: '/inbox', label: '收件箱', icon: Inbox, key: 'inbox' },
+  { to: '/inbox', label: '待入库', icon: Inbox, key: 'inbox' },
   { to: '/collections', label: '合集', icon: Layers, key: 'collections' },
   { to: '/tags', label: '标签', icon: Tags, key: 'tags' },
-  { to: '/dedupe', label: '查重', icon: ScanSearch, key: 'dedupe' },
-  { to: '/health', label: '体检', icon: HeartPulse, key: 'health' },
+  { to: '/maintenance', label: '维护', icon: Wrench, key: 'maintenance' },
+  { to: '/diagnostics', label: '诊断', icon: Activity, key: 'diagnostics' },
   { to: '/bin', label: '回收站', icon: Trash2, key: 'bin' },
-  { to: '/sources', label: '源管理', icon: Plug, key: 'sources' },
   { to: '/settings', label: '设置', icon: Settings, key: 'settings' },
 ] as const
 
@@ -61,14 +71,12 @@ const PAGE_META: Record<string, { kicker: string; title: string }> = {
   '/history': { kicker: 'HISTORY', title: '浏览历史' },
   '/queue': { kicker: 'QUEUE', title: '下载队列' },
   '/charts': { kicker: 'CHARTS', title: '热门榜单' },
-  '/platforms': { kicker: 'PLATFORMS', title: '平台管理' },
-  '/inbox': { kicker: 'INBOX', title: '链接收件箱' },
+  '/inbox': { kicker: 'INBOX', title: '待入库' },
   '/collections': { kicker: 'COLLECTIONS', title: '合集' },
   '/tags': { kicker: 'TAGS', title: '标签' },
-  '/dedupe': { kicker: 'DEDUPE', title: '查重' },
-  '/health': { kicker: 'HEALTH', title: '媒体体检' },
+  '/maintenance': { kicker: 'MAINTENANCE', title: '维护中心' },
+  '/diagnostics': { kicker: 'DIAGNOSTICS', title: '诊断' },
   '/bin': { kicker: 'RECYCLE', title: '回收站' },
-  '/sources': { kicker: 'SOURCES', title: '源管理' },
   '/settings': { kicker: 'SETTINGS', title: '设置' },
 }
 
@@ -112,7 +120,6 @@ function Sidebar() {
   const theme = useUiStore(s => s.theme)
   const setTheme = useUiStore(s => s.setTheme)
   const { data } = useAppState()
-  const navigate = useNavigate()
   const stats = data?.stats
   const [projectOpen, setProjectOpen] = React.useState(false)
   const projectName = projectNameFromRoot((data?.project as { root?: string } | undefined)?.root)
@@ -134,14 +141,14 @@ function Sidebar() {
 
       <div className={cn('mt-4 px-2 text-[10px] tracking-[.9px] text-[color:var(--subtle)]', collapsed && 'hidden')}>浏览</div>
       <nav className="mt-1 flex flex-col gap-0.5" aria-label="主菜单">
-        {NAV.slice(0, 3).map(item => (
+        {NAV.slice(0, 5).map(item => (
           <SideLink key={item.key} item={item} collapsed={collapsed} count={counts[item.key]} />
         ))}
       </nav>
 
       <div className={cn('mt-4 px-2 text-[10px] tracking-[.9px] text-[color:var(--subtle)]', collapsed && 'hidden')}>管理</div>
       <nav className="mt-1 flex flex-col gap-0.5" aria-label="管理菜单">
-        {NAV.slice(3).map(item => (
+        {NAV.slice(5).map(item => (
           <SideLink key={item.key} item={item} collapsed={collapsed} count={counts[item.key]} />
         ))}
       </nav>
@@ -241,6 +248,7 @@ function Topbar({ onHelp, onCommand }: { onHelp: () => void; onCommand: () => vo
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        <TaskCenter />
         <span className="hidden items-center gap-1.5 rounded-full border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-1 text-[9.5px] text-[color:var(--subtle)] sm:flex">
           <span className={cn('size-1.5 rounded-full', data?.ok ? 'bg-[color:var(--success)]' : 'bg-[color:var(--danger)]')} />
           {data?.ok ? '在线' : '离线'}
@@ -294,20 +302,22 @@ function PreviewHost({
   const downloadItem = token ? downloadItems.find(item => item.token === token) : undefined
   if (!session || !token) return null
   return (
-    <PreviewDialog
-      rows={resolvedRows}
-      token={token}
-      autoplay={session.autoplay}
-      media={media}
-      downloadItem={downloadItem}
-      playerVolume={playerVolume}
-      playerMuted={playerMuted}
-      playerPlayMode={playerPlayMode}
-      onClose={close}
-      onNavigate={navigate}
-      onFav={onFav}
-      onRemoveRow={removeRow}
-    />
+    <React.Suspense fallback={null}>
+      <PreviewDialog
+        rows={resolvedRows}
+        token={token}
+        autoplay={session.autoplay}
+        media={media}
+        downloadItem={downloadItem}
+        playerVolume={playerVolume}
+        playerMuted={playerMuted}
+        playerPlayMode={playerPlayMode}
+        onClose={close}
+        onNavigate={navigate}
+        onFav={onFav}
+        onRemoveRow={removeRow}
+      />
+    </React.Suspense>
   )
 }
 
@@ -318,11 +328,26 @@ export function AppShell() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const actions = useLibraryActions()
+  const bumpCoverRev = useUiStore(s => s.bumpCoverRev)
+  const lastCoverRev = React.useRef<number | null>(null)
   const wasRunning = React.useRef(false)
   const lastResult = React.useRef('')
   const downloadWasRunning = React.useRef(false)
   const lastDownloadResult = React.useRef('')
   const lastDownloadCounts = React.useRef({ done: 0, failed: 0 })
+
+  React.useEffect(() => {
+    const next = data?.coverRev
+    if (typeof next !== 'number') return
+    if (lastCoverRev.current == null) {
+      lastCoverRev.current = next
+      return
+    }
+    if (next !== lastCoverRev.current) {
+      lastCoverRev.current = next
+      bumpCoverRev()
+    }
+  }, [data?.coverRev, bumpCoverRev])
 
   React.useEffect(() => {
     const d = data?.download
@@ -394,7 +419,7 @@ export function AppShell() {
     if (!wasRunning.current && !pending) return
     const p = job.progress
     if (!p || (p.phase !== 'done' && p.phase !== 'failed')) return
-    const key = `${p.at || ''}|${p.phase}|${p.added || 0}|${p.updated || 0}|${p.count || 0}`
+    const key = `${p.at || ''}|${p.phase}|${p.staged || 0}|${p.added || 0}|${p.updated || 0}|${p.count || 0}`
     if (key === lastResult.current) return
     if (pending && p.finishedAt && pendingAt && p.finishedAt < pendingAt - 3000) return
     lastResult.current = key
@@ -405,20 +430,23 @@ export function AppShell() {
       return
     }
     const title = p.kind === 'import' ? '导入完成' : '抓取完成'
-    const addedTokens = (p.addedTokens || []).filter(Boolean)
-    if (addedTokens.length) {
-      try { sessionStorage.setItem('pektino.batchTokens', JSON.stringify(addedTokens)); sessionStorage.setItem('pektino.batchAt', p.at || '') } catch { }
+    const staged = Number(p.staged) || 0
+    const failedLinks = Number(p.failed) || 0
+    const desc = [staged ? `待入库 ${staged} 条` : '', failedLinks ? `${failedLinks} 条链接失败` : ''].filter(Boolean).join(' · ')
+    if (p.kind !== 'import') {
+      void qc.invalidateQueries({ queryKey: ['inbox'] })
+      toast.success(title, {
+        description: desc || '没有新的待入库项',
+        duration: 7000,
+        action: staged ? { label: '去待入库', onClick: () => navigate('/inbox') } : undefined,
+      })
+      return
     }
-    // 列表和「翻页 token」一起刷新：新条目会先出现在列表里，
-    // 若 token 列表还停在抓取前，浮窗的总数、上一项/下一项都会对不上。
     void qc.invalidateQueries({ queryKey: ['library-rows'] })
     void qc.invalidateQueries({ queryKey: ['library-row-tokens'] })
-    const failedLinks = Number(p.failed) || 0
-    const desc = [p.count ? `本轮共处理 ${p.count} 条` : '', failedLinks ? `${failedLinks} 条链接失败` : ''].filter(Boolean).join(' · ')
     toast.success(`${title}：新增 ${p.added || 0}，更新 ${p.updated || 0}`, {
       description: desc || undefined,
       duration: 7000,
-      action: addedTokens.length ? { label: '查看新增', onClick: () => navigate('/?batch=1') } : undefined,
     })
   }, [data?.job, data?.job?.running, data?.job?.progress?.phase, data?.job?.progress?.at, qc, navigate])
 
@@ -432,8 +460,11 @@ export function AppShell() {
           <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
           <div className="flex min-w-0 flex-1 flex-col">
             <Topbar onHelp={() => setHelpOpen(true)} onCommand={() => setCommandOpen(true)} />
+            <ToolSetupBanner />
             <main data-scroll-root className="min-h-0 flex-1 overflow-auto">
-              <Outlet />
+              <React.Suspense fallback={<RouteFallback />}>
+                <Outlet />
+              </React.Suspense>
             </main>
           </div>
         </div>

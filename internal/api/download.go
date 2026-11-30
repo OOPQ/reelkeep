@@ -48,6 +48,9 @@ func (s *Server) ReloadRow(token string) {
 	if row.UID != "" {
 		s.uids.Store(row.Token, row.UID)
 	}
+	if row.Status == "done" && row.FilePath != "" {
+		s.EnqueuePreview(s.coverUID(row))
+	}
 }
 
 // handleDownloadAdd 把选中条目加入下载队列。
@@ -62,7 +65,7 @@ func (s *Server) handleDownloadAdd(w http.ResponseWriter, r *http.Request) {
 		Files  []int    `json:"files"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	if len(body.Tokens) == 0 {
@@ -176,7 +179,7 @@ func (s *Server) handleDownloadPause(w http.ResponseWriter, r *http.Request) {
 		Tokens []string `json:"tokens"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	n := s.dl.Pause(body.On, body.Tokens)
@@ -192,7 +195,7 @@ func (s *Server) handleDownloadCancel(w http.ResponseWriter, r *http.Request) {
 		Tokens []string `json:"tokens"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	n := s.dl.Cancel(body.Tokens)

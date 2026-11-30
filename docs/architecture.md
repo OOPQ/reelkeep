@@ -68,21 +68,23 @@ type DownloadResolver interface { Resolve(ctx, r) (DownloadSpec, error) }
 `Scrape` 用 `emit` 流式产出，而不是返回整片切片：列表→详情→入库可以重叠，也便于做增量。
 `DownloadResolver` 最终会替换旧版 `download.ps1` 里的 4 处 `if (source -eq 'qise')`。
 
-## 外部源包（P6）
+## 内置解析器与外部源（P6）
 
-内置源是 Go 代码；外部源是声明式 JSON，由 `internal/rule` 解释执行。两者都实现同一个 `Source` 接口，
-所以 API、下载器、前端不需要区分「内置还是导入」。
+内置站点解析器是 Go 代码：`internal/builtinsources` 直接构造 `rule.Package`，随二进制编译，不写入用户源目录。规则解释器仍在 `internal/rule` 内部执行。
 
+外部源是声明式 JSON，由 `internal/rule` 解释执行，作为高级扩展能力保留。两者都实现同一个 `Source` 接口，所以 API、下载器、前端不需要区分「内置还是外部」。
+
+- 内置源：`internal/builtinsources`，随版本发布；ID 不可被外部源覆盖
+- 外部源：`%APPDATA%\Reelkeep\sources\*.json`，可选导入，启用状态与最近运行结果写在 `sources.index.json`
 - 格式：`docs/schema/source.schema.json`（JSON Schema 2020-12）
 - 局部标准：CSS Selectors、RFC 9535 JSONPath、schema.org `VideoObject`、RFC 3986 占位符、RFC 8216 HLS
 - 安全边界：`baseUrl` + `hosts` 白名单、拒绝 `file:` 与内网地址、8MB/15s 上限、重定向逐跳校验
-- 加载：`%APPDATA%\Reelkeep\sources\*.json`，坏文件只影响自己；启用状态与最近运行结果写在 `sources.index.json`
-- 管理：`/api/sources`（列表/导入/启用/删除/导出/测试），界面在「源管理」页
+- 管理：`/api/sources`（列表/导入/启用/删除/导出/测试），界面在「内容源」页
 - 抓取：`/api/scrape` 起后台任务，结果按 token 合并进台账，每轮落 `data\diagnostics\scrape\<run>\`
 - 工具：`reelkeep source validate|test|install|list|remove|export`，支持离线 fixture 回放
-- Skill：`skills/reelkeep-source`，指导 LLM 从样本页生成源包
+- Skill：`skills/reelkeep-source`，指导 LLM 从样本页生成外部源包
 
-仓库自带 `sources/pektino.json`、`sources/hsex.json`、`sources/qise.json` 三个已验证的源包（外置，不随二进制自动加载）。
+仓库不再把内置源以 JSON 形式随运行时发放；`internal/rule/testdata/legacy` 只保留迁移校验样本。
 
 ## 登录与凭据
 
@@ -111,6 +113,68 @@ type DownloadResolver interface { Resolve(ctx, r) (DownloadSpec, error) }
 写操作 → 先写 DB，再更新内存行，rev/rowsRev 前进
 扫盘   → 只落真正变化的行（每 5 分钟或手动触发）
 ```
+
+## 任务读模型（P0）
+
+抓取、榜单、查重、转码、下载、工具安装各自有独立的执行器和内存状态。P0 没有把这些执行器合并，而是新增 `internal/task` 统一读模型：
+
+- `Task` 是请求时投影出来的快照，不是第二份状态
+- `/api/tasks` 是任务中心唯一数据源；`/api/state` 继续服务媒体库、侧边栏和完成通知
+- `active=1` 只返回 `queued/running`；默认额外返回最近 10 分钟结束的任务
+- `actions` 由后端描述（端点 + body），前端只负责渲染和执行，不再按 job 类型写死轮询与取消逻辑
+
+这样任务中心不会与真实 job 状态分叉，后续新增任务类型只需在 `internal/api/tasks.go` 增加一个投影函数。
+
+## Schema 迁移（P0）
+
+`internal/store/migrations.go` 是 schema 的唯一演进入口：
+
+- `schema_migrations(version, name, applied_at)` 记录已执行版本
+- 每个版本在独立事务中执行，失败回滚并阻止启动
+- 版本 1 是当前全量 schema 的幂等基线：新建库直接建全量，老库补齐历史缺列
+- 已发布版本只追加，不改写；新增字段/表必须新增版本
+- 数据修复（token 去重、UID 回填、旧收件箱迁移）保持幂等，在 schema 迁移之后执行，不绑定版本事务
+
+## 存储治理（P1）
+
+`/api/maintenance/overview` 把存储状态收敛成一个只读快照：
+
+- 媒体占用取现有扫盘索引，不重复 walk 媒体目录
+- 数据库、cache、snapshots、转码备份、数据库备份才按目录统计
+- 可释放空间 = 查重建议删除项 + 孤儿文件 + 7 天前转码备份
+- 封面/预览缓存可再生成，不算“可释放”，避免误导用户
+- 体检报告在进程内缓存最近一次，未体检时显示“尚未体检”
+- 概览缓存 10 秒，清理缓存/转码/备份后主动失效
+
+维护中心概览只做展示和跳转，真正的删除/恢复仍由查重、体检、转码面板执行。
+
+## 结构化日志与诊断（P1）
+
+- `LogEntry` 保留旧的 `time/kind/message`，追加 `at/level/requestId/fields`
+- 内存环形 500 条，同时追加 `data/logs/app.jsonl`（2MB 轮转）
+- 慢请求（≥800ms）写 warn 日志并记 requestId
+- 前端 `/api/log` 的错误进入指标和诊断
+- `GET /api/diagnostics` 汇总版本、schema、项目路径、数据库大小、活跃任务、指标和最近日志
+- `GET /api/diagnostics/export` 导出可分享的诊断 JSON（不含 Cookie/凭据）
+- `/diagnostics` 页只读，不提供远程上传
+
+## 更新签名与回滚（P1）
+
+- `SHA256SUMS.sig` 是 Ed25519 对 SHA256SUMS 原始字节的签名；公钥在构建时注入
+- 签名存在但校验失败：拒绝自动安装
+- 签名缺失：允许 SHA256-only，但 UI 标记未签名；`REELKEEP_REQUIRE_SIGNED_UPDATE=1` 时强制拒绝
+- 更新前创建 `pre-update-<版本>` 数据库备份，并写 `data/update-state.json`
+- NSIS 安装包缓存在 `$INSTDIR\updates`；回滚选低于当前版本的最高安装包
+- 回滚先 `backup.PrepareRestore`，重启时恢复更新前数据库，再启动旧安装包
+- 这是更新清单签名，不是 Windows 代码签名；SmartScreen 仍由 PFX/SignPath 负责
+
+## 前端拆包（P1）
+
+- App 路由全部 `React.lazy`；AppShell 的 Outlet 用 Suspense 包住
+- PreviewDialog 懒加载，避免媒体库首屏加载播放器
+- 任务中心优先用 `/api/tasks/events` SSE；EventSource 失败自动降级 5 秒轮询
+- charts 页拆为 list/filters/dialogs/entries/cover；preview 拆出 info panel/timeline，播放器状态仍集中在容器
+- 构建目标：主入口不再出现 500KB warning，页面各自成 chunk
 
 ## 下载器（P4）
 

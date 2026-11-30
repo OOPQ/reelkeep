@@ -75,6 +75,14 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 ```
 
 - `data.db` 是事实来源（SQLite WAL），`ledger.csv` 是导出快照；前 34 列与原版逐字段一致，`file_added_at`、`engine`、`origin`、`uid` 依次追加在末尾
+- 「维护 → 概览」提供存储治理闭环：可释放空间、查重/体检/压缩/备份占用和入口
+- 「诊断」页汇总版本、schema、请求指标、慢请求、结构化日志和前端错误，可导出诊断 JSON
+- 「体检」页提供只读的数据维护审计，检查待入库、下载、标签、合集、榜单和封面之间的跨表关联
+- 榜单快照自动保留每个榜单最近 100 次，并保留每日/每周锚点；旧快照在启动和抓取后自动清理
+- yt-dlp / FFmpeg 保持按需安装；缺少或有更新时可在设置页或页面顶部一键处理，并显示下载进度
+- 封面统一走 `cover_assets` 资产状态：待入库和媒体库使用同一份引用，支持 pending/ready/failed、版本化缓存和失败重试
+- 媒体库悬停播放 8 秒多段式静音预览（取影片多个阶段），按需生成，可在设置关闭
+- 播放器支持 0.5×–3× 倍速且保持音调；边下边播暂时关闭，下载完成后播放
 - 升级程序不动数据；换项目 = 换一个目录
 - 路径支持中文和空格；不要把项目放在 OneDrive / 坚果云 / 网络盘（SQLite WAL 可能损坏，启动时会警告）
 - 运行期控制面、视频流、封面分别监听独立 loopback 端口；媒体/封面慢请求不会占满列表和窗口控制的连接
@@ -82,15 +90,24 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 - Windows 自定义标题栏启用 WebView2 原生非客户区，关闭/最小化/最大化由系统窗口命中测试处理
 - 首次运行会读取旧版 `%APPDATA%\pektino\projects.json`，自动打开你原来的项目
 
-## 外部源包
+## 内置解析器与外部源
 
-除了内置 Go 适配器，还可以导入声明式源包（不需要重新编译）：
+内置站点解析器（Pektino、Hsex、Qise、Qise 单视频、Hanime1）现在是 `internal/builtinsources` 里的 Go 代码，随程序编译，不写入用户目录。外部源包仍可作为高级扩展导入：
 
-- 界面：**源管理** → 选择文件或粘贴 JSON → 「校验并导入」→ 启用 → 在「获取数据」里选它
-- 源包能力：HTML 列表 / JSON 接口 / schema.org `ItemList`、详情 CSS + JSON-LD、封面、HTTP/HLS 下载地址
+- 界面：**设置 → 内容源 → 导入** → 选择文件或粘贴 JSON → 「校验并导入」→ 启用 → 在「榜单 → 获取数据 → 按来源抓取」里选它
+- 外部源能力：HTML 列表 / JSON 接口 / schema.org `ItemList`、详情 CSS + JSON-LD、封面、HTTP/HLS 下载地址
 - 安装位置：`%APPDATA%\Reelkeep\sources\<id>.json`
-- 源管理里点 **JSON 图标**可以查看完整源包：`/api/sources` 只是列表摘要，后端加载的是这份完整 JSON；规则源由通用引擎执行，只有 `web` 是原生适配器
-- **登录 Cookie**：桌面端在源管理点「登录」→「应用内登录」，首次登录后关闭登录窗口会自动读取并保存 Cookie（含 HttpOnly）；已有凭据时点「读取 Cookie」覆盖。Web 端仍是手动粘贴
+- 设置 → 内容源里点 **JSON 图标**可以查看完整源包：`/api/sources` 只是列表摘要，后端加载的是这份完整 JSON
+- 内置源 ID 不能被外部源覆盖；旧版本遗留在用户目录里的内置 JSON 会被忽略，但不会自动删除
+
+### 原生 Extractor（.rkx）
+
+原生 Extractor 是实验能力，内置源不依赖它，源管理页默认不提供 `.rkx` 入口；需要时可通过 API/CLI 显式导入：
+
+- 源包：`source.json` + `extractor/<平台>/<二进制>`，打包为 `.rkx`；
+- 子进程通过 stdin/stdout JSON-RPC 通信，协议见 [docs/native-extractors.md](docs/native-extractors.md)；
+- 覆盖导入新版本即可热更新，主程序不重启；旧进程关闭，失败可用 `POST /api/sources/restore` 恢复上一版；
+- 原生 Extractor 是本机代码，导入前请确认来源；不做静默自动更新。
 
 ```powershell
 # 校验（一次列出所有问题）
@@ -118,6 +135,16 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 
 源管理正在向 v2 过渡：`GET /api/list-sources` 返回列表源摘要；旧源通过 `LegacyList` 继续作为列表源使用，后续详情/下载由 yt-dlp Provider 接管。新源只需产出 `provider/nativeID/pageURL`，不需要再实现详情和下载。`POST /api/scrape` 传 `listSource` 即可走「列表源 → Provider 详情 → 入库」；源管理页会显示旧版/已退役/建议替代，并可点击列表源直接抓 3 条测试。`sources.json` 的清单项支持 `listUrl` + `listLimit`，启动时会自动注册成 yt-dlp 列表源，不需要写 Go 代码。
 
+## 待入库
+
+榜单导入、列表抓取和链接解析不再直接写台账，而是先进入「待入库」：
+
+- 页面：`/inbox`；
+- 可以逐条或批量入库、忽略、删除；
+- 链接项没有完整行数据时先「解析」，解析结果仍回到待入库；
+- 入库后的条目才进入台账、下载队列和合集；
+- 旧 `/api/linkgrabber` 和 `/api/charts/{id}/import` 保留兼容，但语义已改为待入库。
+
 ## 榜单
 
 榜单是独立快照，不再直接覆盖 `items.rank`：
@@ -131,15 +158,18 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 - `POST /api/charts/{id}/import`
 - `POST /api/charts/{id}/inbox`
 
-榜单页支持启用/停用、产品级全量平台目录（yt-dlp 约 1300+ 站点，精选平台置顶；即使当前项目没有配置 TikTok 也能搜索并一键引入），并区分“榜单平台”和“仅单链接平台”；新增“平台”页管理已引入平台。、可搜索的榜单目录（Bilibili 分区 + 已配置 yt-dlp 列表）、在线发现 YouTube 频道、手动自定义 URL、分页、封面和单条入收件箱。Bilibili 使用公开排行榜 JSON API；`sources.json` 里有 `listUrl` 的源会生成 `ytdlp-<key>` 榜单（`kind=latest`）。详见 [docs/ranking-v3.md](docs/ranking-v3.md)。
+榜单页支持启用/停用、收藏与仅看收藏、产品级全量平台目录（yt-dlp 约 1300+ 站点，精选平台置顶；即使当前项目没有配置 TikTok 也能搜索并一键引入），并区分“榜单平台”和“仅单链接平台”；新增“平台”页管理已引入平台。、可搜索的榜单目录（Bilibili 分区 + 已配置 yt-dlp 列表）、手动自定义 URL、分页、封面预览、上一项/下一项和单条入收件箱。Bilibili 使用公开排行榜 JSON API；`sources.json` 里有 `listUrl` 的源会生成 `ytdlp-<key>` 榜单（`kind=latest`）。详见 [docs/ranking-v3.md](docs/ranking-v3.md)。
 
-仓库自带两个已验证的源包，可直接导入：
+内置源随程序发布，无需导入：
 
-| 文件 | 站点 | 下载 |
+| 源 | 站点 | 下载 |
 |---|---|---|
-| [sources/pektino.json](sources/pektino.json) | Pektino 周/月/总榜 | http（twimg 不带 Referer） |
-| [sources/hsex.json](sources/hsex.json) | hsex 最新 | HLS（需 ffmpeg；默认跟随系统代理） |
-| [sources/qise.json](sources/qise.json) | qise 视频区 | http 签名 mp4（登录后高清/会员） |
+| Pektino | 日/周/月/总榜 | http（twimg 不带 Referer） |
+| Hsex | 最新/最热/周/月榜 | HLS（需 ffmpeg；默认跟随系统代理） |
+| Qise / Qise 单视频 | 视频区 / 单视频 | http 签名 mp4（登录后高清/会员） |
+| Hanime1 | 最新/排行/分类 | http |
+
+外部源仍可用 `reelkeep source test/install` 或设置 → 内容源导入。
 
 ### 需要登录的源
 
@@ -147,7 +177,7 @@ qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账
 
 **桌面端（推荐）**
 
-1. 「源管理」→ 对应源 → 「登录」→「应用内登录」
+1. 「设置 → 内容源」→ 对应源 → 「登录」→「应用内登录」
 2. 在弹出的登录窗口里正常登录
 3. 关闭登录窗口：首次登录会自动读取并保存 Cookie（含 HttpOnly）
 4. 已保存过凭据时，重新登录后点「读取 Cookie」显式覆盖
@@ -160,7 +190,7 @@ qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账
 
 - 凭据保存在 `%APPDATA%\Reelkeep\secrets\<source>.json`，Windows 用 **DPAPI 加密**（绑定当前 Windows 账户）
 - 凭据不会写进源包，导出/分享源包时不会带出去
-- 旧版的 `qiseCookie` 配置项已移除；如果之前填过，请在「源管理 → 登录凭据」重新保存一次
+- 旧版的 `qiseCookie` 配置项已移除；如果之前填过，请在「设置 → 内容源 → 登录凭据」重新保存一次
 - 只复用你账号本来就有权限的内容，不绕过会员墙 / DRM
 
 ### 反爬与浏览器
@@ -174,7 +204,7 @@ qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账
   - `REELKEEP_BROWSER`：指定浏览器可执行文件；
   - `REELKEEP_BROWSER_DIR`：浏览器 profile 根目录（默认 `%LOCALAPPDATA%\Reelkeep\browser`）；
   - `REELKEEP_BROWSER_CDP`：连接外部 CDP 浏览器（Chromium 系反检测浏览器），不自己启动；Firefox 系的 Camoufox 不支持 CDP，需要单独的 sidecar 服务。
-- 源管理页会显示每个源的请求统计：`2xx / 拦截 / 挑战 / 失败`（进程内累计）。
+- 设置 → 内容源页会显示每个源的请求统计：`2xx / 拦截 / 挑战 / 失败`（进程内累计）。
 
 ### 格式与安全
 
@@ -265,10 +295,10 @@ qise 这类站点，高清/会员内容需要登录态。Reelkeep **不代填账
 
 ## 链接抓取与刷新地址
 
-- 粘贴任意视频页面或直链：「链接抓取」默认用 `web` 源；支持一次粘贴多条（每行一条，最多 50 条），会自动按站点匹配对应源
+- 粘贴任意视频页面或直链：在「榜单 → 获取数据 → 链接抓取」或「待入库 → 添加链接」中操作，默认用 `web` 源；支持一次粘贴多条（每行一条，最多 50 条），会自动按站点匹配对应源
   - 先「预览」再入库：预览只抓取详情，不写台账；显示标题、来源、时长、大小、清单条数，并标记已存在条目
   - 预览会探测媒体地址：在线状态、Content-Type、文件大小、是否支持 Range；需要登录的源会带已保存 Cookie
-  - 预览过的链接会进入「收件箱」并持久化；关掉页面不丢，可稍后确认、忽略或提交抓取
+  - 预览过的链接会进入「待入库」并持久化；关掉页面不丢，可稍后确认、忽略或提交解析
   - 启动时会把中断残留的「已提交」候选恢复为待确认；30 天前的已入库候选自动清理
   - 预览中已存在的链接默认不勾选；勾选后入库会按新抓取更新
   - 直链（mp4/m3u8）直接建条目；页面解析 `og:title/og:image/og:video`、`<video>/<source>`、JSON-LD
@@ -313,6 +343,7 @@ internal/store          SQLite：items / collections / deleted_tokens / audit_lo
 internal/scan           媒体目录 → 台账回填（与旧版判定逐条对齐）
 internal/dedupe         Czkawka CLI 封装：完全重复 / 相似封面 / 相似视频
 internal/source         源注册表（sources.json 控制启用/顺序/榜单）
+internal/builtinsources 内置站点解析器（Go 代码，随版本编译）
 internal/rule           外部源包：加载/校验、安全抓取、HTML/JSON 提取、RuleSource
 internal/identity       Provider 身份：provider/nativeID/token/UID 归一化
 internal/migrate        Token v2 迁移：dry-run/apply、别名、关系表闭环
@@ -323,9 +354,9 @@ internal/secrets        登录凭据（Windows DPAPI）
 internal/config         项目路径模型、settings、最近项目、导入源目录
 internal/jsonx          兼容 PowerShell 写出的 UTF-8 BOM JSON
 web/                    React 19 + Vite 8 前端（构建产物 go:embed 进二进制）
-configs/sources.json    内置源的启用/能力/榜单清单
+configs/sources.json    web/other 等非内置站点的启用/能力清单
 docs/schema/            源包 JSON Schema（2020-12）
-skills/reelkeep-source  指导 LLM 生成/校验/安装源包的 skill
+skills/reelkeep-source  指导 LLM 生成/校验/安装外部源包的 skill
 ```
 
 设计约束：
@@ -355,6 +386,8 @@ go vet ./...
 gofmt -l .
 
 cd web; pnpm install; pnpm build           # 重新构建前端（产物在 web/dist）
+cd web; pnpm test                          # 前端单元测试
+cd web; pnpm test:e2e                      # Playwright 关键路径 smoke（系统 Chrome）
 cd ..
 
 .\scripts\build.ps1                        # CLI + 桌面版
@@ -367,6 +400,8 @@ cd ..
 `deploy.ps1` 默认输出到 `D:\Reelkeep`（可用 `-Target` 改），会先关闭该目录下正在运行的桌面版，再覆盖 exe 和 `configs`，最后重新启动。**不要直接双击工作区里的 `reelkeep-desktop.exe`**：受控工作区可能给 exe 打上低完整性标签，Windows 会以低权限启动，导致写项目目录被拒绝、窗口无响应。
 
 构建脚本会把 `web/dist` 一起 embed；改了前端必须重新构建二进制。
+
+Playwright E2E 使用仓库内 `.tmp-e2e*` 隔离项目，只写入合成的 `sample.mp4`，不读取真实项目数据库、媒体或 Cookie；默认使用系统 Chrome，不额外下载浏览器。
 
 CI（`.github/workflows/ci.yml`）：Linux 跑测试；五个平台出 CLI；Windows 出桌面版 + NSIS 安装器；macOS 出 `.app/.dmg`；Linux 出 `.deb`（amd64/arm64）；配置 `WINDOWS_PFX_BASE64` 后自动签名；推 `v*` tag 自动发布 Release。
 

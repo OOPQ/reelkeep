@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -11,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/OOPQ/reelkeep/internal/cover"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/proc"
 	"github.com/OOPQ/reelkeep/internal/store"
@@ -52,7 +56,15 @@ func (s *Server) EnqueueCoverTask(token, coverURL string) {
 	if s.st == nil || token == "" {
 		return
 	}
-	if err := s.st.EnsureCoverTask(token, coverURL); err != nil {
+	row, ok := s.rowByToken(token)
+	if !ok {
+		return
+	}
+	uid := s.coverUID(row)
+	if uid == "" {
+		return
+	}
+	if err := s.st.EnsureCoverAsset(uid, coverURL, "remote"); err != nil {
 		return
 	}
 	select {
@@ -61,7 +73,33 @@ func (s *Server) EnqueueCoverTask(token, coverURL string) {
 	}
 }
 
+func (s *Server) coverUID(row model.Row) string {
+	uid := strings.TrimSpace(row.UID)
+	if uid == "" {
+		uid = model.MediaUID(row.Source, row.SourceID, row.Token)
+	}
+	return uid
+}
+
+func (s *Server) rowByUID(uid string) (model.Row, bool) {
+	uid = strings.TrimSpace(uid)
+	if uid == "" {
+		return model.Row{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := range s.rows {
+		if s.coverUID(s.rows[i]) == uid {
+			return s.rows[i], true
+		}
+	}
+	return model.Row{}, false
+}
+
 func (s *Server) seedCoverTasks() {
+	if s.st != nil {
+		_ = s.st.MigrateCoverAssets()
+	}
 	s.mu.RLock()
 	rows := make([]model.Row, len(s.rows))
 	copy(rows, s.rows)
@@ -70,10 +108,20 @@ func (s *Server) seedCoverTasks() {
 		if row.Token == "" || (row.CoverURL == "" && row.FilePath == "") {
 			continue
 		}
-		if _, err := os.Stat(s.coverPath(row.Token)); err == nil {
+		uid := s.coverUID(row)
+		if uid == "" {
 			continue
 		}
-		_ = s.st.EnsureCoverTask(row.Token, row.CoverURL)
+		if st, err := os.Stat(s.coverPath(row.Token)); err == nil && st.Size() > 1024 {
+			_ = s.st.SetCoverAssetReady(uid, fileVersion(s.coverPath(row.Token)), s.coverPath(row.Token), "image/jpeg", st.Size())
+			continue
+		}
+		if b, err := os.ReadFile(s.legacyCoverPath(row.Token)); err == nil && len(b) > 1024 {
+			if s.saveCover(row.Token, b) == nil {
+				continue
+			}
+		}
+		_ = s.st.EnsureCoverAsset(uid, row.CoverURL, "remote")
 	}
 }
 
@@ -88,7 +136,7 @@ func (s *Server) runCoverQueue(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		tasks, err := s.st.ClaimCoverTasks(time.Now().Format("2006-01-02 15:04:05"), batch)
+		tasks, err := s.st.ClaimCoverAssets(time.Now().Format("2006-01-02 15:04:05"), batch)
 		if err != nil || len(tasks) == 0 {
 			return
 		}
@@ -98,7 +146,7 @@ func (s *Server) runCoverQueue(ctx context.Context) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				s.processCoverTask(ctx, task)
+				s.processCoverAsset(ctx, task)
 			}()
 		}
 		wg.Wait()
@@ -108,33 +156,38 @@ func (s *Server) runCoverQueue(ctx context.Context) {
 	}
 }
 
-func (s *Server) processCoverTask(ctx context.Context, task store.CoverTask) {
-	row, ok := s.rowByToken(task.Token)
+func (s *Server) processCoverAsset(ctx context.Context, asset store.CoverAsset) {
+	row, ok := s.rowByUID(asset.UID)
 	if !ok {
-		_ = s.st.FinishCoverTask(task.Token, "failed", task.Attempts+1, "", "台账里没有这个 token")
+		_ = s.st.SetCoverAssetState(asset.UID, "unavailable", "", "台账里没有这个 uid", asset.Attempts+1)
 		return
 	}
-	if _, err := os.Stat(s.coverPath(task.Token)); err == nil {
-		_ = s.st.FinishCoverTask(task.Token, "done", task.Attempts, "", "")
+	path := s.coverPath(row.Token)
+	if st, err := os.Stat(path); err == nil && st.Size() > 1024 {
+		_ = s.st.SetCoverAssetReady(asset.UID, fileVersion(path), path, "image/jpeg", st.Size())
+		s.BumpCover()
 		return
 	}
-	attempts := task.Attempts + 1
+	attempts := asset.Attempts + 1
 	lastErr := ""
-	if task.URL != "" && attempts <= 1 {
-		if u, err := url.Parse(task.URL); err == nil && u.Hostname() != "" {
+	if asset.SourceURL != "" && attempts <= 3 {
+		if u, err := url.Parse(asset.SourceURL); err == nil && u.Hostname() != "" {
 			host := strings.ToLower(u.Hostname())
 			if s.coverHostAllowed(host) {
 				cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-				b, err := s.fetchImage(cctx, task.URL)
+				b, err := s.fetchImageWithReferer(cctx, asset.SourceURL, row.PageURL)
 				cancel()
 				if err == nil && len(b) > 1024 {
 					s.coverHostResult(host, true)
-					if s.saveCover(task.Token, b) == nil {
-						_ = s.st.FinishCoverTask(task.Token, "done", attempts, "", "")
+					if saveErr := s.saveCover(row.Token, b); saveErr == nil {
+						if st, statErr := os.Stat(path); statErr == nil {
+							_ = s.st.SetCoverAssetReady(asset.UID, fileVersion(path), path, "image/jpeg", st.Size())
+						}
 						s.Bump(true)
 						return
+					} else {
+						lastErr = saveErr.Error()
 					}
-					lastErr = "写入封面缓存失败"
 				} else {
 					s.coverHostResult(host, false)
 					if err != nil {
@@ -148,25 +201,38 @@ func (s *Server) processCoverTask(ctx context.Context, task store.CoverTask) {
 			}
 		}
 	}
-	// 远端不可用/失败：用视频第一帧作为兜底封面。
 	if row.FilePath != "" {
 		cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		err := s.generateFrameCover(cctx, row)
 		cancel()
 		if err == nil {
-			_ = s.st.FinishCoverTask(task.Token, "done", attempts, "", "")
+			if st, statErr := os.Stat(path); statErr == nil {
+				_ = s.st.SetCoverAssetReady(asset.UID, fileVersion(path), path, "image/jpeg", st.Size())
+			}
 			s.Bump(true)
 			return
 		}
 		lastErr = "第一帧封面失败: " + err.Error()
 	}
-	_ = os.WriteFile(s.coverPath(task.Token)+".missing", nil, 0o644)
 	if attempts >= 5 {
-		_ = s.st.FinishCoverTask(task.Token, "failed", attempts, "", lastErr)
+		_ = s.st.SetCoverAssetState(asset.UID, "failed", "", lastErr, attempts)
 		return
 	}
 	delay := []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 6 * time.Hour}[attempts-1]
-	_ = s.st.FinishCoverTask(task.Token, "pending", attempts, time.Now().Add(delay).Format("2006-01-02 15:04:05"), lastErr)
+	_ = s.st.SetCoverAssetState(asset.UID, "retry", time.Now().Add(delay).Format("2006-01-02 15:04:05"), lastErr, attempts)
+}
+
+func fileVersion(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // storeCoverTask 避免 api 依赖 store 的具体类型名过长。
@@ -175,6 +241,11 @@ func (s *Server) saveCover(token string, b []byte) error {
 	if err := os.MkdirAll(s.paths.Covers, 0o755); err != nil {
 		return err
 	}
+	normalized, err := cover.Normalize(b)
+	if err != nil {
+		return fmt.Errorf("封面格式不支持: %w", err)
+	}
+	b = normalized
 	tmp, err := os.CreateTemp(s.paths.Covers, "cover-*.tmp")
 	if err != nil {
 		return err
@@ -194,6 +265,14 @@ func (s *Server) saveCover(token string, b []byte) error {
 	}
 	_ = os.Remove(s.coverPath(token) + ".missing")
 	s.makeThumb(token, s.coverPath(token))
+	if row, ok := s.rowByToken(token); ok && s.st != nil {
+		if uid := s.coverUID(row); uid != "" {
+			if st, err := os.Stat(s.coverPath(token)); err == nil {
+				_ = s.st.SetCoverAssetReady(uid, fileVersion(s.coverPath(token)), s.coverPath(token), "image/jpeg", st.Size())
+			}
+		}
+	}
+	s.BumpCover()
 	return nil
 }
 
@@ -237,5 +316,13 @@ func (s *Server) generateFrameCover(ctx context.Context, row model.Row) error {
 	}
 	_ = os.Remove(s.coverPath(row.Token) + ".missing")
 	s.makeThumb(row.Token, s.coverPath(row.Token))
+	if s.st != nil {
+		if uid := s.coverUID(row); uid != "" {
+			if st, err := os.Stat(s.coverPath(row.Token)); err == nil {
+				_ = s.st.SetCoverAssetReady(uid, fileVersion(s.coverPath(row.Token)), s.coverPath(row.Token), "image/jpeg", st.Size())
+			}
+		}
+	}
+	s.BumpCover()
 	return nil
 }

@@ -1,0 +1,302 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/OOPQ/reelkeep/internal/model"
+	"github.com/OOPQ/reelkeep/internal/store"
+)
+
+func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	items, total, err := s.st.ListInboxItems(store.InboxFilter{
+		Status: q.Get("status"), Kind: q.Get("kind"), Source: q.Get("source"),
+		ChartID: q.Get("chartId"), Query: q.Get("q"), Offset: offset, Limit: limit,
+	})
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	if items == nil {
+		items = []model.InboxItem{}
+	}
+	s.populateInboxCovers(items)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items, "total": total})
+}
+
+func (s *Server) handleChartInboxStatus(w http.ResponseWriter, r *http.Request) {
+	if s.rank == nil {
+		bad(w, "榜单服务未启用")
+		return
+	}
+	id := r.PathValue("id")
+	snap, ok, err := s.rank.Latest(id)
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	var entries []model.RankEntry
+	if ok {
+		entries = snap.Entries
+	}
+	statuses, counts, err := s.chartEntryStatuses(id, entries)
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "statuses": statuses, "counts": counts})
+}
+
+// chartEntryStatuses combines inbox, library, recycle-bin and permanent-deletion
+// state for the tokens in one chart snapshot.
+func (s *Server) chartEntryStatuses(chartID string, entries []model.RankEntry) (map[string]string, map[string]int, error) {
+	statuses, counts, err := s.st.InboxStatusByChart(chartID)
+	if err != nil {
+		return nil, nil, err
+	}
+	tokens := make([]string, 0, len(entries))
+	uids := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		tokens = append(tokens, entry.Token)
+		uids = append(uids, entry.UID)
+	}
+	if len(tokens) == 0 {
+		return statuses, counts, nil
+	}
+	if present, err := s.st.ExistingTokens(tokens); err == nil {
+		for token := range present {
+			statuses[token] = "added"
+		}
+	}
+	if lifecycle, err := s.st.TokenLifecycle(tokens, uids); err == nil {
+		for token, status := range lifecycle {
+			if status == "deleted" {
+				statuses[token] = "deleted"
+			} else if status == "recycled" {
+				statuses[token] = "recycled"
+			}
+		}
+	}
+	counts = map[string]int{}
+	for _, status := range statuses {
+		counts[status]++
+	}
+	return statuses, counts, nil
+}
+
+func (s *Server) handleInboxChartCounts(w http.ResponseWriter, r *http.Request) {
+	counts, err := s.st.InboxChartCounts()
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "counts": counts})
+}
+
+func (s *Server) handleInboxSummary(w http.ResponseWriter, r *http.Request) {
+	summary, err := s.st.InboxSummary()
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "summary": summary})
+}
+
+func (s *Server) handleInboxApply(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := decodeJSON(r, &body); err != nil || len(body.IDs) == 0 {
+		bad(w, "ids 为空")
+		return
+	}
+	if len(body.IDs) > 500 {
+		bad(w, "单次最多入库 500 条")
+		return
+	}
+	items, err := s.st.GetInboxItems(body.IDs)
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	applied, skipped, failed, needsResolve, err := s.applyInboxItems(items)
+	if err != nil {
+		bad(w, "入库失败: "+err.Error())
+		return
+	}
+	if needsResolve == nil {
+		needsResolve = []int64{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "applied": applied, "skipped": skipped, "failed": failed,
+		"needsResolve": needsResolve,
+	})
+}
+
+// applyInboxItems merges a batch in memory, then writes items and inbox statuses
+// in one database transaction. Nothing is mutated in memory until the commit
+// succeeds, so a failed write cannot leave an item imported but inbox pending.
+func (s *Server) applyInboxItems(items []model.InboxItem) (applied, skipped, failed int, needsResolve []int64, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().Format("2006-01-02 15:04:05")
+	idx := make(map[string]int, len(s.rows))
+	for i := range s.rows {
+		idx[strings.ToLower(s.rows[i].Token)] = i
+	}
+	dirty := make([]model.Row, 0, len(items))
+	statuses := make(map[int64]string, len(items))
+	changed := make(map[int]model.Row)
+	var addedRows []model.Row
+	addedTokens := make([]string, 0, len(items))
+
+	for _, it := range items {
+		if it.Status != "pending" {
+			skipped++
+			continue
+		}
+		if strings.TrimSpace(it.RowJSON) == "" {
+			needsResolve = append(needsResolve, it.ID)
+			continue
+		}
+		var row model.Row
+		if err := json.Unmarshal([]byte(it.RowJSON), &row); err != nil {
+			statuses[it.ID] = "failed"
+			failed++
+			continue
+		}
+		token := strings.TrimSpace(row.Token)
+		key := strings.ToLower(token)
+		if token == "" || strings.TrimSpace(row.URL) == "" {
+			statuses[it.ID] = "ignored"
+			skipped++
+			continue
+		}
+		if _, deleted := s.deleted[key]; deleted {
+			statuses[it.ID] = "ignored"
+			skipped++
+			continue
+		}
+		if uid := model.MediaUID(row.Source, row.SourceID, token); uid != "" {
+			if _, deleted := s.deleted[strings.ToLower(uid)]; deleted {
+				statuses[it.ID] = "ignored"
+				skipped++
+				continue
+			}
+		}
+		if i, ok := idx[key]; ok {
+			if s.rows[i].Status == "recycled" {
+				statuses[it.ID] = "ignored"
+				skipped++
+				continue
+			}
+			merged := s.rows[i]
+			mergeScraped(&merged, row, now)
+			changed[i] = merged
+			dirty = append(dirty, merged)
+			statuses[it.ID] = "added"
+			applied++
+			continue
+		}
+		row.Status = "new"
+		if row.UID == "" {
+			row.UID = model.MediaUID(row.Source, row.SourceID, row.Token)
+		}
+		if row.FirstSeen == "" {
+			row.FirstSeen = now
+		}
+		row.LastSeen = now
+		addedRows = append(addedRows, row)
+		addedTokens = append(addedTokens, row.Token)
+		dirty = append(dirty, row)
+		statuses[it.ID] = "added"
+		applied++
+	}
+
+	if len(statuses) > 0 {
+		if err := s.st.ApplyInboxBatch(dirty, statuses); err != nil {
+			return 0, 0, 0, nil, err
+		}
+	}
+	for i, row := range changed {
+		s.rows[i] = row
+	}
+	for i, row := range addedRows {
+		s.rows = append(s.rows, row)
+		if row.UID != "" {
+			s.uids.Store(row.Token, row.UID)
+		}
+		idx[strings.ToLower(addedTokens[i])] = len(s.rows) - 1
+	}
+	if len(dirty) > 0 {
+		s.rev++
+		s.rowsRev++
+		for _, row := range dirty {
+			uid := s.coverUID(row)
+			if uid != "" {
+				_ = s.st.EnsureCoverAsset(uid, row.CoverURL, "remote")
+			}
+		}
+		select {
+		case s.coverWake <- struct{}{}:
+		default:
+		}
+	}
+	return applied, skipped, failed, needsResolve, nil
+}
+
+func (s *Server) handleInboxStatus(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs    []int64 `json:"ids"`
+		Status string  `json:"status"`
+	}
+	if err := decodeJSON(r, &body); err != nil || len(body.IDs) == 0 {
+		bad(w, "ids 为空")
+		return
+	}
+	switch body.Status {
+	case "pending", "ignored", "failed":
+	default:
+		bad(w, "不允许手动设置这个状态")
+		return
+	}
+	if err := s.st.SetInboxStatus(body.IDs, body.Status); err != nil {
+		bad(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleInboxDelete(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := decodeJSON(r, &body); err != nil || len(body.IDs) == 0 {
+		bad(w, "ids 为空")
+		return
+	}
+	if err := s.st.DeleteInboxItems(body.IDs); err != nil {
+		bad(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// legacy linkgrabber aliases keep old scripts working while the UI moves to /api/inbox.
+func (s *Server) handleLinkCandidates(w http.ResponseWriter, r *http.Request) {
+	s.handleInbox(w, r)
+}
+
+func (s *Server) handleLinkCandidateStatus(w http.ResponseWriter, r *http.Request) {
+	s.handleInboxStatus(w, r)
+}
+
+func (s *Server) handleLinkCandidateDelete(w http.ResponseWriter, r *http.Request) {
+	s.handleInboxDelete(w, r)
+}

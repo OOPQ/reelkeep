@@ -4,19 +4,19 @@ import (
 	"github.com/OOPQ/reelkeep/internal/identity"
 )
 
-func (s *Store) ensureEngineColumns() error {
+func ensureEngineColumns(q queryer) error {
 	for _, c := range []struct{ table, column string }{
 		{"items", "engine"}, {"items", "origin"},
 		{"download_tasks", "engine"}, {"download_tasks", "origin"},
 	} {
-		has, err := s.hasColumn(c.table, c.column)
+		has, err := hasColumn(q, c.table, c.column)
 		if err != nil {
 			return err
 		}
 		if has {
 			continue
 		}
-		if _, err := s.db.Exec("ALTER TABLE " + c.table + " ADD COLUMN " + c.column + " TEXT DEFAULT ''"); err != nil {
+		if _, err := q.Exec("ALTER TABLE " + c.table + " ADD COLUMN " + c.column + " TEXT DEFAULT ''"); err != nil {
 			return err
 		}
 	}

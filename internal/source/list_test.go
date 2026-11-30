@@ -70,11 +70,53 @@ func TestRegistryListSourcesAndGetList(t *testing.T) {
 		t.Fatal("GetList failed")
 	}
 	infos := r.ListSources()
-	if len(infos) != 1 || infos[0].Key != "fake" || infos[0].Tier != "legacy" {
+	if len(infos) != 1 || infos[0].Key != "fake" || infos[0].Tier != "builtin" || infos[0].Origin != "builtin" {
 		t.Fatalf("list sources = %+v", infos)
 	}
 	if got, ok := r.GetList("missing"); ok || got != nil {
 		t.Fatal("unexpected list source")
+	}
+}
+
+func TestRegistryListSourcesIncludesImported(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "sources.json")
+	if err := os.WriteFile(cfg, []byte(`[]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewRegistry(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Add(Manifest{
+		Key: "demo", Name: "Demo", Enabled: true, Origin: "imported",
+		Capabilities: []string{"scrape", "detail"},
+		Ranks:        []Rank{{Key: "weekly", Label: "周榜"}},
+	}, &fakeListSource{})
+	infos := r.ListSources()
+	if len(infos) != 1 || infos[0].Key != "demo" || infos[0].Origin != "imported" || len(infos[0].Ranks) != 1 {
+		t.Fatalf("imported list sources = %+v", infos)
+	}
+}
+
+func TestRegistryListSourcesImportedOverridesBuiltin(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "sources.json")
+	if err := os.WriteFile(cfg, []byte(`[
+		{"key":"demo","name":"Builtin","enabled":true,"capabilities":["scrape"],"ranks":[{"key":"old","label":"旧"}]}
+	]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewRegistry(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Add(Manifest{
+		Key: "demo", Name: "Imported", Enabled: true, Origin: "imported",
+		Capabilities: []string{"scrape"}, Ranks: []Rank{{Key: "new", Label: "新"}},
+	}, &fakeListSource{})
+	infos := r.ListSources()
+	if len(infos) != 1 || infos[0].Name != "Imported" || infos[0].Origin != "imported" ||
+		len(infos[0].Ranks) != 1 || infos[0].Ranks[0].Key != "new" {
+		t.Fatalf("list sources = %+v", infos)
 	}
 }
 

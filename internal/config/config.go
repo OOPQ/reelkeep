@@ -26,6 +26,7 @@ type Paths struct {
 	Content     string
 	Covers      string
 	Thumbs      string
+	Previews    string
 	Logs        string
 	Exports     string
 	Snapshots   string
@@ -46,6 +47,7 @@ func ForRoot(root string) Paths {
 		Content:     filepath.Join(root, "media"),
 		Covers:      filepath.Join(root, "cache", "covers"),
 		Thumbs:      filepath.Join(root, "cache", "thumbs"),
+		Previews:    filepath.Join(root, "cache", "previews"),
 		Logs:        filepath.Join(root, "data", "logs"),
 		Exports:     filepath.Join(root, "data", "exports"),
 		Snapshots:   filepath.Join(root, "data", "snapshots"),
@@ -55,7 +57,7 @@ func ForRoot(root string) Paths {
 
 // Ensure 创建项目结构（已存在则只补缺）。
 func (p Paths) Ensure() error {
-	for _, d := range []string{p.DataDir, p.Content, p.Covers, p.Thumbs, p.Logs, p.Exports, p.Snapshots, p.Diagnostics} {
+	for _, d := range []string{p.DataDir, p.Content, p.Covers, p.Thumbs, p.Previews, p.Logs, p.Exports, p.Snapshots, p.Diagnostics} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return fmt.Errorf("创建目录 %s: %w", d, err)
 		}

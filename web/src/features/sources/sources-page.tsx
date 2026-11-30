@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   Download,
   FileJson,
+  History,
   KeyRound,
   LogIn,
   Plug,
@@ -21,6 +22,7 @@ import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError } from '@/components/api-error'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { PlatformsPage } from '@/features/platforms/platforms-page'
 
 type Rank = { key: string; label: string; group?: string }
 
@@ -50,6 +52,8 @@ type SourceItem = {
   ranks: Rank[]
   enabled: boolean
   origin: string
+  runtime?: string
+  processStatus?: string
   path: string
   installedAt?: string
   lastRunAt?: string
@@ -101,7 +105,7 @@ const CAP_LABEL: Record<string, string> = {
   download: '下载',
 }
 
-export function SourcesPage() {
+export function SourcesPage({ initialView = 'sources', embedded = false }: { initialView?: 'sources' | 'platforms'; embedded?: boolean } = {}) {
   const [draft, setDraft] = React.useState('')
   const [overwrite, setOverwrite] = React.useState(false)
   const [error, setError] = React.useState('')
@@ -115,8 +119,15 @@ export function SourcesPage() {
   const [jsonFor, setJsonFor] = React.useState<string | null>(null)
   const [jsonText, setJsonText] = React.useState('')
   const [jsonBusy, setJsonBusy] = React.useState(false)
+  const [versionsFor, setVersionsFor] = React.useState<string | null>(null)
+  const [versions, setVersions] = React.useState<string[]>([])
+  const [versionsBusy, setVersionsBusy] = React.useState(false)
   const [desktop, setDesktop] = React.useState(false)
   const [listBusy, setListBusy] = React.useState('')
+  const [view, setView] = React.useState<'sources' | 'platforms' | 'import' | 'index' | 'engine'>(initialView)
+  React.useEffect(() => {
+    setView(initialView)
+  }, [initialView])
 
   React.useEffect(() => {
     fetch('/api/desktop', { cache: 'no-store' })
@@ -226,6 +237,32 @@ export function SourcesPage() {
   const importFromFile = async (file: File | undefined) => {
     if (!file) return
     setError('')
+    if (file.name.toLowerCase().endsWith('.rkx')) {
+      const trust = await confirmAction({
+        title: '导入原生 Extractor？',
+        description: 'RKX 包含在本机运行的 Go 可执行文件。它拥有当前用户权限，请只导入你信任的来源。',
+        confirmText: '信任并导入',
+      })
+      if (!trust) return
+      setBusy('import-rkx')
+      try {
+        const res = await fetch(`/api/sources/import-rkx?overwrite=${overwrite ? '1' : '0'}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: await file.arrayBuffer(),
+        })
+        const r = await res.json() as { ok: boolean; error?: string; source?: { id: string; name: string; version: string } }
+        if (!r.ok) throw new Error(r.error || '原生源导入失败')
+        toast.success(`已导入原生源 ${r.source?.name || r.source?.id} v${r.source?.version}`)
+        setOverwrite(false)
+        await refresh()
+      } catch (e) {
+        setError((e as Error).message)
+      } finally {
+        setBusy(null)
+      }
+      return
+    }
     if (file.name.toLowerCase().endsWith('.zip') || file.type === 'application/zip') {
       setBusy('import-zip')
       try {
@@ -392,6 +429,47 @@ export function SourcesPage() {
     }
   }
 
+  const openVersions = async (item: SourceItem) => {
+    setVersionsFor(item.id)
+    setVersionsBusy(true)
+    try {
+      const res = await fetch(`/api/sources/versions?id=${encodeURIComponent(item.id)}`, { cache: 'no-store' })
+      const data = await res.json() as { ok: boolean; versions?: string[]; error?: string }
+      if (!res.ok || !data.ok) throw new Error(data.error || '读取版本失败')
+      setVersions(data.versions || [])
+    } catch (e) {
+      toast.error((e as Error).message)
+      setVersionsFor(null)
+    } finally {
+      setVersionsBusy(false)
+    }
+  }
+
+  const rollbackVersion = async (version: string) => {
+    if (!versionsFor) return
+    const ok = await confirmAction({
+      title: `回滚到 ${version}？`,
+      description: '会重新加载该版本的 Extractor；现有榜单和快照不受影响。',
+      confirmText: '回滚',
+    })
+    if (!ok) return
+    setVersionsBusy(true)
+    try {
+      const r = await post<{ ok: boolean; version?: string; error?: string }>('/api/sources/rollback', {
+        id: versionsFor,
+        version,
+      })
+      if (!r.ok) throw new Error(r.error || '回滚失败')
+      toast.success(`已回滚到 v${r.version || version}`)
+      setVersionsFor(null)
+      await refresh()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setVersionsBusy(false)
+    }
+  }
+
   const openAuth = (item: SourceItem) => {
     setAuthFor(authFor === item.id ? null : item.id)
     setCookieDraft('')
@@ -503,14 +581,43 @@ export function SourcesPage() {
 
   if (query.error) {
     return (
-      <div className="p-4">
+      <div className={embedded ? '' : 'p-4'}>
         <ApiError title="源列表加载失败" error={query.error} onRetry={() => void query.refetch()} busy={query.isFetching} />
       </div>
     )
   }
 
   return (
-    <div className="grid gap-3 p-4">
+    <div className={cn('grid gap-3', !embedded && 'p-4')}>
+      <div className="flex flex-wrap items-center gap-1.5 rounded-[12px] border border-[color:var(--border)] bg-[color:var(--surface-2)] p-1.5">
+        {([
+          ['sources', `我的源 ${items.length}`],
+          ['platforms', '平台'],
+          ['import', '导入 / 编辑'],
+          ['index', '在线索引'],
+          ['engine', '引擎状态'],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setView(key)}
+            className={cn(
+              'h-8 rounded-[9px] px-3 text-[11px] transition-colors',
+              view === key
+                ? 'bg-[color:var(--surface)] font-medium text-[color:var(--text)] shadow-sm'
+                : 'text-[color:var(--muted)] hover:text-[color:var(--text)]',
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div hidden={view !== 'platforms'}>
+        <PlatformsPage />
+      </div>
+
+      <div hidden={view !== 'engine'}>
       <Card className="p-4">
         <SectionTitle
           icon={Plug}
@@ -558,7 +665,9 @@ export function SourcesPage() {
           </div>
         ) : null}
       </Card>
+      </div>
 
+      <div hidden={view !== 'import'}>
       <Card className="p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <SectionTitle
@@ -567,7 +676,7 @@ export function SourcesPage() {
             sub="声明式 JSON 源包：导入即用，不需要重新编译。安装目录 %APPDATA%\Reelkeep\sources"
           />
           <div className="flex items-center gap-2">
-            <Badge tone="muted">{items.length} 个已安装</Badge>
+            <Badge tone="muted">{items.length} 个源</Badge>
             <Button size="sm" variant="outline" onClick={() => refresh()} disabled={query.isFetching}>
               <RefreshCw className={cn('size-3.5', query.isFetching && 'animate-spin')} />
               刷新
@@ -639,7 +748,9 @@ export function SourcesPage() {
           </div>
         </div>
       </Card>
+      </div>
 
+      <div hidden={view !== 'index'}>
       <Card className="p-4">
         <div className="flex flex-wrap items-center gap-2">
           <div className="text-[12px] font-semibold">可用源（在线索引）</div>
@@ -684,7 +795,9 @@ export function SourcesPage() {
           </div>
         ) : null}
       </Card>
+      </div>
 
+      <div hidden={view !== 'sources'} className="grid gap-3">
       {items.length === 0 ? (
         <Card className="p-8 text-center">
           <div className="text-[12px] font-medium">还没有安装外部源</div>
@@ -701,6 +814,11 @@ export function SourcesPage() {
                   <span className="text-[12.5px] font-semibold">{item.name}</span>
                   <Badge tone="muted">{item.id}</Badge>
                   <Badge tone="muted">v{item.version}</Badge>
+                  {item.origin === 'builtin' ? <Badge tone="default">内置</Badge> : null}
+                  {item.runtime === 'native' ? <Badge tone="ok">原生 Extractor</Badge> : null}
+                  {item.runtime === 'native' && item.processStatus ? (
+                    <Badge tone={item.processStatus === 'running' ? 'ok' : 'muted'}>{item.processStatus === 'running' ? '进程运行中' : '进程未启动'}</Badge>
+                  ) : null}
                   {item.enabled ? <Badge tone="ok">启用</Badge> : <Badge tone="bad">已禁用</Badge>}
                   {item.deprecated ? <Badge tone="bad">已退役</Badge> : null}
                   {!item.deprecated && item.tier === 'legacy' ? <Badge tone="muted">旧版</Badge> : null}
@@ -782,21 +900,30 @@ export function SourcesPage() {
                     {item.authConfigured ? '重新登录' : '登录'}
                   </Button>
                 ) : null}
+                {item.runtime === 'native' ? (
+                  <Button size="icon-sm" variant="ghost" title="版本与回滚" onClick={() => void openVersions(item)} disabled={versionsBusy}>
+                    <History className="size-3.5" />
+                  </Button>
+                ) : null}
                 <Button size="icon-sm" variant="ghost" title="查看完整 JSON" onClick={() => void showJson(item)} disabled={jsonBusy}>
                   <FileJson className="size-3.5" />
                 </Button>
-                <Button size="icon-sm" variant="ghost" title="导出" onClick={() => exportItem(item)}>
-                  <Download className="size-3.5" />
-                </Button>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  title="删除"
-                  onClick={() => void remove(item)}
-                  disabled={busy !== null}
-                >
-                  <Trash2 className="size-3.5 text-[color:var(--danger)]" />
-                </Button>
+                {item.origin === 'builtin' ? null : (
+                  <>
+                    <Button size="icon-sm" variant="ghost" title="导出" onClick={() => exportItem(item)}>
+                      <Download className="size-3.5" />
+                    </Button>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      title="删除"
+                      onClick={() => void remove(item)}
+                      disabled={busy !== null}
+                    >
+                      <Trash2 className="size-3.5 text-[color:var(--danger)]" />
+                    </Button>
+                  </>
+                )}
               </div>
             </div>
 
@@ -903,6 +1030,7 @@ export function SourcesPage() {
           </Card>
         ))
       )}
+      </div>
 
       <Dialog open={!!rankReport} onOpenChange={open => { if (!open) setRankReport(null) }}>
         <DialogContent
@@ -933,6 +1061,38 @@ export function SourcesPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={!!versionsFor} onOpenChange={open => { if (!open) setVersionsFor(null) }}>
+        <DialogContent
+          title={`版本历史 · ${versionsFor ?? ''}`}
+          description="回滚只切换 Extractor 版本，不修改榜单、快照或已入库条目。"
+          className="w-[min(560px,calc(100vw-40px))]"
+        >
+          <div className="max-h-[55vh] overflow-auto p-3">
+            {versionsBusy ? (
+              <div className="py-6 text-center text-[10px] text-[color:var(--subtle)]">读取中…</div>
+            ) : versions.length === 0 ? (
+              <div className="py-6 text-center text-[10px] text-[color:var(--subtle)]">还没有可回滚的版本</div>
+            ) : (
+              versions.map((v, i) => (
+                <div key={v} className="flex items-center gap-2 border-b border-[color:var(--border)] py-2 last:border-b-0">
+                  <span className="font-mono text-[11px]">{v}</span>
+                  {i === 0 ? <Badge tone="ok">最新安装</Badge> : null}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto"
+                    disabled={versionsBusy}
+                    onClick={() => void rollbackVersion(v)}
+                  >
+                    回滚
+                  </Button>
+                </div>
+              ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={!!jsonFor} onOpenChange={open => { if (!open) setJsonFor(null) }}>
         <DialogContent
           title={`源包 JSON · ${jsonFor ?? ''}`}
@@ -942,6 +1102,19 @@ export function SourcesPage() {
           <pre className="max-h-[65vh] overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-[10px] leading-5 text-[color:var(--muted)]">
             {jsonText}
           </pre>
+          <div className="mt-2 flex justify-end">
+            <Button
+              size="sm"
+              onClick={() => {
+                setDraft(jsonText)
+                setOverwrite(true)
+                setJsonFor(null)
+                toast.info('已载入编辑区；修改后点「校验并导入」保存')
+              }}
+            >
+              载入编辑
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

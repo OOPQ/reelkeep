@@ -231,7 +231,6 @@ func applyOne(ctx context.Context, tx *sql.Tx, c Change) error {
 
 	// 5) 非主键/弱关联表直接替换。
 	for _, stmt := range []string{
-		`UPDATE link_candidates SET token=? WHERE token=?`,
 		`UPDATE collections SET cover_token=? WHERE cover_token=?`,
 		`UPDATE audit_log SET token=? WHERE token=?`,
 		`UPDATE torrent_job_files SET media_token=? WHERE media_token=?`,
@@ -240,7 +239,10 @@ func applyOne(ctx context.Context, tx *sql.Tx, c Change) error {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE link_candidates SET source=? WHERE token=?`, c.Provider, c.NewToken); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE inbox_items SET token=?, dedupe_key='t:'||lower(?) WHERE token=?`, c.NewToken, c.NewToken, c.OldToken); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE inbox_items SET source=? WHERE token=?`, c.Provider, c.NewToken); err != nil {
 		return err
 	}
 	return nil

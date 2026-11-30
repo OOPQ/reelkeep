@@ -1,4 +1,3 @@
-import * as React from 'react'
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { Check, ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -49,7 +48,7 @@ export function Select({
               <SelectPrimitive.Item
                 key={option.value}
                 value={option.value}
-                className="relative flex h-8 cursor-pointer select-none items-center rounded-md pl-2.5 pr-8 text-[12px] text-[color:var(--muted)] outline-none data-[highlighted]:bg-[color:var(--surface-3)] data-[highlighted]:text-[color:var(--foreground)]"
+                className="relative flex h-8 cursor-pointer select-none items-center rounded-md pl-2.5 pr-8 text-[12px] text-[color:var(--foreground)] outline-none data-[highlighted]:bg-[color:color-mix(in_srgb,var(--primary)_14%,transparent)] data-[highlighted]:text-[color:var(--foreground)]"
               >
                 <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
                 <SelectPrimitive.ItemIndicator className="absolute right-2">

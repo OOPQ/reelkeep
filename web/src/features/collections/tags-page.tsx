@@ -2,18 +2,13 @@ import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Copy,
   Eye,
-  Heart,
   Layers,
   ListChecks,
   Pencil,
-  Play,
   Plus,
   RotateCcw,
   Search,
-  Trash2,
-  X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAppState } from '@/features/use-app-state'
@@ -22,7 +17,7 @@ import { confirmAction } from '@/store/confirm'
 import { useUiStore } from '@/store/ui'
 import { usePreview } from '@/features/preview/preview-provider'
 import { post } from '@/lib/api'
-import { cn, formatCount, formatDate, rowTitle } from '@/lib/utils'
+import { cn, rowTitle } from '@/lib/utils'
 import type { DownloadItem, Row } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -30,13 +25,7 @@ import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Card, CardBody, CardFooter, CardMedia } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
-import { IconButton } from '@/components/ui/icon-button'
 import { Badge } from '@/components/ui/badge'
-import { Stars } from '@/components/stars'
-import { StatusBadge } from '@/components/status-badge'
-import { CoverImage } from '@/components/cover-image'
 import { LibraryGallery } from '@/features/library/library-gallery'
 import type { RowMenuActions } from '@/features/library/row-context-menu'
 

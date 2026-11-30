@@ -29,6 +29,7 @@
         "zustand": "^5.1.0"
     },
     "devDependencies": {
+        "@playwright/test": "^1.65.1",
         "@tailwindcss/vite": "^4.3.5",
         "@types/node": "^26.6.6",
         "@types/react": "^19.3.0",
@@ -48,6 +49,9 @@
         "build": "tsc --noEmit && vite build",
         "preview": "vite preview --host 127.0.0.1 --port 4173",
         "build:new": "tsc --noEmit && vite build --base=/new/",
-        "test": "vitest run"
+        "test": "vitest run",
+        "test:e2e:types": "tsc -p tsconfig.e2e.json --noEmit",
+        "test:e2e": "playwright test",
+        "test:e2e:ui": "playwright test --ui"
     }
 }

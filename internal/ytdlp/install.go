@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -37,6 +38,14 @@ type ghRelease struct {
 
 // Install 从 GitHub Releases 下载当前平台的 yt-dlp 到 Reelkeep 工具目录。
 func Install(ctx context.Context, proxy string) (string, error) {
+	return InstallWithProgress(ctx, proxy, nil)
+}
+
+// ProgressFunc reports download bytes during installation.
+type ProgressFunc func(done, total int64, stage string)
+
+// InstallWithProgress is Install with download progress reporting.
+func InstallWithProgress(ctx context.Context, proxy string, progress ProgressFunc) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	debug := func(format string, args ...any) {
@@ -84,7 +93,7 @@ func Install(ctx context.Context, proxy string) (string, error) {
 	}
 
 	debug("开始下载 %s（代理=%q HTTP_PROXY=%q HTTPS_PROXY=%q）", target.Name, proxy, os.Getenv("HTTP_PROXY"), os.Getenv("HTTPS_PROXY"))
-	body, err := fetchBytes(ctx, client, target.URL, 256<<20)
+	body, err := fetchBytesProgress(ctx, client, target.URL, 256<<20, progress)
 	if err != nil {
 		return "", fmt.Errorf("下载 yt-dlp 失败: %w；可在设置里填写代理，或手动下载到 %s", err, proc.ToolBinDir())
 	}
@@ -149,6 +158,108 @@ func fetchRelease(ctx context.Context, client *http.Client) (ghRelease, error) {
 		return ghRelease{}, errors.New("GitHub Release 里没有可用文件")
 	}
 	return rel, nil
+}
+
+// VersionAt runs `yt-dlp --version` directly. It is used as a fallback when the
+// client library cannot create its temporary directory.
+func VersionAt(ctx context.Context, path string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "--version")
+	proc.HideWindow(cmd)
+	tmp := filepath.Join(proc.ToolBinDir(), "tmp")
+	_ = os.MkdirAll(tmp, 0o700)
+	env := make([]string, 0, len(os.Environ())+4)
+	for _, item := range os.Environ() {
+		upper := strings.ToUpper(item)
+		if strings.HasPrefix(upper, "TMP=") || strings.HasPrefix(upper, "TEMP=") || strings.HasPrefix(upper, "TMPDIR=") {
+			continue
+		}
+		env = append(env, item)
+	}
+	env = append(env,
+		"TMP="+tmp,
+		"TEMP="+tmp,
+		"TMPDIR="+tmp,
+		"PYTHONIOENCODING=utf-8",
+	)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg != "" {
+			return "", errors.New(msg)
+		}
+		return "", err
+	}
+	v := strings.TrimSpace(string(out))
+	if v == "" {
+		return "", errors.New("yt-dlp 没有返回版本号")
+	}
+	return v, nil
+}
+
+// LatestVersion returns the latest yt-dlp release tag.
+func LatestVersion(ctx context.Context, proxy string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if strings.TrimSpace(proxy) == "" {
+		proxy = proc.SystemProxy()
+	}
+	client, err := proxyClient(proxy)
+	if err != nil {
+		return "", err
+	}
+	rel, err := fetchRelease(ctx, client)
+	if err != nil {
+		return "", err
+	}
+	return rel.TagName, nil
+}
+
+func fetchBytesProgress(ctx context.Context, client *http.Client, rawURL string, limit int64, progress ProgressFunc) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Reelkeep/yt-dlp-installer")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	var reader io.Reader = resp.Body
+	if progress != nil {
+		progress(0, resp.ContentLength, "yt-dlp")
+		reader = &readProgress{reader: resp.Body, total: resp.ContentLength, progress: progress}
+	}
+	body, err := io.ReadAll(io.LimitReader(reader, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > limit {
+		return nil, errors.New("响应超过大小上限")
+	}
+	return body, nil
+}
+
+type readProgress struct {
+	reader   io.Reader
+	done     int64
+	total    int64
+	progress ProgressFunc
+}
+
+func (r *readProgress) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if n > 0 {
+		r.done += int64(n)
+		r.progress(r.done, r.total, "yt-dlp")
+	}
+	return n, err
 }
 
 func fetchBytes(ctx context.Context, client *http.Client, rawURL string, limit int64) ([]byte, error) {

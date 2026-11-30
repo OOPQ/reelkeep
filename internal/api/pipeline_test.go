@@ -33,6 +33,7 @@ func TestListSourceDownloadScanPipeline(t *testing.T) {
 		t.Fatalf("scrape status=%d body=%v", status, out)
 	}
 	waitJob(t, s)
+	applyAllInbox(t, st, ts)
 
 	status, out = postJSONAccept(t, ts, "/api/download", map[string]any{
 		"tokens": []string{"youtube@a"},

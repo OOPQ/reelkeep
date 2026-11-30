@@ -32,7 +32,8 @@ try {
         $tmp = Join-Path $env:TEMP ('reelkeep-sources-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $tmp | Out-Null
         try {
-            Copy-Item (Join-Path $root 'sources\*.json') $tmp -Force
+            $index = Join-Path $root 'sources\index.json'
+            if (Test-Path $index) { Copy-Item $index $tmp -Force }
             $zip = Join-Path $dist "reelkeep-sources-$Version.zip"
             Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $zip -Force
             Write-Host "packaged $zip" -ForegroundColor Green
@@ -47,16 +48,42 @@ try {
 
     $env:CGO_ENABLED = '0'
     $ldflags = "-s -w -X main.version=$Version"
+    if ($env:REELKEEP_UPDATE_PUBLIC_KEY) {
+        $ldflags += " -X github.com/OOPQ/reelkeep/internal/update.PublicKey=$env:REELKEEP_UPDATE_PUBLIC_KEY"
+    }
+
+    # In this workspace the test builds use a project-local module cache. A
+    # clean checkout without network access otherwise fails halfway through
+    # "go: downloading ..."; use the local cache when it is available.
+    if (-not $env:GOMODCACHE) {
+        $localMod = Join-Path $root '.tmp-gomod'
+        if (Test-Path $localMod) { $env:GOMODCACHE = $localMod }
+    }
+    if (-not $env:GOCACHE) {
+        $localBuild = Join-Path $root '.tmp-gocache'
+        if (Test-Path $localBuild) { $env:GOCACHE = $localBuild }
+    }
+
+    # Native stderr (notably "go: downloading ...") is treated as terminating
+    # when $ErrorActionPreference is Stop. Run Go with Continue and inspect the
+    # real exit code instead.
+    function Invoke-GoBuild {
+        param([string[]]$GoArgs)
+        $old = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        & $go @GoArgs 2>&1 | ForEach-Object { Write-Host $_ }
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = $old
+        if ($code -ne 0) { throw "go build failed ($code): go $($GoArgs -join ' ')" }
+    }
 
     if (-not $All) {
-        & $go build -trimpath -ldflags $ldflags -o 'reelkeep.exe' ./cmd/reelkeep
-        if ($LASTEXITCODE -ne 0) { throw "build failed ($LASTEXITCODE)" }
+        Invoke-GoBuild -GoArgs @('build', '-trimpath', '-ldflags', $ldflags, '-o', 'reelkeep.exe', './cmd/reelkeep')
         $mb = [math]::Round((Get-Item 'reelkeep.exe').Length / 1MB, 2)
         Write-Host "built reelkeep.exe ($Version, $mb MB)" -ForegroundColor Green
 
         # Desktop shell (Wails v3 + WebView2, CGO disabled)
-        & $go build -trimpath -ldflags "-H windowsgui $ldflags" -o 'reelkeep-desktop.exe' ./desktop
-        if ($LASTEXITCODE -ne 0) { throw "desktop build failed ($LASTEXITCODE)" }
+        Invoke-GoBuild -GoArgs @('build', '-trimpath', '-ldflags', "-H windowsgui $ldflags", '-o', 'reelkeep-desktop.exe', './desktop')
         $dmb = [math]::Round((Get-Item 'reelkeep-desktop.exe').Length / 1MB, 2)
         Write-Host "built reelkeep-desktop.exe ($Version, $dmb MB)" -ForegroundColor Green
         New-SourceZip
@@ -77,8 +104,7 @@ try {
         $env:GOOS = $t.os
         $env:GOARCH = $t.arch
         Write-Host "building $name ..." -ForegroundColor Cyan
-        & $go build -trimpath -ldflags $ldflags -o (Join-Path $outDir $name) ./cmd/reelkeep
-        if ($LASTEXITCODE -ne 0) { throw "build failed: $name" }
+        Invoke-GoBuild -GoArgs @('build', '-trimpath', '-ldflags', $ldflags, '-o', (Join-Path $outDir $name), './cmd/reelkeep')
     }
 
     # Desktop shell is Windows-only for now (WebView2)
@@ -86,8 +112,7 @@ try {
     $env:GOARCH = 'amd64'
     $deskName = "reelkeep-$Version-windows-amd64-desktop.exe"
     Write-Host "building $deskName ..." -ForegroundColor Cyan
-    & $go build -trimpath -ldflags "-H windowsgui $ldflags" -o (Join-Path $outDir $deskName) ./desktop
-    if ($LASTEXITCODE -ne 0) { throw "desktop build failed" }
+    Invoke-GoBuild -GoArgs @('build', '-trimpath', '-ldflags', "-H windowsgui $ldflags", '-o', (Join-Path $outDir $deskName), './desktop')
 
     New-SourceZip
     Get-ChildItem $outDir -File | ForEach-Object {

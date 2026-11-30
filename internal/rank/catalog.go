@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/OOPQ/reelkeep/internal/model"
+	"github.com/OOPQ/reelkeep/internal/source"
 	"github.com/OOPQ/reelkeep/internal/ytdlp"
 )
 
@@ -21,6 +22,8 @@ type CatalogItem struct {
 	Kind        string `json:"kind"`
 	Period      string `json:"period,omitempty"`
 	URL         string `json:"url"`
+	SourceID    string `json:"sourceId,omitempty"`
+	ChartKey    string `json:"chartKey,omitempty"`
 	Description string `json:"description,omitempty"`
 	Added       bool   `json:"added"`
 }
@@ -61,6 +64,24 @@ func CatalogFromListSource(key, name, provider, url string) CatalogItem {
 	return CatalogItem{
 		ID: "ytdlp-" + key, Name: name, Provider: provider, Engine: "ytdlp",
 		Kind: "latest", URL: url, Description: "yt-dlp 列表",
+	}
+}
+
+// CatalogFromSourceRank 把源包里的单个 rank 变成目录项。
+// 源榜单默认会在启动/导入时自动同步；这条目录项用于用户删除后手动恢复。
+func CatalogFromSourceRank(key, name, provider string, rk source.Rank) CatalogItem {
+	label := strings.TrimSpace(rk.Label)
+	if label == "" {
+		label = rk.Key
+	}
+	desc := "源榜单"
+	if group := strings.TrimSpace(rk.Group); group != "" {
+		desc += " · " + group
+	}
+	return CatalogItem{
+		ID: "src-" + key + "-" + rk.Key, Name: name + " · " + label,
+		Provider: provider, Engine: "rule", Kind: "latest",
+		SourceID: key, ChartKey: rk.Key, Description: desc,
 	}
 }
 
@@ -147,8 +168,14 @@ func subsequence(s, sub string) bool {
 
 // AsChart 把目录项转成榜单定义。
 func AsChart(it CatalogItem) model.RankChart {
-	return model.RankChart{
+	c := model.RankChart{
 		ID: it.ID, Name: it.Name, Provider: it.Provider, Engine: it.Engine,
-		Kind: it.Kind, Period: it.Period, URLTemplate: it.URL, Enabled: true,
+		Kind: it.Kind, Period: it.Period, URLTemplate: it.URL,
+		SourceID: it.SourceID, ChartKey: it.ChartKey,
+		Enabled: true,
 	}
+	if c.SourceID != "" {
+		c.Origin = "source"
+	}
+	return c
 }

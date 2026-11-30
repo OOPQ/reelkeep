@@ -22,6 +22,7 @@ import (
 
 	"github.com/OOPQ/reelkeep/internal/api"
 	"github.com/OOPQ/reelkeep/internal/backup"
+	"github.com/OOPQ/reelkeep/internal/builtinsources"
 	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/download"
 	"github.com/OOPQ/reelkeep/internal/proc"
@@ -52,6 +53,7 @@ type Instance struct {
 	Paths    config.Paths
 	Store    *store.Store
 	Server   *api.Server
+	Sources  *rule.Manager
 	Download *download.Manager
 	Source   *rule.Manager
 	Existing bool
@@ -197,7 +199,10 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 	websource.Configure(settings.Proxy)
 	autosource.ConfigureHandoff(settings.YtdlpHandoffEnabled())
 	mgr := rule.NewManager(config.ImportedSourcesDir(), reg)
-	seedBuiltinSources()
+	if err := mgr.SetBuiltins(builtinsources.Packages()); err != nil {
+		cleanup()
+		return nil, fmt.Errorf("加载内置解析器失败: %w", err)
+	}
 	mgr.SetProxy(settings.Proxy)
 	loadErrs := mgr.LoadAll()
 
@@ -223,19 +228,24 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 	rankSvc := rankpkg.New(st)
 	rankSvc.Register("bilibili", rankpkg.NewBilibiliFetcher())
 	rankSvc.Register("ytdlp", rankpkg.NewYtDlpFetcher(ytClient))
-	charts := rankpkg.BilibiliCharts()
-	for _, ls := range reg.ListSources() {
-		if strings.TrimSpace(ls.ListURL) == "" {
-			continue
-		}
-		charts = append(charts, rankpkg.ChartFromListSource(ls.Key, ls.Name, ls.Provider, ls.ListURL))
+	rankSvc.Register("native", &rankpkg.ListSourceFetcher{Reg: reg})
+	rankSvc.Register("rule", &rankpkg.ListSourceFetcher{Reg: reg})
+	// 所有已配置的列表源统一生成榜单：内置、导入、声明式、原生都走同一条路径。
+	if err := rankSvc.SyncListSources(reg.ListSources()); err != nil {
+		logf("同步源榜单失败: %v", err)
 	}
-	if err := rankSvc.EnsureCharts(charts); err != nil {
+	if err := rankSvc.EnsureCharts(rankpkg.BilibiliCharts()); err != nil {
 		cleanup()
 		return nil, fmt.Errorf("初始化榜单失败: %w", err)
 	}
+	if n, err := rankSvc.PruneSnapshots(); err != nil {
+		logf("快照保留清理失败: %v", err)
+	} else if n > 0 {
+		logf("已清理旧榜单快照 %d 条", n)
+	}
 
 	srv := api.New(paths, st, reg, mgr, dl, settings, assets)
+	srv.SetLogFile(filepath.Join(paths.Logs, "app.jsonl"))
 	srv.SetYtDlp(ytClient)
 	srv.SetRank(rankSvc)
 	srv.SetVersion(opt.Version)
@@ -244,6 +254,7 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 		return nil, fmt.Errorf("启动失败: %w", err)
 	}
 	srv.StartCoverWorker(ctx)
+	srv.StartPreviewWorker(ctx)
 	dl.SetOnRow(srv.ReloadRow)
 
 	ln, actualPort, err := listen(port)
@@ -308,7 +319,8 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/", actualPort)
 	inst := &Instance{
-		URL: url, Port: actualPort, Paths: paths, Store: st, Server: srv,
+		Sources: mgr,
+		URL:     url, Port: actualPort, Paths: paths, Store: st, Server: srv,
 		Download: dl, Source: mgr, http: httpSrv, extra: extra, ln: ln, lock: lock,
 	}
 	releaseLock = false
@@ -333,6 +345,7 @@ func (i *Instance) Close() {
 	}
 	if i.Server != nil {
 		i.Server.StopCoverWorker()
+		i.Server.StopPreviewWorker()
 	}
 	if i.http != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -346,6 +359,9 @@ func (i *Instance) Close() {
 	}
 	if i.Download != nil {
 		i.Download.Stop()
+	}
+	if i.Sources != nil {
+		i.Sources.Close()
 	}
 	if i.Store != nil {
 		_ = i.Store.Close()

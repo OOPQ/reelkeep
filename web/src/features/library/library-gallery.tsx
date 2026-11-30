@@ -1,19 +1,19 @@
-import * as React from 'react'
 import { Check, Download, Eye, Heart } from 'lucide-react'
-import type { DownloadItem, Row } from '@/types'
+import type { DownloadItem, MediaConfig, Row } from '@/types'
 import { cn, formatCount, formatDate, rowTitle } from '@/lib/utils'
 import { useUiStore } from '@/store/ui'
 import { Card, CardBody, CardFooter, CardMedia, CardMeta, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { IconButton } from '@/components/ui/icon-button'
 import { RatingInput } from '@/components/rating-input'
-import { CoverImage } from '@/components/cover-image'
+import { HoverPreview } from '@/components/hover-preview'
 import { downloadButtonLabel, isDownloadBusy, DownloadProgress } from './download-status'
 import { RowContextMenu, type RowMenuActions } from './row-context-menu'
 
 type Props = {
   rows: Row[]
   downloads: Map<string, DownloadItem>
+  media?: MediaConfig
   selected: string[]
   onToggle: (token: string) => void
   onOpen: (token: string, autoplay?: boolean) => void
@@ -23,7 +23,7 @@ type Props = {
   menu: RowMenuActions
 }
 
-export function LibraryGallery({ rows, downloads, selected, onToggle, onOpen, onFav, onRate, onDownload, menu }: Props) {
+export function LibraryGallery({ rows, downloads, media, selected, onToggle, onOpen, onFav, onRate, onDownload, menu }: Props) {
   const density = useUiStore(s => s.density)
   const multi = useUiStore(s => s.multi)
   const minWidth = density === 'large' ? 220 : density === 'compact' ? 150 : 182
@@ -46,7 +46,7 @@ export function LibraryGallery({ rows, downloads, selected, onToggle, onOpen, on
               onClick={() => multi ? onToggle(row.token) : onOpen(row.token, true)}
             >
               <CardMedia className="aspect-[3/4]">
-                <CoverImage token={row.token} full alt={rowTitle(row)} className="absolute inset-0" />
+                <HoverPreview token={row.token} cover={row.cover} preview={row.preview} media={media} full alt={rowTitle(row)} className="absolute inset-0" />
 
                 {multi ? (
                   <div className="absolute left-2 top-2 z-10" onClick={e => e.stopPropagation()}>

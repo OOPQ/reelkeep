@@ -43,6 +43,14 @@ func FFmpegBinDir() string { return ToolBinDir() }
 // InstallFFmpeg 下载 Windows 静态 ffmpeg + ffprobe 到应用工具目录。
 // 视频查重需要 ffprobe，因此两者一起安装；macOS/Linux 返回包管理器提示。
 func InstallFFmpeg(ctx context.Context, proxy string) (string, error) {
+	return InstallFFmpegWithProgress(ctx, proxy, nil)
+}
+
+// ProgressFunc reports bytes and a short stage label during tool installation.
+type ProgressFunc func(done, total int64, stage string)
+
+// InstallFFmpegWithProgress is InstallFFmpeg with progress reporting.
+func InstallFFmpegWithProgress(ctx context.Context, proxy string, progress ProgressFunc) (string, error) {
 	if runtime.GOOS != "windows" {
 		if runtime.GOOS == "darwin" {
 			return "", errors.New("macOS 请先执行 brew install ffmpeg，或在设置里填写 ffmpeg 路径")
@@ -75,14 +83,14 @@ func InstallFFmpeg(ctx context.Context, proxy string) (string, error) {
 		{ffprobeWindowsURL, "ffprobe.exe"},
 	} {
 		target := filepath.Join(dir, item.name)
-		if err := downloadGunzip(ctx, client, item.url, target); err != nil {
+		if err := downloadGunzip(ctx, client, item.url, target, progress, item.name); err != nil {
 			return "", err
 		}
 	}
 	return filepath.Join(dir, "ffmpeg.exe"), nil
 }
 
-func downloadGunzip(ctx context.Context, client *http.Client, rawURL, target string) error {
+func downloadGunzip(ctx context.Context, client *http.Client, rawURL, target string, progress ProgressFunc, stage string) error {
 	tmp, err := os.CreateTemp("", "reelkeep-ffmpeg-*.gz")
 	if err != nil {
 		return err
@@ -106,7 +114,12 @@ func downloadGunzip(ctx context.Context, client *http.Client, rawURL, target str
 		_ = tmp.Close()
 		return fmt.Errorf("下载 FFmpeg 组件失败: HTTP %d", resp.StatusCode)
 	}
-	if _, err := io.Copy(tmp, io.LimitReader(resp.Body, 256<<20)); err != nil {
+	body := io.Reader(resp.Body)
+	if progress != nil {
+		progress(0, resp.ContentLength, stage)
+		body = &progressReader{reader: resp.Body, total: resp.ContentLength, progress: progress, stage: stage}
+	}
+	if _, err := io.Copy(tmp, io.LimitReader(body, 256<<20)); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("写入 FFmpeg 安装包失败: %w", err)
 	}
@@ -139,4 +152,21 @@ func downloadGunzip(ctx context.Context, client *http.Client, rawURL, target str
 		return closeErr
 	}
 	return os.Rename(target+".part", target)
+}
+
+type progressReader struct {
+	reader   io.Reader
+	done     int64
+	total    int64
+	progress ProgressFunc
+	stage    string
+}
+
+func (r *progressReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if n > 0 {
+		r.done += int64(n)
+		r.progress(r.done, r.total, r.stage)
+	}
+	return n, err
 }

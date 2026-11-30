@@ -227,22 +227,7 @@ func (c *Client) Version(ctx context.Context) (string, error) {
 	if !c.Available() {
 		return "", ErrNotInstalled
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	res, err := goytdlp.New().SetExecutable(c.Path()).Version(ctx)
-	if err != nil {
-		if res != nil {
-			if msg := strings.TrimSpace(res.Stderr); msg != "" {
-				return "", errors.New(msg)
-			}
-		}
-		return "", err
-	}
-	v := strings.TrimSpace(res.Stdout)
-	if v == "" {
-		return "", errors.New("yt-dlp 没有返回版本号")
-	}
-	return v, nil
+	return VersionAt(ctx, c.Path())
 }
 
 // Extract 解析一个 http(s) 链接。

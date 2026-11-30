@@ -53,6 +53,8 @@ func (s *Server) handleRows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows = s.attachTags(rows)
+	s.populateRowCovers(rows)
+	s.populateRowPreviews(rows)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "rows": rows, "total": total, "offset": q.Offset, "limit": q.Limit,
 	})

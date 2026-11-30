@@ -78,6 +78,9 @@ func (s *Server) handleSourceIndex(w http.ResponseWriter, r *http.Request) {
 	ver := s.appVersion()
 	items := make([]indexItem, 0, len(idx.Sources))
 	for _, e := range idx.Sources {
+		if s.srcMgr.IsBuiltin(e.ID) {
+			continue
+		}
 		cur := installed[e.ID]
 		items = append(items, indexItem{
 			IndexEntry:       e,
@@ -100,12 +103,16 @@ func (s *Server) handleSourceInstall(w http.ResponseWriter, r *http.Request) {
 		ID string `json:"id"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	id := strings.ToLower(strings.TrimSpace(body.ID))
 	if id == "" {
 		bad(w, "缺少 id")
+		return
+	}
+	if s.srcMgr.IsBuiltin(id) {
+		bad(w, "该源是内置解析器，不能从外部索引安装")
 		return
 	}
 	urlStr := s.indexURL()
@@ -152,11 +159,17 @@ func (s *Server) handleSourceInstall(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p, err := s.srcMgr.Import(b, true)
+	var p *rule.Package
+	if len(b) >= 2 && b[0] == 'P' && b[1] == 'K' {
+		p, err = s.srcMgr.ImportBundle(b, true)
+	} else {
+		p, err = s.srcMgr.Import(b, true)
+	}
 	if err != nil {
 		bad(w, err.Error())
 		return
 	}
+	s.syncSourceCharts(p)
 	s.logbuf.Add("source", fmt.Sprintf("从索引安装源 %s %s", p.ID, p.Version))
 	s.Bump(false)
 	writeJSON(w, http.StatusOK, map[string]any{

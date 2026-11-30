@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OOPQ/reelkeep/internal/backup"
 	"github.com/OOPQ/reelkeep/internal/update"
 )
 
@@ -46,13 +47,14 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	expected := update.ExpectedSHA(asset)
+	sums, sigInfo, err := update.InspectChecksums(r.Context(), nil, rel.Assets)
+	if err != nil {
+		bad(w, "更新校验失败: "+err.Error())
+		return
+	}
+	expected := strings.ToLower(strings.TrimSpace(sums[filepath.Base(asset.Name)]))
 	if expected == "" {
-		// 旧 Release 没有 digest 字段时，退回下载 SHA256SUMS
-		sums, serr := update.Checksums(r.Context(), nil, rel.Assets)
-		if serr == nil {
-			expected = strings.ToLower(sums[filepath.Base(asset.Name)])
-		}
+		expected = update.ExpectedSHA(asset)
 	}
 	if expected == "" {
 		bad(w, "安装包缺少 SHA256 校验值，已拒绝自动安装")
@@ -74,6 +76,20 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	backupInfo, err := backup.Create(s.paths, s.st, "pre-update-"+rel.Latest)
+	if err != nil {
+		bad(w, "更新前数据库备份失败，已中止安装: "+err.Error())
+		return
+	}
+	state := update.State{
+		FromVersion: current, ToVersion: rel.Latest, BackupName: backupInfo.Name,
+		InstallerPath: dest, Signed: sigInfo.Verified, SignatureErr: sigInfo.Error,
+	}
+	if err := update.WriteState(s.paths.DataDir, state); err != nil {
+		bad(w, "写入更新状态失败，已中止安装: "+err.Error())
+		return
+	}
+
 	cmd := exec.Command(dest, "/S")
 	cmd.Dir = dir
 	if err := cmd.Start(); err != nil {
@@ -81,10 +97,15 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = cmd.Process.Release()
-	s.logbuf.Add("update", "已下载并启动安装程序 "+rel.Latest+"（SHA256 校验通过）")
+	signedLabel := "未签名"
+	if sigInfo.Verified {
+		signedLabel = "签名校验通过"
+	}
+	s.logbuf.Add("update", "已下载并启动安装程序 "+rel.Latest+"（SHA256 "+signedLabel+"）")
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "version": rel.Latest, "file": dest, "sha256": got,
+		"signed": sigInfo.Verified, "signature": sigInfo, "backup": backupInfo.Name,
 	})
 	// 安装器会 taskkill 当前进程；这里再兜底关窗
 	go func() {

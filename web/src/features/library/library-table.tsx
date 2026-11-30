@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { Link } from 'react-router-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ArrowDown,
@@ -9,14 +10,14 @@ import {
   Play,
   Star,
 } from 'lucide-react'
-import type { DownloadItem, Row } from '@/types'
+import type { DownloadItem, MediaConfig, Row } from '@/types'
 import { cn, formatBytes, formatCount, formatDate, rowTitle } from '@/lib/utils'
 import { downloadButtonLabel, isDownloadBusy } from './download-status'
 import { Checkbox } from '@/components/ui/checkbox'
 import { IconButton } from '@/components/ui/icon-button'
 import { RatingInput } from '@/components/rating-input'
 import { StatusBadge } from '@/components/status-badge'
-import { CoverImage } from '@/components/cover-image'
+import { HoverPreview } from '@/components/hover-preview'
 import { useUiStore, type TableColKey } from '@/store/ui'
 import type { SortDir, SortKey } from './library-filters'
 import { RowContextMenu, type RowMenuActions } from './row-context-menu'
@@ -34,10 +35,12 @@ type Props = {
   onSort: (key: SortKey) => void
   multi: boolean
   downloads: Map<string, DownloadItem>
+  media?: MediaConfig
   menu: RowMenuActions
 }
 
 const COL_ORDER: TableColKey[] = ['cover', 'title', 'tags', 'rank', 'duration', 'res', 'size', 'views', 'likes', 'rating', 'first_seen', 'file_added_at', 'status']
+const COVER_ASPECT = 64 / 86
 const SORTABLE: Partial<Record<TableColKey, SortKey>> = {
   title: 'title',
   rank: 'rank',
@@ -54,10 +57,24 @@ const COL_LABEL: Record<TableColKey, string> = {
   views: '观看', likes: '点赞', rating: '评分', first_seen: '发现', file_added_at: '文件入库', status: '状态',
 }
 
+const DEFAULT_COL_WIDTH: Record<TableColKey, number> = {
+  cover: 84,
+  title: 320,
+  tags: 170,
+  rank: 64,
+  duration: 78,
+  res: 94,
+  size: 86,
+  views: 76,
+  likes: 76,
+  rating: 92,
+  first_seen: 108,
+  file_added_at: 118,
+  status: 74,
+}
+
 function defaultColWidth(key: TableColKey) {
-  if (key === 'size') return 86
-  if (key === 'file_added_at') return 118
-  return 80
+  return DEFAULT_COL_WIDTH[key]
 }
 
 function ResizeHandle({ col }: { col: TableColKey }) {
@@ -68,6 +85,8 @@ function ResizeHandle({ col }: { col: TableColKey }) {
       role="separator"
       aria-orientation="vertical"
       aria-label={`调整${COL_LABEL[col]}列宽`}
+      title="拖拽调整列宽，双击恢复默认"
+      onDoubleClick={() => setTableCol(col, { width: defaultColWidth(col) })}
       onPointerDown={e => {
         e.preventDefault()
         e.stopPropagation()
@@ -145,6 +164,7 @@ export function LibraryTable({
   onSort,
   multi,
   downloads,
+  media,
   menu,
 }: Props) {
   const tableCols = useUiStore(s => s.tableCols)
@@ -168,10 +188,14 @@ export function LibraryTable({
   }, [])
 
   const visible = COL_ORDER.filter(key => tableCols[key]?.visible !== false)
+  const coverWidth = visible.includes('cover') ? (tableCols.cover?.width || defaultColWidth('cover')) : 0
+  // 封面列变宽时，行高跟着封面一起长，详情/标签等列不会被压扁。
+  const rowHeight = coverWidth > 0
+    ? Math.max(112, Math.round((coverWidth - 16) / COVER_ASPECT + 20))
+    : 112
   const minWidth = (multi ? 40 : 0) + visible.reduce((sum, key) => sum + (tableCols[key]?.width || defaultColWidth(key)), 0) + 104
   const colSpan = visible.length + (multi ? 1 : 0) + 1
   const virtual = rows.length > 80
-  const rowHeight = 112
   const virtualizer = useVirtualizer({
     count: virtual ? rows.length : 0,
     getScrollElement: () => scrollRef.current,
@@ -180,6 +204,9 @@ export function LibraryTable({
     scrollMargin: headerH,
   })
   const virtualItems = virtualizer.getVirtualItems()
+  React.useEffect(() => {
+    virtualizer.measure()
+  }, [rowHeight])
   const padTop = virtualItems.length ? Math.max(0, virtualItems[0].start - headerH) : 0
   const padBottom = virtualItems.length ? Math.max(0, virtualizer.getTotalSize() - (virtualItems[virtualItems.length - 1].end - headerH)) : 0
 
@@ -229,8 +256,8 @@ export function LibraryTable({
           ) : null}
           {visible.includes('cover') ? (
             <td className="px-2 py-2.5">
-              <button type="button" onClick={activate} className="block" aria-label="打开预览">
-                <CoverImage token={row.token} full alt={rowTitle(row)} className="h-[86px] w-[64px] rounded-[7px]" />
+              <button type="button" onClick={activate} className="block w-full" aria-label="打开预览">
+                <HoverPreview token={row.token} cover={row.cover} preview={row.preview} media={media} full alt={rowTitle(row)} className="aspect-[64/86] w-full rounded-[7px]" />
               </button>
             </td>
           ) : null}
@@ -362,7 +389,9 @@ export function LibraryTable({
         <div className="grid min-h-[220px] place-items-center px-6 text-center">
           <div>
             <div className="text-[12px] font-medium">没有符合条件的条目</div>
-            <div className="mt-1 text-[10px] text-[color:var(--subtle)]">试试清空查询或筛选条件。</div>
+            <div className="mt-1 text-[10px] text-[color:var(--subtle)]">
+              试试清空查询或筛选条件，或者去 <Link className="text-[color:var(--primary-2)] hover:underline" to="/charts">榜单获取</Link>。
+            </div>
           </div>
         </div>
       ) : null}

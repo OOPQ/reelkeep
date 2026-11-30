@@ -101,13 +101,20 @@ func main() {
 		Frameless:        true,
 		BackgroundColour: application.NewRGB(8, 12, 17),
 		Windows: application.WindowsWindow{
-			Theme:                      application.Dark,
-			NonClientRegionSupport:     true,
-			WebView2CompositionHosting: true,
+			Theme:                  application.Dark,
+			NonClientRegionSupport: true,
 		},
 		URL: inst.URL,
 	})
 	inst.Server.SetWindowController(winController{window})
+	inst.Server.SetFilePicker(func() (string, error) {
+		return app.Dialog.OpenFile().
+			CanChooseDirectories(false).
+			CanChooseFiles(true).
+			SetTitle("选择可执行文件").
+			AttachToWindow(window).
+			PromptForSingleSelection()
+	})
 	inst.Server.SetFolderPicker(func() (string, error) {
 		return app.Dialog.OpenFile().
 			CanChooseDirectories(true).

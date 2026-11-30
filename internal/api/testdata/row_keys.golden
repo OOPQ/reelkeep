@@ -1,3 +1,4 @@
+cover
 cover_url
 download_headers
 download_kind
@@ -19,6 +20,7 @@ origin
 page
 page_url
 play_count
+preview
 rank
 rating
 recycled_at

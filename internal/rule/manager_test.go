@@ -92,6 +92,98 @@ func TestManagerRejectsBuiltinCollision(t *testing.T) {
 	}
 }
 
+func TestManagerBuiltinsFromMemory(t *testing.T) {
+	dir := t.TempDir()
+	reg := source.EmptyRegistry()
+	m := NewManager(dir, reg)
+	pkg, err := Parse(readFile(t, "demo.json"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetBuiltins([]*Package{pkg}); err != nil {
+		t.Fatal(err)
+	}
+	if errs := m.LoadAll(); len(errs) != 0 {
+		t.Fatalf("LoadAll: %v", errs)
+	}
+	list := m.List()
+	if len(list) != 1 || list[0].Origin != "builtin" || list[0].Path != "" {
+		t.Fatalf("内置源列表不对: %+v", list)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "demo.json")); !os.IsNotExist(err) {
+		t.Fatalf("内置源不应写入磁盘: %v", err)
+	}
+	if _, ok := reg.Get("demo"); !ok {
+		t.Fatal("内置源应注册到 Registry")
+	}
+	if err := m.Remove("demo"); err == nil {
+		t.Fatal("内置源不允许删除")
+	}
+	if _, err := m.Import(readFile(t, "demo.json"), true); err == nil {
+		t.Fatal("内置源同 id 不允许导入覆盖")
+	}
+	raw, err := m.Export("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse(raw, "builtin.json"); err != nil {
+		t.Fatalf("内置源导出不可解析: %v", err)
+	}
+}
+
+func TestManagerIgnoresSeededBuiltinFile(t *testing.T) {
+	dir := t.TempDir()
+	reg := source.EmptyRegistry()
+	m := NewManager(dir, reg)
+	pkg, err := Parse(readFile(t, "demo.json"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "demo.json"), readFile(t, "demo.json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetBuiltins([]*Package{pkg}); err != nil {
+		t.Fatal(err)
+	}
+	if errs := m.LoadAll(); len(errs) != 0 {
+		t.Fatalf("LoadAll: %v", errs)
+	}
+	list := m.List()
+	if len(list) != 1 || list[0].Origin != "builtin" {
+		t.Fatalf("旧内置文件应被忽略: %+v", list)
+	}
+}
+
+func TestManagerBuiltinEnabledStatePersists(t *testing.T) {
+	dir := t.TempDir()
+	reg := source.EmptyRegistry()
+	m := NewManager(dir, reg)
+	pkg, err := Parse(readFile(t, "demo.json"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetBuiltins([]*Package{pkg}); err != nil {
+		t.Fatal(err)
+	}
+	if errs := m.LoadAll(); len(errs) != 0 {
+		t.Fatalf("LoadAll: %v", errs)
+	}
+	if err := m.SetEnabled("demo", false); err != nil {
+		t.Fatal(err)
+	}
+	m2 := NewManager(dir, source.EmptyRegistry())
+	if err := m2.SetBuiltins([]*Package{pkg}); err != nil {
+		t.Fatal(err)
+	}
+	if errs := m2.LoadAll(); len(errs) != 0 {
+		t.Fatalf("reload: %v", errs)
+	}
+	list := m2.List()
+	if len(list) != 1 || list[0].Enabled || list[0].Origin != "builtin" {
+		t.Fatalf("内置源禁用状态未持久化: %+v", list)
+	}
+}
+
 func TestManagerRecordResult(t *testing.T) {
 	dir := t.TempDir()
 	reg := source.EmptyRegistry()

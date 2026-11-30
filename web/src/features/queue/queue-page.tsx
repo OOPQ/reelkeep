@@ -28,7 +28,6 @@ import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Progress } from '@/components/ui/progress'
-import { Badge } from '@/components/ui/badge'
 import { IconButton } from '@/components/ui/icon-button'
 import { Card } from '@/components/ui/card'
 import { CoverImage } from '@/components/cover-image'
@@ -276,6 +275,7 @@ export function QueuePage() {
               >
                 <CoverImage
                   token={item.token}
+                  cover={row?.cover}
                   className="h-[72px] w-[54px]"
                   imgClassName="transition-transform duration-300 group-hover/cover:scale-105"
                   alt={row ? rowTitle(row) : item.token}

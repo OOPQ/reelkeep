@@ -68,7 +68,7 @@ func (s *Server) handleTagsWrite(w http.ResponseWriter, r *http.Request) {
 		Tokens   []string `json:"tokens"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	switch body.Action {

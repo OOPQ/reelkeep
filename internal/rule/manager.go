@@ -12,17 +12,18 @@ import (
 	"sync"
 	"time"
 
+	"github.com/OOPQ/reelkeep/internal/extractor"
 	"github.com/OOPQ/reelkeep/internal/jsonx"
 	"github.com/OOPQ/reelkeep/internal/secrets"
 	"github.com/OOPQ/reelkeep/internal/source"
 )
 
-// ErrExists 表示同 id 的源已存在且未要求覆盖。
+// ErrExists 表示同 id 的源已存在且要求覆盖
 var ErrExists = errors.New("同 id 的源已存在")
 
 const maxImportBytes = 256 << 10
 
-// Item 是管理器里的一个源包。
+// Item 理器里的为包
 type Item struct {
 	Pkg         *Package
 	Enabled     bool
@@ -33,7 +34,7 @@ type Item struct {
 	LastError   string
 }
 
-// ItemView 是给 UI 的快照。
+// ItemView 昻 UI 的快照
 type ItemView struct {
 	ID             string        `json:"id"`
 	Name           string        `json:"name"`
@@ -46,6 +47,8 @@ type ItemView struct {
 	Ranks          []source.Rank `json:"ranks"`
 	Enabled        bool          `json:"enabled"`
 	Origin         string        `json:"origin"`
+	Runtime        string        `json:"runtime,omitempty"`
+	ProcessStatus  string        `json:"processStatus,omitempty"`
 	Path           string        `json:"path"`
 	InstalledAt    string        `json:"installedAt,omitempty"`
 	LastRunAt      string        `json:"lastRunAt,omitempty"`
@@ -74,35 +77,74 @@ type indexItem struct {
 	LastError   string `json:"lastError,omitempty"`
 }
 
-// Manager 负责外部源包的安装、启用、删除和最近运行状态。
+// Manager 负责外部源包的安装启用删除和近运行状态
 type Manager struct {
 	dir     string
 	reg     *source.Registry
 	secrets *secrets.Store
 
-	mu    sync.Mutex
-	items map[string]*Item
-	proxy string
+	mu       sync.Mutex
+	items    map[string]*Item
+	native   map[string]*NativeSource
+	builtins []*Package
+	builtin  map[string]bool
+	proxy    string
 }
 
-// NewManager 创建管理器（不会自动加载）。
+// NewManager 创建管理噼不会臊加载）
 func NewManager(dir string, reg *source.Registry) *Manager {
 	return &Manager{
 		dir:     dir,
 		reg:     reg,
 		items:   map[string]*Item{},
+		native:  map[string]*NativeSource{},
+		builtin: map[string]bool{},
 		secrets: secrets.New(filepath.Join(filepath.Dir(dir), "secrets")),
 	}
 }
 
-// Proxy 返回当前显式代理（供抓取器动态读取）。
+// SetBuiltins installs parsers compiled into the application. They are loaded
+// before on-disk source packages; files using the same ID are ignored.
+func (m *Manager) SetBuiltins(pkgs []*Package) error {
+	seen := map[string]bool{}
+	normalized := make([]*Package, 0, len(pkgs))
+	for _, p := range pkgs {
+		if p == nil {
+			return errors.New("内置源包为空")
+		}
+		p.path = ""
+		p.normalize()
+		if errs := p.Validate(); len(errs) > 0 {
+			return fmt.Errorf("内置源 %s: %w", p.ID, errors.Join(errs...))
+		}
+		key := strings.ToLower(p.ID)
+		if seen[key] {
+			return fmt.Errorf("内置源 id 重复: %s", p.ID)
+		}
+		seen[key] = true
+		normalized = append(normalized, p)
+	}
+	m.mu.Lock()
+	m.builtins = normalized
+	m.builtin = seen
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *Manager) IsBuiltin(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.builtin[strings.ToLower(id)]
+}
+
+// Proxy 返回当前显式代理（供抓取器动态取）
 func (m *Manager) Proxy() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.proxy
 }
 
-// SetProxy 更新显式代理；已创建的抓取器会在下一次请求时生效。
+// SetProxy 更新显式代理；已创建的抓取器会在下一次求时生效
 func (m *Manager) SetProxy(p string) {
 	m.mu.Lock()
 	m.proxy = strings.TrimSpace(p)
@@ -168,7 +210,7 @@ func (m *Manager) fetcher(p *Package) (Fetcher, error) {
 	return f, nil
 }
 
-// saveBrowserCookies 合并浏览器带回来的 Cookie（同名覆盖），有变化才落盘。
+// saveBrowserCookies 合并浏览器带回来的 Cookie（同名覆盖），有变化才落盘
 func (m *Manager) saveBrowserCookies(id, cookie string) {
 	if strings.TrimSpace(cookie) == "" {
 		return
@@ -181,7 +223,7 @@ func (m *Manager) saveBrowserCookies(id, cookie string) {
 	_ = m.secrets.Save(strings.ToLower(id), merged)
 }
 
-// mergeCookie 合并两个 Cookie 头，保留先出现的键顺序，同名以后者为准。
+// mergeCookie 合并两个 Cookie 头，保留先出现的锡序，同名以后者为准
 func mergeCookie(current, incoming string) string {
 	kv := map[string]string{}
 	var order []string
@@ -212,7 +254,7 @@ func mergeCookie(current, incoming string) string {
 	return strings.Join(parts, "; ")
 }
 
-// cookie 读取该源保存的 Cookie（没有就是空串）。
+// cookie 读取该源保存的 Cookie（没有就是空串）
 func (m *Manager) cookie(id string) string {
 	rec, ok, err := m.secrets.Get(strings.ToLower(id))
 	if err != nil || !ok {
@@ -221,20 +263,34 @@ func (m *Manager) cookie(id string) string {
 	return rec.Cookie
 }
 
-// Cookie 对外暴露当前 Cookie（下载器注入用）。
+// Cookie 对暴露当前 Cookie（下载器注入甼
 func (m *Manager) Cookie(id string) string { return m.cookie(id) }
 
-// LoadAll 加载目录下的全部源包，并按索引恢复启用状态。
+// LoadAll 加载内置源和盽下的外部源包，并按索引恢复启用状态
 func (m *Manager) LoadAll() []error {
 	if err := os.MkdirAll(m.dir, 0o755); err != nil {
 		return []error{err}
 	}
 	idx := m.readIndex()
-	pkgs, errs := LoadDir(m.dir)
+	external, errs := LoadDir(m.dir)
 
 	m.mu.Lock()
+	builtins := append([]*Package{}, m.builtins...)
+	for _, ns := range m.native {
+		ns.host.Close()
+	}
+	m.native = map[string]*NativeSource{}
 	m.items = map[string]*Item{}
 	m.mu.Unlock()
+
+	pkgs := make([]*Package, 0, len(builtins)+len(external))
+	pkgs = append(pkgs, builtins...)
+	for _, p := range external {
+		if m.IsBuiltin(p.ID) {
+			continue
+		}
+		pkgs = append(pkgs, p)
+	}
 
 	for _, p := range pkgs {
 		st, ok := idx[strings.ToLower(p.ID)]
@@ -248,6 +304,9 @@ func (m *Manager) LoadAll() []error {
 			}
 			lastAt, lastOK, lastErr = st.LastRunAt, st.LastRunOK, st.LastError
 		}
+		if p.Origin() == "builtin" {
+			installedAt = ""
+		}
 		it := &Item{
 			Pkg: p, Enabled: enabled, Path: p.Path(), InstalledAt: installedAt,
 			LastRunAt: lastAt, LastRunOK: lastOK, LastError: lastErr,
@@ -256,18 +315,75 @@ func (m *Manager) LoadAll() []error {
 		m.items[strings.ToLower(p.ID)] = it
 		m.mu.Unlock()
 		if enabled {
-			f, err := m.fetcher(p)
-			if err != nil {
+			if err := m.register(p); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", p.ID, err))
 				continue
 			}
-			m.reg.Add(p.Manifest(), New(p, f))
 		}
 	}
 	return errs
 }
 
-// List 返回全部已安装源（含禁用的）。
+// Close 关闭所有 native extractor 子进程
+func (m *Manager) Close() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, ns := range m.native {
+		ns.host.Close()
+		delete(m.native, id)
+	}
+}
+
+func (m *Manager) unregister(id string) {
+	m.reg.Remove(id)
+	m.reg.RemoveList(id)
+	m.mu.Lock()
+	if ns := m.native[strings.ToLower(id)]; ns != nil {
+		ns.host.Close()
+		delete(m.native, strings.ToLower(id))
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) register(p *Package) error {
+	m.unregister(p.ID)
+	if p.Extractor != nil {
+		command, err := m.extractorCommand(p)
+		if err != nil {
+			return err
+		}
+		host := extractor.NewHost(command, p.Extractor.Args, filepath.Dir(p.Path()))
+		ns := NewNativeSource(p, host)
+		m.mu.Lock()
+		m.native[strings.ToLower(p.ID)] = ns
+		m.mu.Unlock()
+		m.reg.Add(p.Manifest(), ns)
+		m.reg.AddList(p.ID, ns)
+		return nil
+	}
+	f, err := m.fetcher(p)
+	if err != nil {
+		return err
+	}
+	m.reg.Add(p.Manifest(), New(p, f))
+	return nil
+}
+
+func (m *Manager) extractorCommand(p *Package) (string, error) {
+	cmd := strings.TrimSpace(p.Extractor.Command)
+	if cmd == "" {
+		return "", fmt.Errorf("extractor command 为空")
+	}
+	if !filepath.IsAbs(cmd) {
+		cmd = filepath.Join(filepath.Dir(p.Path()), filepath.FromSlash(cmd))
+	}
+	if _, err := os.Stat(cmd); err != nil {
+		return "", fmt.Errorf("extractor 不存在: %s", cmd)
+	}
+	return cmd, nil
+}
+
+// List 返回全部已安装源（含禁用的）
 func (m *Manager) List() []ItemView {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -296,6 +412,9 @@ func (m *Manager) List() []ItemView {
 		}
 		hasAuth, authAt := m.secrets.Info(p.ID)
 		tier, replacement, deprecated := "legacy", "", false
+		if p.Extractor != nil {
+			tier = "native"
+		}
 		if man, ok := m.reg.Manifest(p.ID); ok {
 			if man.Tier != "" {
 				tier = man.Tier
@@ -303,11 +422,22 @@ func (m *Manager) List() []ItemView {
 			replacement = man.Replacement
 			deprecated = man.Deprecated
 		}
+		runtimeName := "declarative"
+		processStatus := ""
+		if p.Extractor != nil {
+			runtimeName = p.Extractor.Runtime
+			if ns := m.native[strings.ToLower(p.ID)]; ns != nil {
+				processStatus = ns.host.Status()
+			}
+		}
+		if p.Origin() == "builtin" {
+			tier = "builtin"
+		}
 		out = append(out, ItemView{
 			ID: p.ID, Name: p.Name, Version: p.Version, Author: p.Author,
 			Description: p.Description, BaseURL: p.BaseURL, Hosts: hosts,
 			Capabilities: p.Capabilities, Ranks: ranks, Enabled: it.Enabled,
-			Origin: "imported", Path: it.Path, InstalledAt: it.InstalledAt,
+			Origin: p.Origin(), Runtime: runtimeName, ProcessStatus: processStatus, Path: it.Path, InstalledAt: it.InstalledAt,
 			LastRunAt: it.LastRunAt, LastRunOK: it.LastRunOK, LastError: it.LastError,
 			AuthType: authType, AuthConfigured: hasAuth, AuthUpdatedAt: authAt,
 			LoginURL: loginURL, CheckURL: checkURL,
@@ -317,7 +447,7 @@ func (m *Manager) List() []ItemView {
 	return out
 }
 
-// Package 按 id 取源包。
+// Package 按 id 取源包
 func (m *Manager) Package(id string) (*Package, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -328,7 +458,7 @@ func (m *Manager) Package(id string) (*Package, bool) {
 	return it.Pkg, true
 }
 
-// Import 校验并安装一个源包。同 id 存在时需 overwrite。
+// Import 校验并安装一为包同 id 存在时需 overwrite
 func (m *Manager) Import(data []byte, overwrite bool) (*Package, error) {
 	if len(data) == 0 {
 		return nil, errors.New("内容为空")
@@ -340,9 +470,8 @@ func (m *Manager) Import(data []byte, overwrite bool) (*Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 不允许覆盖已有原生实现的源（否则会被同名外部源静默替换）；
-	// 只有配置清单、没有 Go 实现的 id 允许用外部源补位。
-	if m.reg.HasBuiltin(p.ID) {
+	// 不允许覆盖已有原生实现或编译进程序的内置解析器，否则会被同名外部源静默替换。
+	if m.reg.HasBuiltin(p.ID) || m.IsBuiltin(p.ID) {
 		return nil, fmt.Errorf("源 id %q 已有内置实现，请换一个 id", p.ID)
 	}
 
@@ -364,6 +493,11 @@ func (m *Manager) Import(data []byte, overwrite bool) (*Package, error) {
 		return nil, err
 	}
 	dest := filepath.Join(m.dir, p.ID+".json")
+	if exists {
+		if old, err := os.ReadFile(dest); err == nil {
+			_ = os.WriteFile(dest+".bak", old, 0o644)
+		}
+	}
 	tmp := dest + ".tmp"
 	if err := os.WriteFile(tmp, jsonx.Clean(data), 0o644); err != nil {
 		return nil, err
@@ -381,13 +515,12 @@ func (m *Manager) Import(data []byte, overwrite bool) (*Package, error) {
 	m.items[strings.ToLower(p.ID)] = it
 	m.mu.Unlock()
 
-	m.reg.Remove(p.ID)
 	if enabled {
-		f, err := m.fetcher(p)
-		if err != nil {
+		if err := m.register(p); err != nil {
 			return nil, err
 		}
-		m.reg.Add(p.Manifest(), New(p, f))
+	} else {
+		m.unregister(p.ID)
 	}
 	if err := m.saveIndex(); err != nil {
 		return nil, err
@@ -395,7 +528,7 @@ func (m *Manager) Import(data []byte, overwrite bool) (*Package, error) {
 	return p, nil
 }
 
-// SetEnabled 启用/禁用一个源。
+// SetEnabled 吔/禁用为
 func (m *Manager) SetEnabled(id string, on bool) error {
 	key := strings.ToLower(id)
 	m.mu.Lock()
@@ -408,18 +541,17 @@ func (m *Manager) SetEnabled(id string, on bool) error {
 	pkg := it.Pkg
 	m.mu.Unlock()
 
-	m.reg.Remove(pkg.ID)
 	if on {
-		f, err := m.fetcher(pkg)
-		if err != nil {
+		if err := m.register(pkg); err != nil {
 			return err
 		}
-		m.reg.Add(pkg.Manifest(), New(pkg, f))
+	} else {
+		m.unregister(pkg.ID)
 	}
 	return m.saveIndex()
 }
 
-// Remove 删除一个源（只删导入目录里的文件）。
+// Remove 删除为（只删入目录里的文件）
 func (m *Manager) Remove(id string) error {
 	key := strings.ToLower(id)
 	m.mu.Lock()
@@ -428,11 +560,15 @@ func (m *Manager) Remove(id string) error {
 		m.mu.Unlock()
 		return fmt.Errorf("没有这个源：%s", id)
 	}
+	if it.Pkg.Origin() == "builtin" || m.builtin[key] {
+		m.mu.Unlock()
+		return fmt.Errorf("内置源不能删除：%s", id)
+	}
 	path := it.Path
 	delete(m.items, key)
 	m.mu.Unlock()
 
-	m.reg.Remove(it.Pkg.ID)
+	m.unregister(it.Pkg.ID)
 	if path != "" {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
@@ -441,13 +577,16 @@ func (m *Manager) Remove(id string) error {
 	return m.saveIndex()
 }
 
-// Export 返回源包原始 JSON（用于备份/分享）。
+// Export 返回源包原始 JSON（用于备份/分享）
 func (m *Manager) Export(id string) ([]byte, error) {
 	m.mu.Lock()
 	it, ok := m.items[strings.ToLower(id)]
 	m.mu.Unlock()
 	if !ok {
 		return nil, fmt.Errorf("没有这个源：%s", id)
+	}
+	if it.Path == "" {
+		return json.MarshalIndent(it.Pkg, "", "  ")
 	}
 	b, err := os.ReadFile(it.Path)
 	if err != nil {
@@ -456,7 +595,7 @@ func (m *Manager) Export(id string) ([]byte, error) {
 	return jsonx.Clean(b), nil
 }
 
-// RecordResult 记录最近一次抓取结果（UI 用来显示成功率/错误）。
+// RecordResult 记录最近一次抓取结果（UI 用来显示成功率/错误）
 func (m *Manager) RecordResult(id string, runErr error) {
 	key := strings.ToLower(id)
 	m.mu.Lock()
@@ -476,16 +615,16 @@ func (m *Manager) RecordResult(id string, runErr error) {
 	_ = m.saveIndex()
 }
 
-// NewFetcher 给上层（测试/预览）创建带登录态的抓取器。
+// NewFetcher 给上层（测试/预）创建带登录态的抓取器
 func (m *Manager) NewFetcher(p *Package) (Fetcher, error) { return m.fetcher(p) }
 
-// HasAuth 判断某个源是否已保存凭据。
+// HasAuth 判断某个源是否已保存凍
 func (m *Manager) HasAuth(id string) bool {
 	has, _ := m.secrets.Info(strings.ToLower(id))
 	return has
 }
 
-// SetAuth 保存一个源的登录 Cookie（加密落盘）。
+// SetAuth 保存该源的登录 Cookie（加密落盘）
 func (m *Manager) SetAuth(id, cookie string) error {
 	p, ok := m.Package(id)
 	if !ok {
@@ -497,7 +636,7 @@ func (m *Manager) SetAuth(id, cookie string) error {
 	return m.secrets.Save(p.ID, cookie)
 }
 
-// ClearAuth 清除源保存的 Cookie。
+// ClearAuth 清除源保存的 Cookie
 func (m *Manager) ClearAuth(id string) error {
 	p, ok := m.Package(id)
 	if !ok {
@@ -506,7 +645,7 @@ func (m *Manager) ClearAuth(id string) error {
 	return m.secrets.Delete(p.ID)
 }
 
-// TestAuth 用已保存的 Cookie 请求检测页，判断登录是否仍然有效。
+// TestAuth 用已保存 Cookie 请求检测页，判断登录是否仍然有效
 func (m *Manager) TestAuth(ctx context.Context, id string) (bool, string, error) {
 	p, ok := m.Package(id)
 	if !ok || p.Auth == nil {

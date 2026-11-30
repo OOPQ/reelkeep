@@ -231,14 +231,26 @@ CREATE TABLE IF NOT EXISTS dedupe_ignores (
   tokens     TEXT DEFAULT '',
   created_at TEXT DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS link_candidates (
+CREATE TABLE IF NOT EXISTS inbox_items (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  dedupe_key   TEXT NOT NULL UNIQUE,
+  kind         TEXT DEFAULT 'link',
   batch_id     TEXT DEFAULT '',
-  url          TEXT NOT NULL UNIQUE,
+  batch_name   TEXT DEFAULT '',
+  url          TEXT DEFAULT '',
   source       TEXT DEFAULT '',
+  source_id    TEXT DEFAULT '',
+  engine       TEXT DEFAULT '',
+  origin       TEXT DEFAULT '',
+  chart_id     TEXT DEFAULT '',
+  chart_key    TEXT DEFAULT '',
+  rank         TEXT DEFAULT '',
   title        TEXT DEFAULT '',
   page_url     TEXT DEFAULT '',
   media_url    TEXT DEFAULT '',
+  cover_url    TEXT DEFAULT '',
+  duration     TEXT DEFAULT '',
+  seconds      TEXT DEFAULT '',
   token        TEXT DEFAULT '',
   uid          TEXT DEFAULT '',
   size         INTEGER DEFAULT 0,
@@ -248,11 +260,14 @@ CREATE TABLE IF NOT EXISTS link_candidates (
   range_ok     INTEGER DEFAULT 0,
   probe_error  TEXT DEFAULT '',
   error        TEXT DEFAULT '',
+  row_json     TEXT DEFAULT '',
   status       TEXT DEFAULT 'pending',
   created_at   TEXT DEFAULT '',
   updated_at   TEXT DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS idx_link_candidates_status ON link_candidates(status, id);
+CREATE INDEX IF NOT EXISTS idx_inbox_items_status ON inbox_items(status, id);
+CREATE INDEX IF NOT EXISTS idx_inbox_items_kind ON inbox_items(kind, status, id);
+CREATE INDEX IF NOT EXISTS idx_inbox_items_url ON inbox_items(url);
 CREATE TABLE IF NOT EXISTS cover_tasks (
   token       TEXT PRIMARY KEY,
   url         TEXT DEFAULT '',
@@ -264,6 +279,93 @@ CREATE TABLE IF NOT EXISTS cover_tasks (
   updated_at  TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_cover_tasks_pending ON cover_tasks(status, next_at);
+
+CREATE TABLE IF NOT EXISTS cover_assets (
+  uid          TEXT PRIMARY KEY,
+  source_url   TEXT DEFAULT '',
+  source_kind  TEXT DEFAULT 'remote',
+  state        TEXT NOT NULL DEFAULT 'queued',
+  version      TEXT DEFAULT '',
+  file_path    TEXT DEFAULT '',
+  mime         TEXT DEFAULT 'image/jpeg',
+  width        INTEGER DEFAULT 0,
+  height       INTEGER DEFAULT 0,
+  bytes        INTEGER DEFAULT 0,
+  attempts     INTEGER DEFAULT 0,
+  retry_at     TEXT DEFAULT '',
+  last_error   TEXT DEFAULT '',
+  created_at   TEXT DEFAULT '',
+  updated_at   TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_cover_assets_due ON cover_assets(state, retry_at);
+
+CREATE TABLE IF NOT EXISTS media_probe (
+  uid TEXT PRIMARY KEY,
+  token TEXT DEFAULT '',
+  container TEXT DEFAULT '',
+  video_codec TEXT DEFAULT '',
+  width INTEGER DEFAULT 0,
+  height INTEGER DEFAULT 0,
+  fps REAL DEFAULT 0,
+  bitrate INTEGER DEFAULT 0,
+  audio_codec TEXT DEFAULT '',
+  audio_channels INTEGER DEFAULT 0,
+  audio_bitrate INTEGER DEFAULT 0,
+  duration REAL DEFAULT 0,
+  file_size INTEGER DEFAULT 0,
+  probed_at TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS media_jobs (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'transcode',
+  token TEXT NOT NULL DEFAULT '',
+  uid TEXT DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'queued',
+  preset TEXT DEFAULT '',
+  input_path TEXT DEFAULT '',
+  staging_path TEXT DEFAULT '',
+  backup_path TEXT DEFAULT '',
+  output_path TEXT DEFAULT '',
+  old_size INTEGER DEFAULT 0,
+  new_size INTEGER DEFAULT 0,
+  old_mtime TEXT DEFAULT '',
+  new_mtime TEXT DEFAULT '',
+  progress REAL DEFAULT 0,
+  speed TEXT DEFAULT '',
+  error TEXT DEFAULT '',
+  created_at TEXT DEFAULT '',
+  started_at TEXT DEFAULT '',
+  swapped_at TEXT DEFAULT '',
+  finished_at TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_media_jobs_state ON media_jobs(state, created_at);
+CREATE INDEX IF NOT EXISTS idx_media_jobs_token ON media_jobs(token, state);
+
+CREATE TABLE IF NOT EXISTS preview_assets (
+  uid          TEXT PRIMARY KEY,
+  source_path  TEXT DEFAULT '',
+  source_size  INTEGER DEFAULT 0,
+  source_mtime TEXT DEFAULT '',
+  state        TEXT NOT NULL DEFAULT 'queued',
+  format       TEXT DEFAULT 'gif',
+  version      TEXT DEFAULT '',
+  file_path    TEXT DEFAULT '',
+  mime         TEXT DEFAULT 'image/gif',
+  duration_ms  INTEGER DEFAULT 0,
+  width        INTEGER DEFAULT 0,
+  height       INTEGER DEFAULT 0,
+  bytes        INTEGER DEFAULT 0,
+  start_ms     INTEGER DEFAULT 0,
+  priority     INTEGER DEFAULT 0,
+  attempts     INTEGER DEFAULT 0,
+  retry_at     TEXT DEFAULT '',
+  last_error   TEXT DEFAULT '',
+  last_access  TEXT DEFAULT '',
+  created_at   TEXT DEFAULT '',
+  updated_at   TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_preview_assets_due ON preview_assets(state, retry_at);
 
 CREATE TABLE IF NOT EXISTS app_meta (
   key   TEXT PRIMARY KEY,
@@ -292,90 +394,8 @@ END;`,
 }
 
 func (s *Store) ensureSchema() error {
-	for _, stmt := range strings.Split(schema, ";") {
-		if strings.TrimSpace(stmt) == "" {
-			continue
-		}
-		if _, err := s.db.Exec(stmt); err != nil {
-			return fmt.Errorf("建表失败: %w", err)
-		}
-	}
-	for _, stmt := range ftsTriggers {
-		if _, err := s.db.Exec(stmt); err != nil {
-			return fmt.Errorf("建全文索引失败: %w", err)
-		}
-	}
-	// v2 起 web 是正式 provider（web@...），不再归入 other。
-	// 旧库里的 other 行由 token 迁移按 token 前缀/URL 归一。
-	// 老库补列：collections.color
-	has := map[string]bool{}
-	rows, err := s.db.Query("PRAGMA table_info(collections)")
-	if err == nil {
-		for rows.Next() {
-			var cid int
-			var name, typ string
-			var notnull, pk int
-			var dflt sql.NullString
-			if rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk) == nil {
-				has[name] = true
-			}
-		}
-		rows.Close()
-	}
-	if !has["color"] {
-		if _, err := s.db.Exec("ALTER TABLE collections ADD COLUMN color TEXT DEFAULT ''"); err != nil {
-			return err
-		}
-	}
-	if !has["cover_token"] {
-		if _, err := s.db.Exec("ALTER TABLE collections ADD COLUMN cover_token TEXT DEFAULT ''"); err != nil {
-			return err
-		}
-	}
-	// 老库补列：download_tasks.files（磁力文件选择）
-	has = map[string]bool{}
-	rows, err = s.db.Query("PRAGMA table_info(download_tasks)")
-	if err == nil {
-		for rows.Next() {
-			var cid int
-			var name, typ string
-			var notnull, pk int
-			var dflt sql.NullString
-			if rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk) == nil {
-				has[name] = true
-			}
-		}
-		rows.Close()
-	}
-	if !has["files"] {
-		if _, err := s.db.Exec("ALTER TABLE download_tasks ADD COLUMN files TEXT DEFAULT '[]'"); err != nil {
-			return err
-		}
-	}
-	if !has["name"] {
-		if _, err := s.db.Exec("ALTER TABLE download_tasks ADD COLUMN name TEXT DEFAULT ''"); err != nil {
-			return err
-		}
-	}
-	// 老库补列：items.file_added_at（文件首次入库时间）。
-	has = map[string]bool{}
-	rows, err = s.db.Query("PRAGMA table_info(items)")
-	if err == nil {
-		for rows.Next() {
-			var cid int
-			var name, typ string
-			var notnull, pk int
-			var dflt sql.NullString
-			if rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk) == nil {
-				has[name] = true
-			}
-		}
-		rows.Close()
-	}
-	if !has["file_added_at"] {
-		if _, err := s.db.Exec("ALTER TABLE items ADD COLUMN file_added_at TEXT DEFAULT ''"); err != nil {
-			return err
-		}
+	if err := s.migrateSchema(); err != nil {
+		return err
 	}
 	// 历史数据没有真实入库时间：用文件修改时间近似，再退回首次抓取时间；
 	// 已手动/新链路写入的值不会被覆盖。
@@ -383,20 +403,8 @@ func (s *Store) ensureSchema() error {
 		WHERE COALESCE(file_added_at,'') = '' AND (COALESCE(file_name,'') <> '' OR COALESCE(file_path,'') <> '')`); err != nil {
 		return err
 	}
-	// 合并旧版无前缀 token 与新版 source@id token，修复历史脏数据。
-	if err := s.ensureUIDColumns(); err != nil {
-		return err
-	}
-	if err := s.ensureIdentitySchema(); err != nil {
-		return err
-	}
-	if err := s.ensureEngineColumns(); err != nil {
-		return err
-	}
-	if err := s.ensureRankSchema(); err != nil {
-		return err
-	}
-	if err := s.ensurePlatformSchema(); err != nil {
+	// 数据修复保持幂等，和 schema 版本解耦：它们只补空值/合并历史脏数据。
+	if err := s.migrateLinkCandidates(); err != nil {
 		return err
 	}
 	if err := s.dedupeItems(); err != nil {
@@ -576,7 +584,16 @@ func (s *Store) UpsertRows(list []model.Row) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := upsertRowsTx(tx, list); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
+func upsertRowsTx(tx *sql.Tx, list []model.Row) error {
+	if len(list) == 0 {
+		return nil
+	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(model.Columns)), ",")
 	var setParts []string
 	for _, c := range model.Columns {
@@ -604,6 +621,29 @@ func (s *Store) UpsertRows(list []model.Row) error {
 		}
 		uid := model.MediaUID(list[i].Source, list[i].SourceID, list[i].Token)
 		if _, err := tx.Exec("UPDATE items SET uid = ? WHERE token = ? AND COALESCE(uid,'') = ''", uid, list[i].Token); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ApplyInboxBatch commits item upserts and inbox status updates atomically.
+// This keeps an item from being written while its inbox row remains pending.
+func (s *Store) ApplyInboxBatch(rows []model.Row, statuses map[int64]string) error {
+	if len(rows) == 0 && len(statuses) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := upsertRowsTx(tx, rows); err != nil {
+		return err
+	}
+	now := time.Now().Format("2006-01-02 15:04:05")
+	for id, status := range statuses {
+		if _, err := tx.Exec(`UPDATE inbox_items SET status=?, updated_at=? WHERE id=?`, status, now, id); err != nil {
 			return err
 		}
 	}

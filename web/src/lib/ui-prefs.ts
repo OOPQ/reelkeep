@@ -1,6 +1,12 @@
 // 桌面端 WebView 的 localStorage 是按进程隔离的；把少量关键界面偏好同步到项目配置，
 // 这样重启后主题、列宽和保存视图不会恢复默认。
-const KEYS = ['pektino.ui', 'pektino.theme', 'pektino.views.v1'] as const
+const KEYS = [
+  'pektino.ui',
+  'pektino.theme',
+  'pektino.views.v1',
+  'pektino.chart.columns.v1',
+  'pektino.inbox.columns.v1',
+] as const
 const MAX_VALUE = 64 * 1024
 
 let timer: number | undefined

@@ -24,6 +24,7 @@ type ItemRef struct {
 	NativeID  string `json:"nativeId"`
 	PageURL   string `json:"pageUrl"`
 	TitleHint string `json:"titleHint,omitempty"`
+	CoverURL  string `json:"coverUrl,omitempty"`
 	Rank      string `json:"rank,omitempty"`
 	Page      int    `json:"page,omitempty"`
 }
@@ -43,6 +44,7 @@ type ListSourceInfo struct {
 	Name         string   `json:"name"`
 	Provider     string   `json:"provider"`
 	Tier         string   `json:"tier"`
+	Origin       string   `json:"origin,omitempty"`
 	Replacement  string   `json:"replacement,omitempty"`
 	Deprecated   bool     `json:"deprecated,omitempty"`
 	Capabilities []string `json:"capabilities"`
@@ -100,7 +102,7 @@ func (l *LegacyList) List(ctx context.Context, req ListRequest) ([]ItemRef, erro
 		page, _ := strconv.Atoi(strings.TrimSpace(r.Page))
 		refs = append(refs, ItemRef{
 			Provider: provider, NativeID: native, PageURL: pageURL,
-			TitleHint: r.Title, Rank: r.Rank, Page: page,
+			TitleHint: r.Title, CoverURL: r.CoverURL, Rank: r.Rank, Page: page,
 		})
 		return nil
 	})

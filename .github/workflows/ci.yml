@@ -11,6 +11,7 @@ permissions:
 
 env:
   CGO_ENABLED: "0"
+  UPDATE_PUBLIC_KEY: ${{ vars.REELKEEP_UPDATE_PUBLIC_KEY }}
 
 jobs:
   test:
@@ -91,7 +92,11 @@ jobs:
         run: |
           VERSION=$(cat VERSION)
           mkdir -p dist
-          go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+          LDFLAGS="-s -w -X main.version=$VERSION"
+          if [ -n "$UPDATE_PUBLIC_KEY" ]; then
+            LDFLAGS="$LDFLAGS -X github.com/OOPQ/reelkeep/internal/update.PublicKey=$UPDATE_PUBLIC_KEY"
+          fi
+          go build -trimpath -ldflags "$LDFLAGS" \
             -o "dist/reelkeep-$VERSION-$GOOS-$GOARCH$EXT" ./cmd/reelkeep
 
       - uses: actions/upload-artifact@v4
@@ -140,7 +145,9 @@ jobs:
         run: |
           $env:CGO_ENABLED = '0'
           $v = (Get-Content VERSION -Raw).Trim()
-          go build -trimpath -ldflags "-H windowsgui -s -w -X main.version=$v" -o reelkeep-desktop.exe ./desktop
+          $ld = "-H windowsgui -s -w -X main.version=$v"
+          if ($env:UPDATE_PUBLIC_KEY) { $ld += " -X github.com/OOPQ/reelkeep/internal/update.PublicKey=$env:UPDATE_PUBLIC_KEY" }
+          go build -trimpath -ldflags $ld -o reelkeep-desktop.exe ./desktop
 
       - name: Sign desktop (optional)
         shell: pwsh
@@ -304,7 +311,11 @@ jobs:
         run: |
           VERSION=$(cat VERSION)
           mkdir -p dist
-          go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o dist/reelkeep-desktop ./desktop
+          LDFLAGS="-s -w -X main.version=$VERSION"
+          if [ -n "$UPDATE_PUBLIC_KEY" ]; then
+            LDFLAGS="$LDFLAGS -X github.com/OOPQ/reelkeep/internal/update.PublicKey=$UPDATE_PUBLIC_KEY"
+          fi
+          go build -trimpath -ldflags "$LDFLAGS" -o dist/reelkeep-desktop ./desktop
 
       - name: Package tar.gz
         shell: bash
@@ -354,6 +365,18 @@ jobs:
           cd release
           sha256sum * | sort -k2 > SHA256SUMS
           cat SHA256SUMS
+
+      - name: Sign checksums (optional Ed25519)
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.REELKEEP_UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -n "$UPDATE_SIGNING_KEY" ]; then
+            printf '%s' "$UPDATE_SIGNING_KEY" | base64 -d > update-key.pem
+            openssl pkeyutl -sign -inkey update-key.pem -rawin -in release/SHA256SUMS -out release/SHA256SUMS.sig
+            rm -f update-key.pem
+          else
+            echo "No Ed25519 update signing key configured"
+          fi
 
       - name: Sign checksums (optional GPG)
         env:

@@ -157,6 +157,53 @@ func (s *Store) QueryTokens(q RowQuery) ([]string, error) {
 }
 
 // QueryRows 返回筛选后的当前页和总数。
+// ExistingTokens 返回给定 token 中已经进入媒体库（未在回收站）的集合。
+// 榜单状态用它把“已在媒体库”的条目标记为已入库，而不是只看待入库表。
+func (s *Store) ExistingTokens(tokens []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(tokens))
+	unique := make([]string, 0, len(tokens))
+	seen := make(map[string]bool, len(tokens))
+	for _, token := range tokens {
+		token = strings.TrimSpace(token)
+		if token == "" || seen[token] {
+			continue
+		}
+		seen[token] = true
+		unique = append(unique, token)
+	}
+	for start := 0; start < len(unique); start += 400 {
+		end := start + 400
+		if end > len(unique) {
+			end = len(unique)
+		}
+		chunk := unique[start:end]
+		marks := make([]string, len(chunk))
+		args := make([]any, len(chunk))
+		for i, token := range chunk {
+			marks[i] = "?"
+			args[i] = token
+		}
+		rows, err := s.db.Query("SELECT token FROM items WHERE status <> 'recycled' AND token IN ("+strings.Join(marks, ",")+")", args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var token string
+			if err := rows.Scan(&token); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[token] = true
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return out, nil
+}
+
 func (s *Store) QueryRows(q RowQuery) ([]model.Row, int, error) {
 	limit := q.Limit
 	if limit <= 0 {

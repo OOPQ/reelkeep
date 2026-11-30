@@ -61,6 +61,7 @@ func TestListSourceScrapePipeline(t *testing.T) {
 		t.Fatalf("status=%d body=%v", status, out)
 	}
 	waitJob(t, s)
+	applyAllInbox(t, st, ts)
 
 	for _, id := range []string{"a", "b"} {
 		row, ok, err := st.GetRow("youtube@" + id)

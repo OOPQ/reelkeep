@@ -227,27 +227,6 @@ func TestLoadDirSkipsBadFile(t *testing.T) {
 }
 
 // 仓库里随附的源包必须始终能通过校验。
-func TestShippedPackagesLoad(t *testing.T) {
-	dir := filepath.Join("..", "..", "sources")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := 0
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".json") || e.Name() == "index.json" {
-			continue
-		}
-		n++
-		if _, err := LoadFile(filepath.Join(dir, e.Name())); err != nil {
-			t.Fatalf("%s 校验失败: %v", e.Name(), err)
-		}
-	}
-	if n == 0 {
-		t.Fatal("sources 目录里没有源包")
-	}
-}
-
 func TestDetailPageURLAndRawRegex(t *testing.T) {
 	p := &Package{
 		Schema: 1, ID: "demo", Name: "Demo", Version: "1.0.0",

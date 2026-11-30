@@ -13,7 +13,7 @@ import (
 func (s *Server) withGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !isLoopbackHost(r.Host) || !originAllowed(r) {
-			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden origin"})
+			forbidden(w, "forbidden origin")
 			return
 		}
 		next.ServeHTTP(w, r)

@@ -73,7 +73,7 @@ function applyTheme(theme: Theme) {
 
 export const useUiStore = create<UiState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       sidebarCollapsed: false,
       view: 'table',
       theme: 'dark',

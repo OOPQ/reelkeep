@@ -43,25 +43,59 @@ func (f *YtDlpFetcher) Fetch(ctx context.Context, chart model.RankChart, req Req
 		if native == "" || page == "" {
 			continue
 		}
-		provider := strings.TrimSpace(chart.Provider)
-		if provider == "" {
-			provider = identity.ProviderFromExtractor(info.ExtractorKey, info.Extractor)
-		}
-		if provider == "" {
-			provider = "web"
-		}
-		provider = identity.NormalizeProvider(provider)
+		provider := resolveEntryProvider(chart.Provider, info)
+		cover := pickThumbnail(info, provider, native)
 		extra, _ := json.Marshal(map[string]any{
-			"duration": info.Duration, "thumbnail": info.Thumbnail,
+			"duration": info.Duration, "thumbnail": cover, "thumbnails": info.Thumbnails,
 			"uploader": info.Uploader, "views": info.ViewCount,
+			"extractor": info.ExtractorKey,
 		})
 		out = append(out, model.RankEntry{
 			Rank: i + 1, Token: identity.Token(provider, native), UID: identity.UID(provider, native),
-			Title: info.Title, PageURL: page, CoverURL: strings.TrimSpace(info.Thumbnail), Extra: string(extra),
+			Title: info.Title, PageURL: page, CoverURL: cover, Extra: string(extra),
 		})
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("列表没有条目: %s", chart.ID)
 	}
 	return out, nil
+}
+
+// resolveEntryProvider：自定义 yt-dlp 榜单通常 provider=ytdlp，只是引擎名，
+// 不能当成内容平台。只有明确指定平台时才保留；否则从 extractor 推断。
+func resolveEntryProvider(chartProvider string, info ytdlp.Info) string {
+	p := identity.NormalizeProvider(chartProvider)
+	if p == "" || p == "ytdlp" || p == "web" || p == "auto" {
+		if inferred := identity.ProviderFromExtractor(info.ExtractorKey, info.Extractor); inferred != "" {
+			p = inferred
+		}
+	}
+	if p == "" {
+		p = "web"
+	}
+	return p
+}
+
+func pickThumbnail(info ytdlp.Info, provider, native string) string {
+	if u := strings.TrimSpace(info.Thumbnail); u != "" {
+		return u
+	}
+	best, bestArea := "", 0
+	for _, t := range info.Thumbnails {
+		u := strings.TrimSpace(t.URL)
+		if u == "" {
+			continue
+		}
+		area := t.Width * t.Height
+		if area >= bestArea {
+			best, bestArea = u, area
+		}
+	}
+	if best != "" {
+		return best
+	}
+	if provider == "youtube" && native != "" {
+		return "https://i.ytimg.com/vi/" + native + "/hqdefault.jpg"
+	}
+	return ""
 }

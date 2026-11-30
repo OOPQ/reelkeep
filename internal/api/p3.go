@@ -262,7 +262,7 @@ func (s *Server) handleImportLocal(w http.ResponseWriter, r *http.Request) {
 		Path string `json:"path"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	src := strings.TrimSpace(body.Path)
@@ -454,6 +454,11 @@ func (s *Server) handleCoversRepair(w http.ResponseWriter, r *http.Request) {
 		scanned++
 		if s.makeLocalCover(row.FilePath, s.coverPath(row.Token)) {
 			s.makeThumb(row.Token, s.coverPath(row.Token))
+			if uid := s.coverUID(*row); uid != "" && s.st != nil {
+				if st, err := os.Stat(s.coverPath(row.Token)); err == nil {
+					_ = s.st.SetCoverAssetReady(uid, fileVersion(s.coverPath(row.Token)), s.coverPath(row.Token), "image/jpeg", st.Size())
+				}
+			}
 			fixed++
 			localFixed++
 		} else {
@@ -493,7 +498,7 @@ func (s *Server) handleCoversRepair(w http.ResponseWriter, r *http.Request) {
 				dead++
 				continue
 			}
-			b, err := s.fetchImage(ctx, coverURL)
+			b, err := s.fetchImageWithReferer(ctx, coverURL, row.PageURL)
 			if err != nil {
 				if strings.Contains(err.Error(), "404") || strings.Contains(err.Error(), "410") {
 					_ = os.WriteFile(s.coverPath(row.Token)+".missing", nil, 0o644)
@@ -526,6 +531,7 @@ func (s *Server) handleCoversRepair(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if fixed > 0 {
+		s.BumpCover()
 		s.Bump(false)
 	}
 	s.logbuf.Add("cover", fmt.Sprintf("封面修复：新增 %d（本地 %d），失败 %d，标记缺失 %d", fixed, localFixed, failed, dead))
@@ -560,6 +566,13 @@ func (s *Server) makeLocalCover(video, dest string) bool {
 }
 
 func (s *Server) fetchImage(ctx context.Context, rawURL string) ([]byte, error) {
+	return s.fetchImageWithReferer(ctx, rawURL, "")
+}
+
+// fetchImageWithReferer is used for covers whose CDN requires the page URL as
+// Referer. The inbox preview can load the remote image directly, while the
+// server-side cache request otherwise looks like a hotlink.
+func (s *Server) fetchImageWithReferer(ctx context.Context, rawURL, referer string) ([]byte, error) {
 	if s.imageFetch != nil {
 		return s.imageFetch(rawURL)
 	}
@@ -572,6 +585,11 @@ func (s *Server) fetchImage(ctx context.Context, rawURL string) ([]byte, error) 
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36")
+	if ref := strings.TrimSpace(referer); ref != "" {
+		if ru, err := url.Parse(ref); err == nil && (ru.Scheme == "http" || ru.Scheme == "https") {
+			req.Header.Set("Referer", ref)
+		}
+	}
 	s.mu.RLock()
 	proxy := strings.TrimSpace(s.settings.Proxy)
 	s.mu.RUnlock()
@@ -685,7 +703,7 @@ func (s *Server) handleSnapshotCreate(w http.ResponseWriter, r *http.Request) {
 		Time  float64 `json:"time"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	token := strings.TrimSpace(body.Token)
@@ -814,7 +832,7 @@ func (s *Server) handleSnapshotDelete(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	if !validToken(body.Token) || !validSnapshotName(body.Name) || !strings.HasPrefix(body.Name, body.Token+"_") {
@@ -844,7 +862,7 @@ func (s *Server) handleSnapshotCover(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	if !validToken(body.Token) || !validSnapshotName(body.Name) || !strings.HasPrefix(body.Name, body.Token+"_") {
@@ -854,6 +872,9 @@ func (s *Server) handleSnapshotCover(w http.ResponseWriter, r *http.Request) {
 	if _, err := os.Stat(filepath.Join(s.paths.Snapshots, body.Name)); err != nil {
 		bad(w, "快照不存在")
 		return
+	}
+	if b, err := os.ReadFile(filepath.Join(s.paths.Snapshots, body.Name)); err == nil {
+		_ = s.saveCover(body.Token, b)
 	}
 	cm := s.readCoverMap()
 	cm[body.Token] = body.Name
@@ -875,7 +896,7 @@ func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
 		NoRecord  bool   `json:"noRecord"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	body.Token = s.st.ResolveToken(body.Token)
@@ -915,7 +936,7 @@ func (s *Server) handleReveal(w http.ResponseWriter, r *http.Request) {
 		Token string `json:"token"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid json"})
+		badJSON(w)
 		return
 	}
 	body.Token = s.st.ResolveToken(body.Token)

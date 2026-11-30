@@ -3,6 +3,7 @@ package rank
 import (
 	"testing"
 
+	"github.com/OOPQ/reelkeep/internal/source"
 	"github.com/OOPQ/reelkeep/internal/ytdlp"
 )
 
@@ -41,6 +42,17 @@ func TestYouTubeChannelCatalog(t *testing.T) {
 	}
 	if items[0].URL != "https://www.youtube.com/@a/videos" || items[0].Provider != "youtube" {
 		t.Fatalf("first = %+v", items[0])
+	}
+}
+
+func TestCatalogFromSourceRank(t *testing.T) {
+	it := CatalogFromSourceRank("demo", "Demo", "demo", source.Rank{Key: "weekly", Label: "周榜", Group: "榜单"})
+	if it.ID != "src-demo-weekly" || it.Engine != "rule" || it.SourceID != "demo" || it.ChartKey != "weekly" {
+		t.Fatalf("catalog item = %+v", it)
+	}
+	chart := AsChart(it)
+	if chart.ID != it.ID || chart.Engine != "rule" || chart.SourceID != "demo" || chart.ChartKey != "weekly" || chart.Origin != "source" {
+		t.Fatalf("chart = %+v", chart)
 	}
 }
 

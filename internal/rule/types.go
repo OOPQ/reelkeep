@@ -33,8 +33,28 @@ type Package struct {
 	Resolve      *Resolve  `json:"resolve,omitempty"`
 	Download     *Download `json:"download,omitempty"`
 	Auth         *Auth     `json:"auth,omitempty"`
+	// Extractor 非空时使用独立 native extractor 子进程；此时 list 的选择器字段可省略。
+	Extractor *ExtractorSpec `json:"extractor,omitempty"`
 
 	path string
+}
+
+func (p *Package) IsNative() bool { return p != nil && p.Extractor != nil }
+
+func (p *Package) RuntimeName() string {
+	if p.IsNative() {
+		return p.Extractor.Runtime
+	}
+	return "declarative"
+}
+
+// ExtractorSpec 描述一个独立解析器进程。
+type ExtractorSpec struct {
+	Runtime   string   `json:"runtime"` // native
+	Protocol  int      `json:"protocol"`
+	Command   string   `json:"command"`
+	Args      []string `json:"args,omitempty"`
+	Platforms []string `json:"platforms,omitempty"`
 }
 
 // Resolve 声明「把链接交给第三方解析接口」的抓取方式（支持 POST），

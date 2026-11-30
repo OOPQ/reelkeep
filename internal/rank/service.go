@@ -15,6 +15,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/identity"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/store"
+	"github.com/OOPQ/reelkeep/internal/ytdlp"
 )
 
 type Request struct {
@@ -29,8 +30,12 @@ type Fetcher interface {
 }
 
 type ChartInfo struct {
-	Chart  model.RankChart     `json:"chart"`
-	Latest *model.RankSnapshot `json:"latest,omitempty"`
+	Chart       model.RankChart     `json:"chart"`
+	Latest      *model.RankSnapshot `json:"latest,omitempty"`
+	Providers   []string            `json:"providers,omitempty"`
+	SourceLabel string              `json:"sourceLabel,omitempty"`
+	// PageURL 是给人看的榜单页面；由 api 层按引擎/源包推导，不写入数据库。
+	PageURL string `json:"pageUrl,omitempty"`
 }
 
 type DiffEntry struct {
@@ -74,11 +79,11 @@ func (s *Service) EnsureCharts(charts []model.RankChart) error {
 		if old, ok, err := s.st.GetRankChart(c.ID); err != nil {
 			return err
 		} else if ok {
-			// 已存在的榜单只更新定义，保留用户启停/删除状态。
+			// 已存在的榜单只更新定义，保留用户启停/收藏/删除状态。
 			c.Enabled = old.Enabled
+			c.Favorite = old.Favorite
 			c.Hidden = old.Hidden
-		} else if !c.Enabled {
-			c.Enabled = true
+			c.Deleted = old.Deleted
 		}
 		if err := s.st.SaveRankChart(c); err != nil {
 			return err
@@ -96,12 +101,51 @@ func (s *Service) ListCharts() ([]ChartInfo, error) {
 	for _, c := range charts {
 		info := ChartInfo{Chart: c}
 		if snap, ok, err := s.st.LatestRankSnapshot(c.ID); err == nil && ok {
+			providers := entryProviders(snap.Entries)
+			info.Providers = providers
+			info.SourceLabel = sourceLabel(c, providers)
 			snap.Entries = nil
 			info.Latest = &snap
+		}
+		if info.SourceLabel == "" {
+			info.SourceLabel = c.Provider
 		}
 		out = append(out, info)
 	}
 	return out, nil
+}
+
+func entryProviders(entries []model.RankEntry) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, e := range entries {
+		p, _, ok := identity.ParseToken(e.Token)
+		if !ok || p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sourceLabel(chart model.RankChart, providers []string) string {
+	if len(providers) > 1 {
+		return "混合来源 · " + chart.Engine
+	}
+	if len(providers) == 1 {
+		name := identity.Label(providers[0])
+		if name == "" {
+			name = providers[0]
+		}
+		return name + " · " + chart.Engine
+	}
+	return chart.Provider
+}
+
+func (s *Service) Chart(chartID string) (model.RankChart, bool, error) {
+	return s.st.GetRankChart(chartID)
 }
 
 func (s *Service) Fetch(ctx context.Context, chartID string, req Request) (model.RankSnapshot, bool, error) {
@@ -162,11 +206,68 @@ func (s *Service) Fetch(ctx context.Context, chartID string, req Request) (model
 			snap = got
 		}
 	}
+	_, _ = s.st.PruneRankSnapshots(chartID, store.DefaultSnapshotRetention)
 	return snap, false, nil
 }
 
+// PruneSnapshots applies the default retention policy to all chart histories.
+func (s *Service) PruneSnapshots() (int, error) {
+	return s.st.PruneAllRankSnapshots(store.DefaultSnapshotRetention)
+}
+
 func (s *Service) Latest(chartID string) (model.RankSnapshot, bool, error) {
-	return s.st.LatestRankSnapshot(chartID)
+	snap, ok, err := s.st.LatestRankSnapshot(chartID)
+	if err == nil && ok {
+		snap.Entries = enrichEntries(snap.Entries)
+	}
+	return snap, ok, err
+}
+
+// enrichEntries 只补展示字段：旧快照没有封面时，从 Extra 或可推导平台补全。
+func enrichEntries(entries []model.RankEntry) []model.RankEntry {
+	for i := range entries {
+		entries[i] = enrichEntry(entries[i])
+	}
+	return entries
+}
+
+func enrichEntry(e model.RankEntry) model.RankEntry {
+	if strings.TrimSpace(e.CoverURL) != "" {
+		return e
+	}
+	var extra struct {
+		Thumbnail  string            `json:"thumbnail"`
+		Thumbnails []ytdlp.Thumbnail `json:"thumbnails"`
+	}
+	if json.Unmarshal([]byte(e.Extra), &extra) == nil {
+		if u := strings.TrimSpace(extra.Thumbnail); u != "" {
+			e.CoverURL = u
+			return e
+		}
+		best, area := "", 0
+		for _, t := range extra.Thumbnails {
+			if strings.TrimSpace(t.URL) == "" {
+				continue
+			}
+			if t.Width*t.Height >= area {
+				best, area = t.URL, t.Width*t.Height
+			}
+		}
+		if best != "" {
+			e.CoverURL = best
+			return e
+		}
+	}
+	if provider, native, ok := identity.ParseToken(e.Token); ok && native != "" {
+		if provider == "youtube" && native != "" {
+			e.CoverURL = "https://i.ytimg.com/vi/" + native + "/hqdefault.jpg"
+		}
+		// 旧自定义榜单曾把 provider 写成 ytdlp；URL 仍能识别 YouTube。
+		if provider == "ytdlp" && strings.Contains(strings.ToLower(e.PageURL), "youtube.com") {
+			e.CoverURL = "https://i.ytimg.com/vi/" + native + "/hqdefault.jpg"
+		}
+	}
+	return e
 }
 
 // LatestPage 返回最近快照的分页条目和总条数。
@@ -186,7 +287,7 @@ func (s *Service) LatestPage(chartID string, offset, limit int) (model.RankSnaps
 	if err != nil {
 		return snap, total, true, err
 	}
-	snap.Entries = page
+	snap.Entries = enrichEntries(page)
 	return snap, total, true, nil
 }
 
@@ -195,7 +296,11 @@ func (s *Service) Entry(chartID, token string) (model.RankEntry, bool, error) {
 	if err != nil || !ok {
 		return model.RankEntry{}, false, err
 	}
-	return s.st.RankEntryByToken(snap.ID, token)
+	entry, found, err := s.st.RankEntryByToken(snap.ID, token)
+	if err == nil && found {
+		entry = enrichEntry(entry)
+	}
+	return entry, found, err
 }
 
 func (s *Service) SetEnabled(chartID string, enabled bool) (model.RankChart, bool, error) {
@@ -207,12 +312,32 @@ func (s *Service) SetEnabled(chartID string, enabled bool) (model.RankChart, boo
 	return c, true, s.st.SaveRankChart(c)
 }
 
+func (s *Service) SetFavorite(chartID string, favorite bool) (model.RankChart, bool, error) {
+	c, ok, err := s.st.GetRankChart(chartID)
+	if err != nil || !ok || c.Hidden {
+		return c, false, err
+	}
+	c.Favorite = favorite
+	if ok, err := s.st.SetRankChartFavorite(chartID, favorite); err != nil || !ok {
+		return c, ok, err
+	}
+	return c, true, nil
+}
+
 func (s *Service) Delete(chartID string, purge bool) (bool, error) {
 	return s.st.DeleteRankChart(chartID, purge)
 }
 
 func (s *Service) ClearSnapshots(chartID string) error {
 	return s.st.ClearRankSnapshots(chartID)
+}
+
+func (s *Service) SetSourceCharts(sourceID string, enabled *bool, hidden *bool) error {
+	return s.st.UpdateSourceCharts(sourceID, enabled, hidden)
+}
+
+func (s *Service) SetSourceChartsVisible(sourceID string, keys []string, hidden bool) error {
+	return s.st.SetSourceChartsVisible(sourceID, keys, hidden)
 }
 
 func (s *Service) Rename(chartID, name string) (bool, error) {
@@ -240,11 +365,25 @@ func (s *Service) CreateChart(c model.RankChart) (model.RankChart, error) {
 		if c.URLTemplate == "" {
 			return c, fmt.Errorf("自定义 yt-dlp 榜单需要 URL")
 		}
+	case "rule":
+		c.SourceID = strings.TrimSpace(c.SourceID)
+		c.ChartKey = strings.TrimSpace(c.ChartKey)
+		if c.SourceID == "" || c.ChartKey == "" {
+			return c, fmt.Errorf("源榜单需要 sourceId 和 chartKey")
+		}
+		c.Origin = "source"
+		if c.Kind == "" {
+			c.Kind = "latest"
+		}
 	default:
 		return c, fmt.Errorf("不支持的榜单引擎: %s", c.Engine)
 	}
 	if c.ID == "" {
-		c.ID = fmt.Sprintf("custom-%s-%d", c.Provider, time.Now().UnixNano())
+		if c.Engine == "rule" {
+			c.ID = "src-" + c.SourceID + "-" + c.ChartKey
+		} else {
+			c.ID = fmt.Sprintf("custom-%s-%d", c.Provider, time.Now().UnixNano())
+		}
 	} else if old, ok, err := s.st.GetRankChart(c.ID); err != nil {
 		return c, err
 	} else if ok && !old.Hidden {

@@ -103,6 +103,15 @@ export function mediaUrl(base: string, key: string, token: string, bust: number)
   return `${base.replace(/\/$/, '')}/${encodeURIComponent(token)}.mp4?k=${encodeURIComponent(key)}&v=${bust}`
 }
 
+export function streamUrl(base: string, key: string, token: string, bust: number) {
+  if (!base || !key) return ''
+  return `${base.replace(/\/$/, '')}/stream/${encodeURIComponent(token)}.mp4?k=${encodeURIComponent(key)}&v=${bust}`
+}
+
+export function previewUrl(token: string, version?: string) {
+  return `/api/preview?token=${encodeURIComponent(token)}${version ? `&v=${encodeURIComponent(version)}` : ''}`
+}
+
 export async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text)

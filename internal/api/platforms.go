@@ -39,7 +39,7 @@ func (s *Server) platformCatalog(ctx context.Context) []platformpkg.Platform {
 	return s.platformList
 }
 
-func (s *Server) platformInfos(ctx context.Context, q string, offset, limit int, installedOnly bool) ([]platformpkg.Info, int, error) {
+func (s *Server) platformInfos(ctx context.Context, q string, offset, limit int, installedOnly bool, mode string) ([]platformpkg.Info, int, error) {
 	installed, err := s.st.ListPlatformInstalls()
 	if err != nil {
 		return nil, 0, err
@@ -57,6 +57,15 @@ func (s *Server) platformInfos(ctx context.Context, q string, offset, limit int,
 		filtered := all[:0]
 		for _, p := range all {
 			if installed[p.ID] {
+				filtered = append(filtered, p)
+			}
+		}
+		all = filtered
+	}
+	if mode != "" {
+		filtered := all[:0]
+		for _, p := range all {
+			if p.Mode == mode {
 				filtered = append(filtered, p)
 			}
 		}
@@ -91,7 +100,7 @@ func (s *Server) handlePlatforms(w http.ResponseWriter, r *http.Request) {
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	installedOnly := r.URL.Query().Get("installed") == "1"
-	items, total, err := s.platformInfos(r.Context(), r.URL.Query().Get("q"), offset, limit, installedOnly)
+	items, total, err := s.platformInfos(r.Context(), r.URL.Query().Get("q"), offset, limit, installedOnly, r.URL.Query().Get("mode"))
 	if err != nil {
 		bad(w, err.Error())
 		return
@@ -142,7 +151,7 @@ func (s *Server) handlePlatformInstall(w http.ResponseWriter, r *http.Request) {
 		bad(w, err.Error())
 		return
 	}
-	items, _, err := s.platformInfos(r.Context(), "", 0, 2000, false)
+	items, _, err := s.platformInfos(r.Context(), "", 0, 2000, false, "")
 	if err != nil {
 		bad(w, err.Error())
 		return

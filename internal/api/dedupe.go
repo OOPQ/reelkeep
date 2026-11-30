@@ -669,6 +669,20 @@ func (s *Server) visibleDedupeGroups(groups []dedupeGroup, keepPolicy string, pr
 	return out, stats
 }
 
+func (s *Server) handleDedupeStatus(w http.ResponseWriter, r *http.Request) {
+	s.dedupeMu.Lock()
+	var jobInfo map[string]any
+	if job := s.dedupeJob; job != nil {
+		jobInfo = map[string]any{
+			"running": job.Running, "phase": job.Phase,
+			"startedAt": job.StartedAt, "finishedAt": job.FinishedAt,
+			"error": job.Error, "warnings": job.Warnings,
+		}
+	}
+	s.dedupeMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": jobInfo})
+}
+
 func (s *Server) handleDedupe(w http.ResponseWriter, r *http.Request) {
 	s.dedupeMu.Lock()
 	engine := s.dedupeEngine
@@ -741,7 +755,7 @@ func (s *Server) handleDedupeScan(w http.ResponseWriter, r *http.Request) {
 	s.dedupeMu.Lock()
 	if s.dedupeJob != nil && s.dedupeJob.Running {
 		s.dedupeMu.Unlock()
-		bad(w, "已有查重任务在跑")
+		conflict(w, errTaskRunning, "已有查重任务在跑")
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -804,7 +818,7 @@ func (s *Server) handleDedupeIgnore(w http.ResponseWriter, r *http.Request) {
 		Tokens []string `json:"tokens"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
-		bad(w, "invalid json")
+		badJSON(w)
 		return
 	}
 	if len(body.Tokens) < 2 {

@@ -147,7 +147,7 @@ export function BinPage() {
 function BinRow({ row, busy, onRestore, onPurge }: { row: Row; busy: boolean; onRestore: () => void; onPurge: () => void }) {
   return (
     <Card className="flex items-center gap-2.5 p-2.5">
-      <CoverImage token={row.token} className="h-[72px] w-[54px] shrink-0 rounded-lg" alt={rowTitle(row)} />
+      <CoverImage token={row.token} cover={row.cover} className="h-[72px] w-[54px] shrink-0 rounded-lg" alt={rowTitle(row)} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
           <div className="truncate text-[11.5px] font-medium">{rowTitle(row)}</div>

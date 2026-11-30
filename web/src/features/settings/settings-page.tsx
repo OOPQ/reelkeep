@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -13,6 +14,7 @@ import {
   RotateCcw,
   Save,
   ScanLine,
+  ShieldCheck,
   Trash2,
   Wrench,
 } from 'lucide-react'
@@ -31,9 +33,12 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
 import { ApiError } from '@/components/api-error'
+import { ContentSourcesPage } from './content-sources-page'
+import { ToolSettingsCard } from '@/features/tools/tool-status'
 
 export function SettingsPage() {
   const qc = useQueryClient()
+  const [searchParams] = useSearchParams()
   const { data, isLoading, refetch, isFetching, error } = useAppState(5_000)
   const density = useUiStore(s => s.density)
   const setDensity = useUiStore(s => s.setDensity)
@@ -41,12 +46,9 @@ export function SettingsPage() {
   const setLongPressRate = useUiStore(s => s.setLongPressRate)
   const [proxy, setProxy] = React.useState('')
   const [sourceIndex, setSourceIndex] = React.useState('')
-  const [ffmpeg, setFfmpeg] = React.useState('')
-  const [ytdlp, setYtdlp] = React.useState('')
   const [ytCookies, setYtCookies] = React.useState('')
   const [ytJsRuntime, setYtJsRuntime] = React.useState('')
   const [ytHandoff, setYtHandoff] = React.useState(true)
-  const [ytStatus, setYtStatus] = React.useState<{ available: boolean; version?: string; path?: string; error?: string; jsRuntime?: string; cookiesSet?: boolean } | null>(null)
   const [concurrent, setConcurrent] = React.useState('3')
   const [httpConnections, setHttpConnections] = React.useState('8')
   const [perSource, setPerSource] = React.useState('4')
@@ -55,12 +57,24 @@ export function SettingsPage() {
   const [httpLimit, setHttpLimit] = React.useState('0')
   const [czkawka, setCzkawka] = React.useState('')
   const [busy, setBusy] = React.useState<string | null>(null)
+  const [gifPreview, setGifPreview] = React.useState(() => {
+    try { return localStorage.getItem('pektino.preview.enabled') !== '0' } catch { return true }
+  })
   const [backups, setBackups] = React.useState<{ name: string; path: string; size: number; modifiedAt: string }[]>([])
   const [backupPending, setBackupPending] = React.useState<{ name: string; requestedAt: string } | null>(null)
   const [backupBusy, setBackupBusy] = React.useState(false)
   const [restoreBusy, setRestoreBusy] = React.useState('')
   const [checking, setChecking] = React.useState(false)
   const [updateInfo, setUpdateInfo] = React.useState<{ current: string; latest: string; hasUpdate: boolean; url: string } | null>(null)
+  const [updateStatus, setUpdateStatus] = React.useState<{
+    current: string
+    canRollback: boolean
+    reason: string
+    signatureConfigured: boolean
+    signatureRequired: boolean
+    previous?: { version?: string }
+    lastUpdate?: { signed?: boolean; signatureError?: string }
+  } | null>(null)
   const [updateErr, setUpdateErr] = React.useState('')
   const [desktop, setDesktop] = React.useState(false)
   const [platform, setPlatform] = React.useState('')
@@ -86,17 +100,19 @@ export function SettingsPage() {
     }
   }
 
-  const loadYtStatus = React.useCallback(async () => {
+  const loadUpdateStatus = React.useCallback(async () => {
     try {
-      const res = await fetch('/api/ytdlp', { cache: 'no-store' })
+      const res = await fetch('/api/update/status', { cache: 'no-store' })
       if (!res.ok) return
-      setYtStatus(await res.json())
-    } catch { }
+      setUpdateStatus(await res.json())
+    } catch {
+      // 诊断信息不是关键路径
+    }
   }, [])
 
   React.useEffect(() => {
-    void loadYtStatus()
-  }, [loadYtStatus])
+    void loadUpdateStatus()
+  }, [loadUpdateStatus])
 
   React.useEffect(() => {
     fetch('/api/desktop', { cache: 'no-store' })
@@ -112,8 +128,6 @@ export function SettingsPage() {
     if (!data?.settings) return
     setProxy(data.settings.proxy || '')
     setSourceIndex(data.settings.sourceIndexUrl || '')
-    setFfmpeg(data.settings.ffmpegPath || '')
-    setYtdlp(data.settings.ytDlpPath || '')
     setYtCookies(data.settings.ytDlpCookies || '')
     setYtJsRuntime(data.settings.ytDlpJsRuntime || '')
     setYtHandoff(data.settings.ytDlpHandoff !== false)
@@ -216,34 +230,20 @@ export function SettingsPage() {
     }
   }
 
-  const installYtDlp = async () => {
-    setBusy('ytdlp')
+  const rollbackUpdate = async () => {
+    const ok = await confirmAction({
+      title: '回滚到上一版本？',
+      description: '会恢复更新前的数据库备份，然后启动上一版安装程序；应用将退出。',
+      confirmText: '回滚',
+      danger: true,
+    })
+    if (!ok) return
     try {
-      const r = await post<{ ok: boolean; error?: string; path?: string; version?: string; already?: boolean }>('/api/ytdlp/install', {})
-      if (!r.ok) throw new Error(r.error || 'yt-dlp 下载失败')
-      if (r.path) setYtdlp(r.path)
-      toast.success(r.already ? `yt-dlp 已安装${r.version ? ' v' + r.version : ''}，无需重复下载` : 'yt-dlp 已安装，链接解析现在可用')
-      await loadYtStatus()
-      after()
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const installFFmpeg = async () => {
-    setBusy('ffmpeg')
-    try {
-      const r = await post<{ ok: boolean; error?: string; path?: string }>('/api/ffmpeg/install', {})
-      if (!r.ok) throw new Error(r.error || 'FFmpeg 下载失败')
-      if (r.path) setFfmpeg(r.path)
-      toast.success('FFmpeg + ffprobe 已安装，HLS 下载和视频查重可用')
-      after()
-    } catch (e) {
-      toast.error((e as Error).message, { duration: 8_000 })
-    } finally {
-      setBusy(null)
+      const r = await post<{ ok: boolean; error?: string; version?: string }>('/api/update/rollback', {})
+      if (!r.ok) throw new Error(r.error || '回滚失败')
+      toast.success(`正在回滚到 v${r.version}…`, { duration: 10_000 })
+    } catch (err) {
+      toast.error((err as Error).message)
     }
   }
 
@@ -251,8 +251,6 @@ export function SettingsPage() {
     try {
       const payload: Record<string, unknown> = {
         proxy: proxy.trim(),
-        ffmpegPath: ffmpeg.trim(),
-        ytDlpPath: ytdlp.trim(),
         ytDlpCookies: ytCookies.trim(),
         ytDlpJsRuntime: ytJsRuntime.trim(),
         ytDlpHandoff: ytHandoff,
@@ -349,8 +347,19 @@ export function SettingsPage() {
   const metrics = data?.metrics as { total?: number; avgMs?: number; maxMs?: number; maxPath?: string; uptime?: number; slow?: Array<{ path?: string; ms?: number }>; clientErrors?: Array<{ t?: string; msg?: string }> } | undefined
   const logs = (data?.log as Array<{ time?: string; kind?: string; message?: string }> | undefined) || []
 
+  if (searchParams.get('tab') === 'sources') {
+    return <ContentSourcesPage />
+  }
+
   return (
     <div className="grid gap-3 p-4 min-[1100px]:grid-cols-2">
+      <div className="flex min-[1100px]:col-span-2 items-center justify-between rounded-[10px] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2">
+        <div className="text-[10px] text-[color:var(--muted)]">平台、源包和 Extractor 已移到「内容源」。</div>
+        <Link to="/settings?tab=sources" className="text-[10px] font-medium text-[color:var(--primary-2)] hover:underline">
+          打开内容源 →
+        </Link>
+      </div>
+      <ToolSettingsCard />
       <Card className="p-4">
         <SectionTitle icon={FolderOpen} title="当前项目" sub="数据与媒体都在这个文件夹里" />
         <div className="mt-3 space-y-2">
@@ -417,39 +426,13 @@ export function SettingsPage() {
             <Input value={sourceIndex} onChange={e => setSourceIndex(e.target.value)} placeholder="https://…/sources/index.json（留空 = 内置默认）" />
             <div className="mt-1 text-[9px] text-[color:var(--subtle)]">「源管理 → 可用源」从这个 JSON 读取可安装/可更新的源包。</div>
           </Field>
-          <Field label="FFmpeg 路径">
-            <Input value={ffmpeg} onChange={e => setFfmpeg(e.target.value)} placeholder="D:\ffmpeg\bin\ffmpeg.exe（留空 = 自动查找）" />
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-[9px] text-[color:var(--subtle)]">
-              <span>留空会依次查找 PATH、程序目录、工具目录和常见安装目录。查重的视频相似需要同目录的 ffprobe（完整 FFmpeg）。</span>
-              <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" onClick={installFFmpeg} disabled={busy === 'ffmpeg'}>
-                <Download className={cn('size-3', busy === 'ffmpeg' && 'animate-pulse')} />
-                {busy === 'ffmpeg' ? '下载中…' : '自动下载 FFmpeg'}
-              </Button>
-            </div>
-          </Field>
-          <Field label="yt-dlp 路径">
-            <Input value={ytdlp} onChange={e => setYtdlp(e.target.value)} placeholder="D:\tools\yt-dlp.exe（留空 = 自动查找 PATH/程序目录）" />
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-[9px] text-[color:var(--subtle)]">
-              <span className={cn('rounded px-1.5 py-0.5', ytStatus?.available ? 'bg-[color:color-mix(in_srgb,var(--success)_12%,transparent)] text-[color:var(--success)]' : 'bg-[color:color-mix(in_srgb,var(--warning)_12%,transparent)] text-[color:var(--warning)]')}>
-                {ytStatus?.available ? `已就绪${ytStatus.version ? ' v' + ytStatus.version : ''}` : '未找到'}
-              </span>
-              <span>用于解析「链接抓取」里的通用站点链接；未安装时热门站会提示安装，其他站点回退网页解析。只复用你有权限的内容，不绕过 DRM/付费墙。</span>
-              {ytStatus?.available ? (
-                <span className={cn('rounded px-1.5 py-0.5', ytStatus.jsRuntime ? 'bg-[color:color-mix(in_srgb,var(--success)_12%,transparent)] text-[color:var(--success)]' : 'bg-[color:color-mix(in_srgb,var(--warning)_12%,transparent)] text-[color:var(--warning)]')}>
-                  {ytStatus.jsRuntime ? `JS: ${ytStatus.jsRuntime.split(':')[0]}` : '未检测到 JS runtime（YouTube 需要 Deno/Bun）'}
-                </span>
-              ) : null}
-              <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" onClick={installYtDlp} disabled={busy === 'ytdlp'}>
-                <Download className={cn('size-3', busy === 'ytdlp' && 'animate-pulse')} />
-                {busy === 'ytdlp' ? '下载中…' : '自动下载 yt-dlp'}
-              </Button>
-            </div>
-            <label className="mt-2 flex cursor-pointer items-start gap-2 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-2">
+          <Field label="热门站解析">
+            <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-2">
               <Switch checked={ytHandoff} onCheckedChange={v => setYtHandoff(v)} className="mt-0.5" aria-label="热门站交给 yt-dlp" />
               <span className="min-w-0 text-[9.5px] leading-4 text-[color:var(--muted)]">
                 热门站交给 yt-dlp 解析并下载（推荐）
                 <span className="mt-0.5 block text-[9px] leading-4 text-[color:var(--subtle)]">
-                  YouTube / Vimeo / X / Twitch / Bilibili 等整条交给 yt-dlp，失败也不再回退网页解析，避免把页面上的广告/预告当成正片。关掉后仍按「yt-dlp → 网页解析」的旧顺序。
+                  YouTube / Vimeo / X / Twitch / Bilibili 等整条交给 yt-dlp，失败也不再回退网页解析。工具路径与安装见「外部工具」。
                 </span>
               </span>
             </label>
@@ -521,6 +504,23 @@ export function SettingsPage() {
             ))}
           </div>
           <div className="mt-2 text-[9.5px] leading-5 text-[color:var(--subtle)]">宽松会放大画廊卡片和封面，适合大屏浏览；紧凑适合一次看更多。</div>
+          <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-2">
+            <Switch
+              checked={gifPreview}
+              onCheckedChange={v => {
+                setGifPreview(v)
+                try { localStorage.setItem('pektino.preview.enabled', v ? '1' : '0') } catch { }
+              }}
+              className="mt-0.5"
+              aria-label="视频动态预览"
+            />
+            <span className="min-w-0 text-[9.5px] leading-4 text-[color:var(--muted)]">
+              视频动态预览（GIF）
+              <span className="mt-0.5 block text-[9px] leading-4 text-[color:var(--subtle)]">
+                悬停 3 秒生成并播放；触屏不自动播放。关闭后不会请求或生成 GIF。
+              </span>
+            </span>
+          </label>
           <div className="mt-4">
             <div className="ui-field-label mb-1.5">长按空格倍速</div>
             <div className="flex items-center gap-1 rounded-[9px] border border-[color:var(--border)] bg-[color:var(--surface-2)] p-0.5">
@@ -610,15 +610,31 @@ export function SettingsPage() {
             )
           ) : null}
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-2 text-[9px] text-[color:var(--muted)]">
+          <ShieldCheck className={cn('size-3.5', updateStatus?.lastUpdate?.signed ? 'text-[color:var(--success)]' : 'text-[color:var(--warning)]')} />
+          <span>
+            {updateStatus?.lastUpdate?.signed ? '上次更新清单签名已校验' : updateStatus?.lastUpdate?.signatureError ? `上次更新签名失败：${updateStatus.lastUpdate.signatureError}` : '更新清单未签名（SHA256 校验）'}
+          </span>
+          {updateStatus?.canRollback && updateStatus.previous?.version ? (
+            <Button size="sm" variant="outline" className="ml-auto h-6 px-2 text-[8.5px]" onClick={() => void rollbackUpdate()}>
+              <RotateCcw className="size-3" /> 回滚到 v{updateStatus.previous.version}
+            </Button>
+          ) : updateStatus?.reason ? (
+            <span className="ml-auto text-[color:var(--subtle)]">{updateStatus.reason}</span>
+          ) : null}
+        </div>
         <p className="mt-2 text-[9px] leading-relaxed text-[color:var(--subtle)]">
-          自动安装会从 GitHub 下载安装包并校验 SHA256；当前未做代码签名，Windows 可能提示「未知发布者」。
+          自动安装会从 GitHub 下载安装包并校验 SHA256；清单签名存在时还会校验 Ed25519。代码签名仍未配置，Windows 可能提示「未知发布者」。
         </p>
       </Card>
 
       <Card className="p-4 min-[1100px]:col-span-2">
         <div className="flex items-center justify-between gap-2">
           <SectionTitle icon={RefreshCw} title="日志" sub="最近 100 条；错误和慢请求会标记颜色" />
-          <Button size="sm" variant="ghost" onClick={() => refetch()} disabled={isFetching}><RefreshCw className={cn('size-3.5', isFetching && 'animate-spin')} /> 刷新</Button>
+          <div className="flex items-center gap-1">
+            <Link to="/diagnostics" className="text-[9px] text-[color:var(--primary-2)] hover:underline">打开诊断页 →</Link>
+            <Button size="sm" variant="ghost" onClick={() => refetch()} disabled={isFetching}><RefreshCw className={cn('size-3.5', isFetching && 'animate-spin')} /> 刷新</Button>
+          </div>
         </div>
         <div className="mt-2 max-h-[280px] overflow-auto rounded-lg border border-[color:var(--border)] bg-[color:var(--background-2)] p-2">
           {logs.length ? logs.slice(0, 100).map((l, i) => (

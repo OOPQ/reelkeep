@@ -84,6 +84,7 @@ func (s *Service) EnsureCharts(charts []model.RankChart) error {
 			c.Favorite = old.Favorite
 			c.Hidden = old.Hidden
 			c.Deleted = old.Deleted
+			c.AutoMode = old.AutoMode
 		}
 		if err := s.st.SaveRankChart(c); err != nil {
 			return err
@@ -97,6 +98,19 @@ func (s *Service) ListCharts() ([]ChartInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.chartInfos(charts), nil
+}
+
+// ListChartsIncludingDeleted 供榜单页的“已删除”标签使用。
+func (s *Service) ListChartsIncludingDeleted() ([]ChartInfo, error) {
+	charts, err := s.st.ListRankChartsIncludingDeleted()
+	if err != nil {
+		return nil, err
+	}
+	return s.chartInfos(charts), nil
+}
+
+func (s *Service) chartInfos(charts []model.RankChart) []ChartInfo {
 	out := make([]ChartInfo, 0, len(charts))
 	for _, c := range charts {
 		info := ChartInfo{Chart: c}
@@ -112,7 +126,7 @@ func (s *Service) ListCharts() ([]ChartInfo, error) {
 		}
 		out = append(out, info)
 	}
-	return out, nil
+	return out
 }
 
 func entryProviders(entries []model.RankEntry) []string {
@@ -155,9 +169,6 @@ func (s *Service) Fetch(ctx context.Context, chartID string, req Request) (model
 	}
 	if !ok || chart.Hidden {
 		return model.RankSnapshot{}, false, fmt.Errorf("榜单不存在: %s", chartID)
-	}
-	if !chart.Enabled {
-		return model.RankSnapshot{}, false, fmt.Errorf("榜单已停用: %s", chartID)
 	}
 	s.mu.RLock()
 	fetcher := s.fetchers[strings.ToLower(chart.Engine)]
@@ -324,8 +335,31 @@ func (s *Service) SetFavorite(chartID string, favorite bool) (model.RankChart, b
 	return c, true, nil
 }
 
+func (s *Service) SetAutoMode(chartID, mode string) (model.RankChart, bool, error) {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	switch mode {
+	case "off", "inbox", "download":
+	default:
+		return model.RankChart{}, false, fmt.Errorf("自动处理模式只支持 off/inbox/download")
+	}
+	c, ok, err := s.st.GetRankChart(chartID)
+	if err != nil || !ok || c.Hidden {
+		return c, false, err
+	}
+	if ok, err := s.st.SetRankChartAutoMode(chartID, mode); err != nil || !ok {
+		return c, ok, err
+	}
+	c.AutoMode = mode
+	return c, true, nil
+}
+
 func (s *Service) Delete(chartID string, purge bool) (bool, error) {
 	return s.st.DeleteRankChart(chartID, purge)
+}
+
+// Restore 把已删除榜单恢复到正常列表；恢复后保持停用。
+func (s *Service) Restore(chartID string) (bool, error) {
+	return s.st.RestoreRankChart(chartID)
 }
 
 func (s *Service) ClearSnapshots(chartID string) error {
@@ -375,7 +409,8 @@ func (s *Service) Rename(chartID, name string) (bool, error) {
 	return s.st.RenameRankChart(chartID, name)
 }
 
-func (s *Service) CreateChart(c model.RankChart) (model.RankChart, error) {
+// PrepareChart 校验并归一化榜单定义，但不落库。供创建和添加前测试共用。
+func (s *Service) PrepareChart(c model.RankChart) (model.RankChart, error) {
 	c.Engine = strings.ToLower(strings.TrimSpace(c.Engine))
 	c.Provider = strings.ToLower(strings.TrimSpace(c.Provider))
 	c.Name = strings.TrimSpace(c.Name)
@@ -409,18 +444,58 @@ func (s *Service) CreateChart(c model.RankChart) (model.RankChart, error) {
 		if c.Engine == "rule" {
 			c.ID = "src-" + c.SourceID + "-" + c.ChartKey
 		} else {
-			c.ID = fmt.Sprintf("custom-%s-%d", c.Provider, time.Now().UnixNano())
+			c.ID = fmt.Sprintf("probe-%s-%d", c.Provider, time.Now().UnixNano())
 		}
-	} else if old, ok, err := s.st.GetRankChart(c.ID); err != nil {
-		return c, err
-	} else if ok && !old.Hidden {
-		return c, fmt.Errorf("榜单已存在: %s", c.ID)
 	}
 	if c.Kind == "" {
 		c.Kind = "numeric"
 		if c.Engine == "ytdlp" {
 			c.Kind = "latest"
 		}
+	}
+	return c, nil
+}
+
+// Probe 用临时榜单拉一小批数据，验证配置是否可用；不写快照、不写待入库。
+func (s *Service) Probe(ctx context.Context, c model.RankChart, limit int) ([]model.RankEntry, error) {
+	c, err := s.PrepareChart(c)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	fetcher := s.fetchers[strings.ToLower(c.Engine)]
+	s.mu.RUnlock()
+	if fetcher == nil {
+		return nil, fmt.Errorf("榜单引擎未注册: %s", c.Engine)
+	}
+	if limit <= 0 || limit > 20 {
+		limit = 5
+	}
+	entries, err := fetcher.Fetch(ctx, c, Request{Limit: limit, Period: c.Period})
+	if err != nil {
+		return nil, err
+	}
+	entries = normalizeEntries(entries, limit)
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("测试没有返回条目")
+	}
+	return entries, nil
+}
+
+func (s *Service) CreateChart(c model.RankChart) (model.RankChart, error) {
+	c, err := s.PrepareChart(c)
+	if err != nil {
+		return c, err
+	}
+	// 只有显式传入 ID 时才检查是否已存在；自动生成的 probe-* ID 用于创建。
+	if !strings.HasPrefix(c.ID, "probe-") {
+		if old, ok, err := s.st.GetRankChart(c.ID); err != nil {
+			return c, err
+		} else if ok && !old.Hidden {
+			return c, fmt.Errorf("榜单已存在: %s", c.ID)
+		}
+	} else {
+		c.ID = fmt.Sprintf("custom-%s-%d", c.Provider, time.Now().UnixNano())
 	}
 	c.Enabled = true
 	if err := s.st.SaveRankChart(c); err != nil {

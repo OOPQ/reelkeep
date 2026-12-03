@@ -14,7 +14,7 @@ func hanime1() *rule.Package {
 		Author:       "reelkeep",
 		Description:  "Hanime1 静态 HTML 源，列表与详情直接提供 mp4 地址。",
 		BaseURL:      "https://hanime1.me",
-		Hosts:        []string{"vdownload.hembed.com", "vdownload-8.hembed.com", "hembed.com"},
+		Hosts:        []string{"vdownload.hembed.com", "vdownload-1.hembed.com", "vdownload-2.hembed.com", "vdownload-3.hembed.com", "vdownload-4.hembed.com", "vdownload-5.hembed.com", "vdownload-6.hembed.com", "vdownload-7.hembed.com", "vdownload-8.hembed.com", "vdownload-9.hembed.com", "vdownload-10.hembed.com", "hembed.com"},
 		Capabilities: standardCapabilities(),
 		Defaults:     rule.Defaults{TimeoutSec: 30},
 		List: rule.List{

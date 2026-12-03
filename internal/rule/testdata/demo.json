@@ -14,7 +14,6 @@
   },
   "list": {
     "url": "/list/{rank}?page={page}",
-    "pageStart": 1,
     "pageSize": 24,
     "ranks": [
       { "key": "latest", "label": "最新" },

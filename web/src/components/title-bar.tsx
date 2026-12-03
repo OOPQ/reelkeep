@@ -18,12 +18,12 @@ export function TitleBar() {
   useEffect(() => {
     let alive = true
     fetch('/api/desktop', { cache: 'no-store' })
-      .then(r => r.json())
-      .then((d: { desktop?: boolean; maximized?: boolean }) => {
+      .then(response => response.json())
+      .then((result: { desktop?: boolean; maximized?: boolean }) => {
         if (!alive) return
-        setDesktop(!!d.desktop)
-        setMaximized(!!d.maximized)
-        document.documentElement.classList.toggle('desktop-shell', !!d.desktop)
+        setDesktop(Boolean(result.desktop))
+        setMaximized(Boolean(result.maximized))
+        document.documentElement.classList.toggle('desktop-shell', Boolean(result.desktop))
       })
       .catch(() => {})
     return () => {
@@ -38,7 +38,9 @@ export function TitleBar() {
   const windowAction = async (action: 'minimize' | 'maximize' | 'close') => {
     // 桌面端直接走 Wails 原生窗口调用，不再经过业务 HTTP；
     // 这样即使封面/媒体请求把同源连接占满，关闭按钮仍然可用。
-    const native = (window as unknown as { wails?: { Window?: { Minimise?: () => void; ToggleMaximise?: () => void; Close?: () => void } } }).wails?.Window
+    const native = (window as unknown as {
+      wails?: { Window?: { Minimise?: () => void; ToggleMaximise?: () => void; Close?: () => void } }
+    }).wails?.Window
     if (native) {
       if (action === 'close') {
         native.Close?.()
@@ -49,16 +51,16 @@ export function TitleBar() {
         return
       }
       native.ToggleMaximise?.()
-      setMaximized(v => !v)
+      setMaximized(value => !value)
       return
     }
     try {
-      const res = await fetch('/api/desktop/window', {
+      const response = await fetch('/api/desktop/window', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
       })
-      const body = await res.json()
+      const body = await response.json()
       if (typeof body.maximized === 'boolean') setMaximized(body.maximized)
     } catch {
       // 窗口关闭时请求中断是正常的
@@ -68,15 +70,15 @@ export function TitleBar() {
   return (
     <>
       <div
-        className="app-drag flex h-[38px] shrink-0 select-none items-center gap-2 border-b border-[color:var(--border)] bg-[color:var(--surface)] pl-3"
+        className="app-drag flex h-[38px] shrink-0 select-none items-center gap-2 border-b border-border bg-surface pl-3"
         onDoubleClick={() => windowAction('maximize')}
       >
         <button
           type="button"
           onClick={() => setOpen(true)}
-          onDoubleClick={e => e.stopPropagation()}
+          onDoubleClick={event => event.stopPropagation()}
           title="切换项目"
-          className="app-no-drag ml-1 flex max-w-[320px] items-center gap-1.5 rounded-md border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2 py-1 text-[10px] text-[color:var(--muted)] transition-colors hover:border-[color:var(--border-strong)] hover:text-[color:var(--foreground)]"
+          className="app-no-drag ml-1 flex max-w-[320px] items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2 py-1 text-meta text-muted transition-colors hover:border-border-strong hover:text-foreground"
         >
           <FolderOpen className="size-3 shrink-0" />
           <span className="truncate">{project}</span>
@@ -85,14 +87,14 @@ export function TitleBar() {
 
         <div className="min-w-0 flex-1" />
 
-        <div className="app-no-drag flex h-full items-stretch" onDoubleClick={e => e.stopPropagation()}>
+        <div className="app-no-drag flex h-full items-stretch" onDoubleClick={event => event.stopPropagation()}>
           <button
             type="button"
             title="最小化"
             aria-label="最小化"
             onClick={() => windowAction('minimize')}
             style={{ '--wails-non-client-region': 'minimize' } as CSSProperties}
-            className="grid w-11 place-items-center text-[color:var(--muted)] transition-colors hover:bg-[color:var(--surface-3)] hover:text-[color:var(--foreground)]"
+            className="grid w-11 place-items-center text-muted transition-colors hover:bg-surface-3 hover:text-foreground"
           >
             <Minus className="size-4" />
           </button>
@@ -102,7 +104,7 @@ export function TitleBar() {
             aria-label={maximized ? '还原' : '最大化'}
             onClick={() => windowAction('maximize')}
             style={{ '--wails-non-client-region': 'maximize' } as CSSProperties}
-            className="grid w-11 place-items-center text-[color:var(--muted)] transition-colors hover:bg-[color:var(--surface-3)] hover:text-[color:var(--foreground)]"
+            className="grid w-11 place-items-center text-muted transition-colors hover:bg-surface-3 hover:text-foreground"
           >
             {maximized ? <Copy className="size-3.5" /> : <Square className="size-3.5" />}
           </button>
@@ -112,7 +114,7 @@ export function TitleBar() {
             aria-label="关闭"
             onClick={() => windowAction('close')}
             style={{ '--wails-non-client-region': 'close' } as CSSProperties}
-            className="grid w-11 place-items-center text-[color:var(--muted)] transition-colors hover:bg-[color:var(--danger)] hover:text-white"
+            className="grid w-11 place-items-center text-muted transition-colors hover:bg-danger hover:text-white"
           >
             <X className="size-4" />
           </button>

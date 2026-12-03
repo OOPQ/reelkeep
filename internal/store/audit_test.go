@@ -8,6 +8,39 @@ import (
 	"github.com/OOPQ/reelkeep/internal/model"
 )
 
+func TestMaintenanceAuditDataChain(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.UpsertRows([]model.Row{
+		{Token: "pending-with-item", UID: "u1", Source: "x", SourceID: "one", Status: "new"},
+		{Token: "added-no-file", UID: "u2", Source: "x", SourceID: "two", Status: "new"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpsertInboxItems([]model.InboxItem{
+		{Kind: "chart", URL: "https://example.com/1", Token: "pending-with-item", Status: "pending"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	report, err := st.MaintenanceAudit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	issues := map[string]int{}
+	for _, issue := range report.Issues {
+		issues[issue.Key] = issue.Count
+	}
+	if issues["pending_inbox_has_item"] == 0 {
+		t.Fatalf("pending_inbox_has_item not detected: %+v", issues)
+	}
+	if issues["added_item_without_download"] == 0 {
+		t.Fatalf("added_item_without_download not detected: %+v", issues)
+	}
+}
+
 func TestMaintenanceAuditFindsOrphans(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
 	if err != nil {

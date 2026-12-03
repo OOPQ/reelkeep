@@ -1,7 +1,7 @@
 import type { LinkCandidate } from '@/types'
 
 export const INBOX_STATUS_LABEL: Record<LinkCandidate['status'], string> = {
-  pending: '待入库',
+  pending: '待确认',
   queued: '解析中',
   added: '已入库',
   ignored: '已忽略',

@@ -8,7 +8,7 @@ export function ConfirmDialog() {
     <Dialog open={open} onOpenChange={next => { if (!next) settle(false) }}>
       <DialogContent
         title={options.title}
-        className="w-[min(420px,calc(100vw-40px))]"
+        size="sm"
         footer={
           <div className="ml-auto flex gap-2">
             <Button size="sm" variant="outline" onClick={() => settle(false)}>{options.cancelText || '取消'}</Button>
@@ -18,7 +18,7 @@ export function ConfirmDialog() {
           </div>
         }
       >
-        <div className="px-4 py-4 text-[12px] leading-6 text-[color:var(--muted)]">
+        <div className="px-4 py-4 text-caption leading-6 text-muted">
           {options.description || '确定继续吗？'}
         </div>
       </DialogContent>

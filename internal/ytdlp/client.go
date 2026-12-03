@@ -22,6 +22,7 @@ import (
 
 	goytdlp "github.com/lrstanley/go-ytdlp"
 
+	"github.com/OOPQ/reelkeep/internal/netproxy"
 	"github.com/OOPQ/reelkeep/internal/proc"
 )
 
@@ -114,15 +115,19 @@ type Direct struct {
 type Client struct {
 	mu        sync.RWMutex
 	path      string
-	proxy     string
+	proxy     netproxy.Config
 	cookies   string
 	jsRuntime string
-	timeout   time.Duration
+	// impersonate 是 yt-dlp 的 --impersonate 值（如 chrome）；空表示不启用。
+	impersonate string
+	// cookiesFromBrowser 是 --cookies-from-browser 值（如 chrome）；空表示不使用。
+	cookiesFromBrowser string
+	timeout            time.Duration
 }
 
 // New 创建客户端；path 为空时会根据 Find 自动查找。
 func New(path string) *Client {
-	c := &Client{timeout: 120 * time.Second, proxy: proc.SystemProxy()}
+	c := &Client{timeout: 120 * time.Second, proxy: netproxy.NewConfig("system", "")}
 	if p := Find(path); p != "" {
 		c.path = p
 	} else {
@@ -145,18 +150,34 @@ func (c *Client) SetPath(path string) {
 	c.mu.Unlock()
 }
 
-// SetProxy 更新下载/解析代理。
-func (c *Client) SetProxy(proxy string) {
+// SetProxyConfig 更新代理模式（跟随系统 / 不用代理 / 手动）。
+func (c *Client) SetProxyConfig(cfg netproxy.Config) {
 	if c == nil {
 		return
 	}
+	c.mu.Lock()
+	c.proxy = cfg
+	c.mu.Unlock()
+}
+
+// SetProxy 是旧调用方的兼容入口：空字符串表示跟随系统，非空按手动代理处理。
+func (c *Client) SetProxy(proxy string) {
 	proxy = strings.TrimSpace(proxy)
 	if proxy == "" {
-		proxy = proc.SystemProxy()
+		c.SetProxyConfig(netproxy.NewConfig("system", ""))
+		return
 	}
-	c.mu.Lock()
-	c.proxy = proxy
-	c.mu.Unlock()
+	c.SetProxyConfig(netproxy.NewConfig("manual", proxy))
+}
+
+// ProxyConfig 返回当前代理模式。
+func (c *Client) ProxyConfig() netproxy.Config {
+	if c == nil {
+		return netproxy.NewConfig("system", "")
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.proxy
 }
 
 // SetCookies 指定 Netscape cookies.txt。Reelkeep 只保存路径，不读取文件内容；
@@ -178,6 +199,46 @@ func (c *Client) Cookies() string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.cookies
+}
+
+// SetImpersonate 设置 --impersonate（例如 chrome / chrome-110）；空表示关闭。
+func (c *Client) SetImpersonate(v string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.impersonate = strings.TrimSpace(v)
+	c.mu.Unlock()
+}
+
+// Impersonate 返回当前浏览器伪装配置。
+func (c *Client) Impersonate() string {
+	if c == nil {
+		return ""
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.impersonate
+}
+
+// SetCookiesFromBrowser 设置 --cookies-from-browser（例如 chrome / firefox）。
+func (c *Client) SetCookiesFromBrowser(v string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.cookiesFromBrowser = strings.TrimSpace(v)
+	c.mu.Unlock()
+}
+
+// CookiesFromBrowser 返回浏览器 Cookie 来源。
+func (c *Client) CookiesFromBrowser() string {
+	if c == nil {
+		return ""
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.cookiesFromBrowser
 }
 
 // SetJSRuntime 设置 JavaScript runtime（deno / bun / node / auto / off）。
@@ -261,6 +322,17 @@ func (c *Client) Extract(ctx context.Context, rawURL string) (Info, error) {
 			}
 		}
 	}
+	if err != nil && isOpenLoadError(result, err) {
+		// OpenLoad/PhantomJS 分支已被移除，更新 yt-dlp 不会恢复。
+		// 强制 Generic extractor 再试一次，给普通 HTML/播放器页面一条兜底。
+		gi, gr, gerr := c.extractGeneric(ctx, rawURL, proxy, cookies, js, false)
+		if _, ok := goytdlp.IsParsingError(gerr); ok {
+			gi, gr, gerr = c.extractGeneric(ctx, rawURL, proxy, cookies, "", true)
+		}
+		if gerr == nil {
+			infos, result, err = gi, gr, nil
+		}
+	}
 	if err != nil {
 		return Info{}, extractError(result, err)
 	}
@@ -287,7 +359,7 @@ func (c *Client) Extractors(ctx context.Context) ([]string, error) {
 	if !c.Available() {
 		return nil, ErrNotInstalled
 	}
-	res, err := c.baseCommand("", "").NoWarnings().ListExtractors(ctx)
+	res, err := c.baseCommand(c.ProxyConfig(), "").NoWarnings().ListExtractors(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -345,6 +417,16 @@ func (c *Client) List(ctx context.Context, rawURL string, limit int) ([]Info, er
 			}
 		}
 	}
+	if err != nil && isOpenLoadError(result, err) {
+		// 榜单页也可能被 yt-dlp 误判进 OpenLoad 分支；强制 Generic 再枚举一次。
+		gi, gr, gerr := c.listGeneric(ctx, rawURL, proxy, cookies, js, limit, false)
+		if _, ok := goytdlp.IsParsingError(gerr); ok {
+			gi, gr, gerr = c.listGeneric(ctx, rawURL, proxy, cookies, "", limit, true)
+		}
+		if gerr == nil {
+			infos, result, err = gi, gr, nil
+		}
+	}
 	if err != nil {
 		return nil, extractError(result, err)
 	}
@@ -359,7 +441,7 @@ func (c *Client) List(ctx context.Context, rawURL string, limit int) ([]Info, er
 	return out, nil
 }
 
-func (c *Client) listExtract(ctx context.Context, rawURL, proxy, cookies, js string, limit int) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
+func (c *Client) listExtract(ctx context.Context, rawURL string, proxy netproxy.Config, cookies, js string, limit int) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
 	cmd := c.baseCommand(proxy, cookies).FlatPlaylist()
 	if limit > 0 {
 		cmd.PlaylistEnd(limit)
@@ -370,7 +452,7 @@ func (c *Client) listExtract(ctx context.Context, rawURL, proxy, cookies, js str
 	return cmd.ExtractInfo(ctx, rawURL)
 }
 
-func (c *Client) listMinimal(ctx context.Context, rawURL, proxy, cookies string, limit int) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
+func (c *Client) listMinimal(ctx context.Context, rawURL string, proxy netproxy.Config, cookies string, limit int) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
 	cmd := c.minimalCommand(proxy, cookies).FlatPlaylist()
 	if limit > 0 {
 		cmd.PlaylistEnd(limit)
@@ -378,8 +460,25 @@ func (c *Client) listMinimal(ctx context.Context, rawURL, proxy, cookies string,
 	return cmd.ExtractInfo(ctx, rawURL)
 }
 
+// listGeneric 强制用 Generic extractor 枚举；legacy 为 true 时用旧版隐藏参数。
+func (c *Client) listGeneric(ctx context.Context, rawURL string, proxy netproxy.Config, cookies, js string, limit int, legacy bool) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
+	cmd := c.baseCommand(proxy, cookies).FlatPlaylist()
+	if limit > 0 {
+		cmd.PlaylistEnd(limit)
+	}
+	if legacy {
+		cmd.ForceGenericExtractor()
+	} else {
+		cmd.UseExtractors("generic")
+	}
+	if js != "" {
+		cmd.JsRuntimes(js)
+	}
+	return cmd.ExtractInfo(ctx, rawURL)
+}
+
 // extract 调用 go-ytdlp 的 --dump-json，返回解析后的 ExtractedInfo 列表。
-func (c *Client) extract(ctx context.Context, rawURL, proxy, cookies, js string) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
+func (c *Client) extract(ctx context.Context, rawURL string, proxy netproxy.Config, cookies, js string) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
 	cmd := c.command(proxy, cookies)
 	if js != "" {
 		cmd.JsRuntimes(js)
@@ -387,13 +486,51 @@ func (c *Client) extract(ctx context.Context, rawURL, proxy, cookies, js string)
 	return cmd.ExtractInfo(ctx, rawURL)
 }
 
-func (c *Client) extractMinimal(ctx context.Context, rawURL, proxy, cookies string) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
+func (c *Client) extractMinimal(ctx context.Context, rawURL string, proxy netproxy.Config, cookies string) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
 	cmd := c.minimalCommand(proxy, cookies).NoPlaylist()
 	return cmd.ExtractInfo(ctx, rawURL)
 }
 
+// extractGeneric 强制走 Generic extractor；legacy 为 true 时用旧版隐藏参数。
+func (c *Client) extractGeneric(ctx context.Context, rawURL string, proxy netproxy.Config, cookies, js string, legacy bool) ([]*goytdlp.ExtractedInfo, *goytdlp.Result, error) {
+	cmd := c.command(proxy, cookies)
+	if legacy {
+		cmd.ForceGenericExtractor()
+	} else {
+		cmd.UseExtractors("generic")
+	}
+	if js != "" {
+		cmd.JsRuntimes(js)
+	}
+	return cmd.ExtractInfo(ctx, rawURL)
+}
+
+// isOpenLoadError 判断 yt-dlp 是否落到已移除的 OpenLoad/PhantomJS 分支。
+func isOpenLoadError(result *goytdlp.Result, err error) bool {
+	msg := ""
+	if result != nil {
+		msg = strings.TrimSpace(result.Stderr)
+	}
+	if msg == "" && err != nil {
+		msg = err.Error()
+	}
+	return IsLegacyOpenLoad(msg)
+}
+
+// applyProxy 把代理模式和绕过列表写进 yt-dlp 命令：
+// 跟随系统不传 --proxy，交给 HTTP_PROXY/NO_PROXY 环境变量；不用代理显式传 --proxy ""。
+func applyProxy(cmd *goytdlp.Command, cfg netproxy.Config) {
+	eff := cfg.Effective()
+	for k, v := range eff.Env() {
+		cmd.SetEnvVar(k, v)
+	}
+	if args := eff.YtdlpArgs(); len(args) == 2 {
+		cmd.Proxy(args[1])
+	}
+}
+
 // baseCommand 构造 yt-dlp 命令的公共部分（不决定单条还是列表）。
-func (c *Client) baseCommand(proxy, cookies string) *goytdlp.Command {
+func (c *Client) baseCommand(proxy netproxy.Config, cookies string) *goytdlp.Command {
 	cmd := goytdlp.New().
 		SetExecutable(c.Path()).
 		IgnoreConfig().
@@ -403,11 +540,15 @@ func (c *Client) baseCommand(proxy, cookies string) *goytdlp.Command {
 		Format("bv*+ba/b").
 		FormatSort("res,ext:mp4:m4a").
 		NoColors()
-	if proxy != "" {
-		cmd.Proxy(proxy)
-	}
+	applyProxy(cmd, proxy)
 	if cookies != "" {
 		cmd.Cookies(cookies)
+	}
+	if v := c.Impersonate(); v != "" {
+		cmd.Impersonate(v)
+	}
+	if v := c.CookiesFromBrowser(); v != "" {
+		cmd.CookiesFromBrowser(v)
 	}
 	// PyInstaller 打包的 yt-dlp 依赖系统临时目录；某些受控环境下
 	// 系统 TEMP 不可写，这里固定到 Reelkeep 工具目录下的 tmp。
@@ -422,20 +563,18 @@ func (c *Client) baseCommand(proxy, cookies string) *goytdlp.Command {
 
 // command 构造单条解析命令。格式选择交给 yt-dlp 的 bv*+ba/b；
 // 我们只关心最终 requested_formats，不再自己给格式打分。
-func (c *Client) command(proxy, cookies string) *goytdlp.Command {
+func (c *Client) command(proxy netproxy.Config, cookies string) *goytdlp.Command {
 	return c.baseCommand(proxy, cookies).NoPlaylist()
 }
 
 // minimalCommand 是旧版 yt-dlp 的兼容命令：只保留最老的参数。
-func (c *Client) minimalCommand(proxy, cookies string) *goytdlp.Command {
+func (c *Client) minimalCommand(proxy netproxy.Config, cookies string) *goytdlp.Command {
 	cmd := goytdlp.New().
 		SetExecutable(c.Path()).
 		IgnoreConfig().
 		NoWarnings().
 		Format("bv*+ba/b")
-	if proxy != "" {
-		cmd.Proxy(proxy)
-	}
+	applyProxy(cmd, proxy)
 	if cookies != "" {
 		cmd.Cookies(cookies)
 	}
@@ -825,6 +964,45 @@ func extractError(result *goytdlp.Result, err error) error {
 // Explain 返回给用户看的中文错误提示；匹配不到时返回原文。
 func Explain(msg string) string { return errHint(msg) }
 
+// IsLegacyOpenLoad 判断 yt-dlp 是否落到了已移除的 OpenLoad/PhantomJS 分支。
+// 该分支依赖停止维护的 PhantomJS，更新 yt-dlp 也不会恢复，调用方应改走网页/浏览器兜底。
+func IsLegacyOpenLoad(msg string) bool {
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "phantomjs") ||
+		strings.Contains(lower, "openload") ||
+		strings.Contains(lower, "oload")
+}
+
+// CodeFor 把 yt-dlp 的报错映射成稳定错误码，供 API 和前端分支使用。
+func CodeFor(msg string) string {
+	lower := strings.ToLower(msg)
+	switch {
+	case IsLegacyOpenLoad(lower):
+		return "ytdlp_legacy"
+	case strings.Contains(lower, "drm"):
+		return "ytdlp_drm"
+	case strings.Contains(lower, "no supported javascript runtime"), strings.Contains(lower, "js runtime"):
+		return "ytdlp_js_runtime"
+	case strings.Contains(lower, "sign in"), strings.Contains(lower, "login required"),
+		strings.Contains(lower, "requires authentication"), strings.Contains(lower, "private video"),
+		strings.Contains(lower, "premium"), strings.Contains(lower, "会员"):
+		return "ytdlp_auth"
+	case strings.Contains(lower, "http error 403"), strings.Contains(lower, "http error 412"),
+		strings.Contains(lower, "http error 429"):
+		return "ytdlp_blocked"
+	case strings.Contains(lower, "unsupported url"), strings.Contains(lower, "no suitable extractor"):
+		return "ytdlp_unsupported"
+	case strings.Contains(lower, "not available in your country"), strings.Contains(lower, "geo"):
+		return "ytdlp_geo"
+	case strings.Contains(lower, "video unavailable"), strings.Contains(lower, "has been removed"):
+		return "ytdlp_unavailable"
+	}
+	if msg == "" {
+		return ""
+	}
+	return "ytdlp_failed"
+}
+
 // errHint 把 yt-dlp 的英文报错换成用户能看懂、能动手处理的中文提示。
 // 匹配不到时返回原文。
 func errHint(msg string) string {
@@ -837,9 +1015,9 @@ func errHint(msg string) string {
 		strings.Contains(lower, "confirm you're not a bot"),
 		strings.Contains(lower, "confirm you’re not a bot"):
 		return "站点要求登录/人机校验：请在设置 → yt-dlp 里指定 cookies.txt（Reelkeep 只传路径，不读取内容），或换网络/代理后重试"
-	case strings.Contains(lower, "phantomjs"):
-		return "这个站点命中了 yt-dlp 已废弃的 OpenLoad 解析分支（依赖 PhantomJS）。" +
-			"PhantomJS 项目早已停止维护，装了也没用；请更新 yt-dlp，或直接粘贴 m3u8/mp4 直链"
+	case IsLegacyOpenLoad(lower):
+		return "这个站点命中了 yt-dlp 已移除的 OpenLoad/PhantomJS 解析分支；PhantomJS 已停止维护，更新 yt-dlp 也不能恢复。" +
+			"Reelkeep 会优先自动改用网页/浏览器兜底；仍失败时请直接粘贴 m3u8/mp4 直链"
 	case strings.Contains(lower, "only works when logged-in"),
 		strings.Contains(lower, "login required"),
 		strings.Contains(lower, "sign in to confirm"),

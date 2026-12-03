@@ -117,6 +117,12 @@ func (s *RuleSource) Scrape(ctx context.Context, req source.ScrapeRequest, emit 
 		if err != nil {
 			return err
 		}
+		if req.Report != nil {
+			req.Report.AddPage(len(rows))
+			for _, r := range rows {
+				req.Report.ObserveList(r)
+			}
+		}
 		// 先按 token 去重、决定哪些条目需要详情，再并发抓详情，最后按列表顺序 emit。
 		type candidate struct {
 			row  model.Row
@@ -233,6 +239,9 @@ func (s *RuleSource) Scrape(ctx context.Context, req source.ScrapeRequest, emit 
 		for i := range cands {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if req.Report != nil && cands[i].need {
+				req.Report.ObserveDetail(results[i])
 			}
 			if errs[i] != nil {
 				if firstErr == nil {
@@ -397,7 +406,7 @@ func (s *RuleSource) rowFromFields(fields map[string]string, pageURL *url.URL, n
 		r.PageURL = pageURL.String()
 	}
 	if s.pkg.Download != nil {
-		r.DownloadKind = s.pkg.Download.Kind
+		r.DownloadKind = s.pkg.downloadKindFor(r.URL)
 	} else {
 		r.DownloadKind = "http"
 	}
@@ -424,48 +433,82 @@ func (s *RuleSource) Detail(ctx context.Context, id string) (model.Row, error) {
 }
 
 func (s *RuleSource) detailFor(ctx context.Context, id, pageURL string) (model.Row, error) {
+	if s.pkg.Detail == nil {
+		return model.Row{}, fmt.Errorf("源 %s 没有 detail 段", s.pkg.ID)
+	}
 	if !validNativeID(id) {
 		return model.Row{}, fmt.Errorf("id 含非法字符: %q", id)
 	}
-	if strings.Contains(s.pkg.Detail.URL, "{pageUrl}") && pageURL == "" {
-		return model.Row{}, fmt.Errorf("源 %s 的详情页需要列表页地址（{pageUrl}），请从抓取流程调用", s.pkg.ID)
-	}
-	detailURL := s.pkg.DetailURLFor(id, pageURL)
-	if detailURL == "" {
-		return model.Row{}, fmt.Errorf("源 %s 没有详情页模板", s.pkg.ID)
-	}
-	body, err := s.fetcher.Get(ctx, detailURL, s.headers(nil))
-	if err != nil {
-		return model.Row{}, fmt.Errorf("详情页 %s: %w", detailURL, err)
-	}
-	doc, err := parseHTML(body)
+	urls, err := s.pkg.DetailURLsFor(id, pageURL)
 	if err != nil {
 		return model.Row{}, err
 	}
-	pageRef, _ := url.Parse(detailURL)
-	fields, err := extractDetailFields(doc, s.pkg.Detail.Fields, pageRef)
-	if err != nil {
-		return model.Row{}, err
-	}
-	// 有些站点（年龄确认、纯前端渲染）直连拿到的 HTML 里没有播放地址；
-	// 用真实浏览器再过一次，能拿到确认后的 DOM。
-	if strings.TrimSpace(fields["playable"]) == "" && s.http != nil && s.pkg.Defaults.Render != "browser" && findBrowser() != "" {
-		if b, rerr := s.http.Render(ctx, detailURL, s.headers(nil)); rerr == nil {
-			if doc2, perr := parseHTML(b); perr == nil {
-				if f2, ferr := extractDetailFields(doc2, s.pkg.Detail.Fields, pageRef); ferr == nil {
-					for k, v := range f2 {
-						if strings.TrimSpace(fields[k]) == "" {
-							fields[k] = v
+	var best model.Row
+	var firstErr error
+	for i, detailURL := range urls {
+		pageRef, _ := url.Parse(detailURL)
+		body, err := s.fetcher.Get(ctx, detailURL, s.headers(nil))
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("详情页 %s: %w", detailURL, err)
+			}
+			continue
+		}
+		doc, err := parseHTML(body)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		fields, err := extractDetailFields(doc, s.pkg.Detail.Fields, pageRef)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		// 有些站点（年龄确认、纯前端渲染）直连拿到的 HTML 里没有播放地址；
+		// 只在最后一个候选上开浏览器，避免每个候选都渲染一次。
+		if strings.TrimSpace(fields["playable"]) == "" && i == len(urls)-1 &&
+			s.http != nil && s.pkg.Defaults.Render != "browser" && findBrowser() != "" {
+			if b, rerr := s.http.Render(ctx, detailURL, s.headers(nil)); rerr == nil {
+				if doc2, perr := parseHTML(b); perr == nil {
+					if f2, ferr := extractDetailFields(doc2, s.pkg.Detail.Fields, pageRef); ferr == nil {
+						for k, v := range f2 {
+							if strings.TrimSpace(fields[k]) == "" {
+								fields[k] = v
+							}
 						}
 					}
 				}
 			}
 		}
+		if fields["pageUrl"] == "" && fields["page_url"] == "" {
+			fields["pageUrl"] = detailURL
+		}
+		row, rerr := s.rowFromFields(fields, pageRef, id)
+		if rerr != nil {
+			if firstErr == nil {
+				firstErr = rerr
+			}
+			continue
+		}
+		// 候选页解析到播放地址就立即返回；否则记住第一条可用的行（可能只有标题）。
+		if row.URL != "" {
+			return row, nil
+		}
+		if best.Token == "" {
+			best = row
+		}
 	}
-	if fields["pageUrl"] == "" && fields["page_url"] == "" {
-		fields["pageUrl"] = detailURL
+	if best.Token != "" {
+		return best, nil
 	}
-	return s.rowFromFields(fields, pageRef, id)
+	if firstErr != nil {
+		return model.Row{}, firstErr
+	}
+	return model.Row{}, fmt.Errorf("源 %s 没有解析到详情页内容", s.pkg.ID)
 }
 
 // Refresh 重新解析一条记录的播放地址（签名过期时由下载器调用）。
@@ -481,6 +524,40 @@ func (s *RuleSource) Refresh(ctx context.Context, r model.Row) (model.Row, error
 	return r, nil
 }
 
+// idRegexes 收集 id 字段及其 alternatives 里的正则。
+func idRegexes(fields map[string]Field) []string {
+	id, ok := fields["id"]
+	if !ok {
+		return nil
+	}
+	var out []string
+	var walk func(Field)
+	walk = func(f Field) {
+		if f.Regex != "" {
+			out = append(out, f.Regex)
+		}
+		for _, alt := range f.Alternatives {
+			walk(alt)
+		}
+	}
+	walk(id)
+	return out
+}
+
+// extractIDFromURL 依次尝试 id 字段的正则，返回第一个命中的原生 id。
+func extractIDFromURL(fields map[string]Field, rawURL string) (string, bool) {
+	for _, expr := range idRegexes(fields) {
+		re, err := regexp.Compile(expr)
+		if err != nil {
+			continue
+		}
+		if m := re.FindStringSubmatch(rawURL); len(m) >= 2 {
+			return m[1], true
+		}
+	}
+	return "", false
+}
+
 // ScrapeURL 从详情页 URL 生成一条记录（链接抓取）。
 // 用列表 id 字段的正则从 URL 里提取原生 id，再走详情解析。
 func (s *RuleSource) ScrapeURL(ctx context.Context, rawURL string) (model.Row, error) {
@@ -491,22 +568,14 @@ func (s *RuleSource) ScrapeURL(ctx context.Context, rawURL string) (model.Row, e
 	if s.pkg.Detail == nil && s.pkg.Resolve == nil {
 		return model.Row{}, fmt.Errorf("源 %s 不支持链接抓取（没有 detail/resolve 段）", s.pkg.ID)
 	}
-	idField, ok := s.pkg.List.Fields["id"]
-	if !ok || idField.Regex == "" {
-		return model.Row{}, fmt.Errorf("源 %s 没有可用于链接抓取的 id 正则", s.pkg.ID)
-	}
-	re, err := regexp.Compile(idField.Regex)
-	if err != nil {
-		return model.Row{}, err
-	}
-	m := re.FindStringSubmatch(rawURL)
-	if len(m) < 2 {
+	id, ok := extractIDFromURL(s.pkg.List.Fields, rawURL)
+	if !ok {
 		return model.Row{}, fmt.Errorf("这个链接不符合源 %s 的格式", s.pkg.ID)
 	}
 	if s.pkg.Resolve != nil && s.pkg.Resolve.matchesHost(u.Hostname()) {
-		return s.scrapeViaResolve(ctx, u, m[1])
+		return s.scrapeViaResolve(ctx, u, id)
 	}
-	row, err := s.detailFor(ctx, m[1], rawURL)
+	row, err := s.detailFor(ctx, id, rawURL)
 	if err != nil {
 		return model.Row{}, err
 	}
@@ -531,9 +600,103 @@ func (s *RuleSource) Cover(ctx context.Context, r model.Row) (string, error) {
 	return d.CoverURL, nil
 }
 
+func isDirectMediaURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "video.twimg.com" {
+		return true
+	}
+	p := strings.ToLower(u.Path)
+	for _, ext := range []string{".mp4", ".m3u8", ".mpd", ".webm", ".mov", ".mkv"} {
+		if strings.HasSuffix(p, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+// ProbeMedia 供源诊断使用：确认解析出的地址实际返回音视频，而不只是非空。
+func (s *RuleSource) ProbeMedia(ctx context.Context, rawURL string) (source.MediaProbe, error) {
+	if s.http == nil {
+		return source.MediaProbe{URL: rawURL}, fmt.Errorf("源 %s 没有 HTTP 探测能力", s.pkg.ID)
+	}
+	ct, head, err := s.http.ProbeMedia(ctx, rawURL)
+	if err != nil {
+		return source.MediaProbe{URL: rawURL, ContentType: ct}, err
+	}
+	return source.MediaProbe{
+		URL:         rawURL,
+		ContentType: ct,
+		Media:       !source.LooksNonMedia(ct, head),
+		Mode:        source.NormalizeMode(s.pkg.downloadKindFor(rawURL)),
+	}, nil
+}
+
 // Resolve 解析可下载地址；签名地址过期由 RefreshOn410 交给下载器。
 func (s *RuleSource) Resolve(ctx context.Context, r model.Row) (source.DownloadSpec, error) {
-	spec := source.DownloadSpec{URL: r.URL, Mode: "http", Headers: map[string]string{}}
+	usable := func(raw string) bool {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return false
+		}
+		if s.http == nil {
+			return isDirectMediaURL(raw)
+		}
+		ct, head, err := s.http.ProbeMedia(ctx, raw)
+		if err != nil {
+			// 探测失败不等于地址可用；只有明确的媒体扩展名才继续信任。
+			return isDirectMediaURL(raw)
+		}
+		return !source.LooksNonMedia(ct, head)
+	}
+
+	if !usable(r.URL) {
+		chosen := ""
+		// 1. 站点的 X/Twitter 解析接口（只对配置的 OnlyHosts 生效）。
+		if s.pkg.Resolve != nil {
+			for _, candidate := range []string{strings.TrimSpace(r.URL), strings.TrimSpace(r.PageURL)} {
+				u, err := url.Parse(candidate)
+				if err != nil || !s.pkg.Resolve.matchesHost(u.Hostname()) {
+					continue
+				}
+				rr, rerr := s.scrapeViaResolve(ctx, u, r.SourceID)
+				if rerr != nil || strings.TrimSpace(rr.URL) == "" {
+					continue
+				}
+				if !usable(rr.URL) {
+					continue
+				}
+				chosen = rr.URL
+				r.DownloadHeaders = rr.DownloadHeaders
+				if strings.TrimSpace(rr.DownloadKind) != "" {
+					r.DownloadKind = rr.DownloadKind
+				}
+				break
+			}
+		}
+		// 2. 旧台账里的 URL 可能已过期；重新抓一次详情，使用新的 playable。
+		if chosen == "" && s.pkg.Detail != nil && strings.TrimSpace(r.SourceID) != "" {
+			if fresh, err := s.detailFor(ctx, r.SourceID, r.PageURL); err == nil && usable(fresh.URL) {
+				chosen = fresh.URL
+				r.DownloadHeaders = fresh.DownloadHeaders
+				if strings.TrimSpace(fresh.DownloadKind) != "" {
+					r.DownloadKind = fresh.DownloadKind
+				}
+			}
+		}
+		if chosen == "" {
+			return source.DownloadSpec{}, fmt.Errorf("%w: 源 %s 条目 %s 的候选地址都不是音视频（可能是播放页/封面/广告）", ErrNoDirectMedia, s.pkg.ID, r.Token)
+		}
+		r.URL = chosen
+	}
+
+	spec := source.DownloadSpec{
+		URL: r.URL, Mode: "http", Engine: source.EngineNative,
+		PageURL: r.PageURL, Headers: map[string]string{},
+	}
 	if s.pkg.Auth != nil {
 		spec.UseAuth = true
 	}
@@ -541,6 +704,27 @@ func (s *RuleSource) Resolve(ctx context.Context, r model.Row) (source.DownloadS
 		return spec, nil
 	}
 	dl := s.pkg.Download
+	spec.Quality = dl.Quality
+	spec.Subtitles = append([]string{}, dl.SubtitleLangs...)
+	// yt-dlp 引擎不依赖直链：把页面地址交给它重新解析（音视频合并、格式选择都在那边）。
+	if strings.EqualFold(strings.TrimSpace(dl.Engine), "ytdlp") {
+		page := strings.TrimSpace(r.PageURL)
+		if page == "" {
+			page = strings.TrimSpace(r.URL)
+		}
+		if page == "" {
+			return spec, fmt.Errorf("源 %s 没有页面地址，无法交给 yt-dlp", s.pkg.ID)
+		}
+		if s.http != nil {
+			if err := s.http.Allowed(page); err != nil {
+				return spec, err
+			}
+		}
+		spec.Engine = source.EngineYTDLP
+		spec.Mode = source.ModeYTDLP
+		spec.URL = page
+		return spec, nil
+	}
 	vars := map[string]string{
 		"baseUrl":  s.pkg.BaseURL,
 		"id":       r.SourceID,
@@ -577,7 +761,7 @@ func (s *RuleSource) Resolve(ctx context.Context, r model.Row) (source.DownloadS
 		}
 	}
 	spec.URL = target
-	spec.Mode = dl.Kind
+	spec.Mode = source.NormalizeMode(s.pkg.downloadKindFor(target))
 	spec.Headers = headers
 	for code, rr := range dl.OnStatus {
 		if (code == "403" || code == "410") && rr.Action == "refreshDetail" {
@@ -598,6 +782,12 @@ func mergeRow(dst *model.Row, src model.Row) {
 	}
 	if src.URL != "" {
 		dst.URL = src.URL
+	}
+	if src.DownloadKind != "" {
+		dst.DownloadKind = src.DownloadKind
+	}
+	if src.DownloadHeaders != "" {
+		dst.DownloadHeaders = src.DownloadHeaders
 	}
 	if src.PageURL != "" {
 		dst.PageURL = src.PageURL

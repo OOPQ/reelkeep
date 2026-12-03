@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/OOPQ/reelkeep/internal/config"
+	"github.com/OOPQ/reelkeep/internal/netproxy"
 	"github.com/OOPQ/reelkeep/internal/ytdlp"
 )
 
@@ -19,6 +20,9 @@ func (s *Server) handleYtDlpStatus(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{
 		"ok": true, "available": c.Available(), "path": c.Path(), "version": "",
 		"jsRuntime": c.JSRuntime(), "cookiesSet": c.Cookies() != "",
+		"impersonate": c.Impersonate(), "cookiesFromBrowser": c.CookiesFromBrowser(),
+		"qualities": []string{"best", "2160", "1440", "1080", "720", "480"},
+		"subtitles": true,
 	}
 	if c.Available() {
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
@@ -68,7 +72,7 @@ func (s *Server) handleYtDlpInstall(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.RLock()
-	proxy := s.settings.Proxy
+	proxy := netproxy.NewConfig(s.settings.ProxyMode, s.settings.Proxy).Effective().URLString()
 	s.mu.RUnlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)

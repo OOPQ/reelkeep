@@ -10,6 +10,10 @@ export type DownloadItem = {
   history?: boolean
   addedAt?: string
   source?: string
+  engine?: string
+  mode?: string
+  phase?: string
+  quality?: string
 }
 
 export type CoverRef = {
@@ -105,6 +109,17 @@ export type Source = {
   ranks?: Array<{ key: string; label: string; group?: string }>
 }
 
+// SourceCatalogItem 是 /api/state.sourceCatalog 的条目：只描述来源身份和元数据。
+export type SourceCatalogItem = {
+  key: string
+  label: string
+  kind: 'builtin' | 'provider' | 'internal' | string
+  enabled: boolean
+  capabilities?: string[]
+  ranks?: Array<{ key: string; label: string; group?: string }>
+  aliases?: string[]
+}
+
 export type MediaConfig = {
   base: string
   key: string
@@ -112,11 +127,17 @@ export type MediaConfig = {
 
 export type AppSettings = {
   proxy?: string
+  proxyMode?: 'system' | 'none' | 'manual' | string
   concurrent?: number
   ffmpegPath?: string
   ytDlpPath?: string
   ytDlpCookies?: string
   ytDlpJsRuntime?: string
+  ytDlpImpersonate?: string
+  ytDlpCookiesFromBrowser?: string
+  ytDlpQuality?: string
+  ytDlpSubtitles?: boolean
+  ytDlpSubtitleLangs?: string
   retryCount?: number
   retryDelay?: number
   torrentLimitKB?: number
@@ -224,6 +245,8 @@ export type LinkCandidate = {
   probeError?: string
   error?: string
   status: 'pending' | 'queued' | 'added' | 'ignored' | 'failed'
+  downloadState?: 'none' | 'queued' | 'downloading' | 'done' | 'failed'
+  fileState?: 'none' | 'present' | 'missing'
   hasRow?: boolean
   createdAt: string
   updatedAt: string
@@ -286,6 +309,7 @@ export type AppState = {
   previewRev?: number
   stats: Stats
   sources: Source[]
+  sourceCatalog?: SourceCatalogItem[]
   media: MediaConfig
   coverBase?: string
   coverQueue?: { pending?: number; failed?: number }

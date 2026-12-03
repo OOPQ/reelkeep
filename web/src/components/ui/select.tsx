@@ -3,6 +3,7 @@ import { Check, ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export type SelectOption = { value: string; label: string }
+export type SelectSize = 'sm' | 'md'
 
 type SelectProps = {
   value: string
@@ -11,6 +12,7 @@ type SelectProps = {
   placeholder?: string
   className?: string
   disabled?: boolean
+  uiSize?: SelectSize
   'aria-label'?: string
 }
 
@@ -21,6 +23,7 @@ export function Select({
   placeholder = '请选择',
   className,
   disabled,
+  uiSize = 'md',
   ...rest
 }: SelectProps) {
   return (
@@ -28,13 +31,14 @@ export function Select({
       <SelectPrimitive.Trigger
         aria-label={rest['aria-label']}
         className={cn(
-          'flex h-[34px] min-w-0 items-center justify-between gap-2 rounded-[9px] border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 text-[12px] text-[color:var(--foreground)] transition-colors hover:border-[color:var(--border-strong)] focus-visible:border-[color:var(--border-strong)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color:color-mix(in_srgb,var(--ring)_55%,transparent)] disabled:opacity-50',
+          'flex min-w-0 items-center justify-between gap-2 rounded-control border border-border bg-surface-2 text-foreground transition-colors hover:border-border-strong focus-visible:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color:var(--ring)] disabled:opacity-50',
+          uiSize === 'sm' ? 'h-7 px-2 text-meta' : 'h-8 px-2.5 text-caption',
           className,
         )}
       >
-        <SelectPrimitive.Value placeholder={<span className="text-[color:var(--subtle)]">{placeholder}</span>} />
+        <SelectPrimitive.Value placeholder={<span className="text-subtle">{placeholder}</span>} />
         <SelectPrimitive.Icon asChild>
-          <ChevronDown className="size-3.5 shrink-0 text-[color:var(--subtle)]" />
+          <ChevronDown className="size-3.5 shrink-0 text-subtle" />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
@@ -48,11 +52,11 @@ export function Select({
               <SelectPrimitive.Item
                 key={option.value}
                 value={option.value}
-                className="relative flex h-8 cursor-pointer select-none items-center rounded-md pl-2.5 pr-8 text-[12px] text-[color:var(--foreground)] outline-none data-[highlighted]:bg-[color:color-mix(in_srgb,var(--primary)_14%,transparent)] data-[highlighted]:text-[color:var(--foreground)]"
+                className="relative flex h-7 cursor-pointer select-none items-center rounded-md pl-2.5 pr-8 text-caption text-foreground outline-none data-[highlighted]:bg-primary-soft data-[highlighted]:text-foreground"
               >
                 <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
                 <SelectPrimitive.ItemIndicator className="absolute right-2">
-                  <Check className="size-3.5 text-[color:var(--primary-2)]" />
+                  <Check className="size-3.5 text-primary" />
                 </SelectPrimitive.ItemIndicator>
               </SelectPrimitive.Item>
             ))}

@@ -22,6 +22,10 @@ export function HoverPreview({
   alt = '',
   className,
   full = false,
+  fit = 'cover',
+  backdrop = false,
+  onAspect,
+  active = false,
 }: {
   token: string
   cover?: CoverRef
@@ -30,6 +34,11 @@ export function HoverPreview({
   alt?: string
   className?: string
   full?: boolean
+  fit?: 'cover' | 'contain'
+  backdrop?: boolean
+  onAspect?: (aspect: number) => void
+  // active 用于悬浮展开层：挂载即启动，不依赖鼠标再次进入。
+  active?: boolean
 }) {
   const [gifVersion, setGifVersion] = React.useState('')
   const [previewFormat, setPreviewFormat] = React.useState<'mp4' | 'gif'>('mp4')
@@ -95,6 +104,14 @@ export function HoverPreview({
     } catch { }
   }
 
+  React.useEffect(() => {
+    if (!active) return
+    setVisible(true)
+    setHovering(true)
+    if (!gifVersion) setFallbackActive(Boolean(media))
+    void ensure()
+  }, [active])
+
   // Warm the preview for cards that are actually near the viewport. This makes
   // the first hover feel instant without generating for the whole library.
   React.useEffect(() => {
@@ -145,7 +162,7 @@ export function HoverPreview({
       onMouseLeave={() => { setHovering(false); setFallbackActive(false); stopPolling() }}
       onBlur={() => { setHovering(false); setFallbackActive(false); stopPolling() }}
     >
-      <CoverImage token={token} cover={cover} full={full} alt={alt} className="h-full w-full" />
+      <CoverImage token={token} cover={cover} full={full} alt={alt} fit={fit} backdrop={backdrop} onAspect={onAspect} className="h-full w-full" />
       {fallbackActive && !gifVersion && media ? (
         <video
           ref={fallbackRef}

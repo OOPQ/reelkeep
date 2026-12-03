@@ -62,10 +62,7 @@ func InstallFFmpegWithProgress(ctx context.Context, proxy string, progress Progr
 		return "", err
 	}
 
-	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
-	if p := strings.TrimSpace(proxy); p == "" {
-		proxy = systemProxy()
-	}
+	transport := &http.Transport{Proxy: nil}
 	if p := strings.TrimSpace(proxy); p != "" {
 		u, err := url.Parse(p)
 		if err != nil {

@@ -8,6 +8,8 @@ export type LibraryFilters = {
   q: string
   status: string
   source: string
+  // sourceKeys 是规范化后的来源集合（canonical + 别名）；为空时按 source 精确匹配。
+  sourceKeys?: string[]
   flag: string
   res: string
   minDur: string
@@ -30,9 +32,8 @@ export function filterRows(rows: Row[], f: LibraryFilters) {
     if (row.status === 'recycled') return false
     if (f.status !== 'all' && row.status !== f.status) return false
     if (f.source !== 'all') {
-      // 「其他」是兜底分类：老「网页」条目落到 other，通用链接抓取/本地导入落到 local。
-      const fallback = f.source === 'other' && (row.source === 'local' || row.source === 'web' || !row.source)
-      if (!fallback && row.source !== f.source) return false
+      const keys = f.sourceKeys?.length ? f.sourceKeys : [f.source.toLowerCase()]
+      if (!keys.includes((row.source || '').toLowerCase())) return false
     }
 
     switch (f.flag) {

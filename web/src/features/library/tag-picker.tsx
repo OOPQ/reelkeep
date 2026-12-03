@@ -85,10 +85,10 @@ export function TagPicker({
       <DialogContent
         title="编辑标签"
         description={`已选 ${tokens.length} 条`}
-        className="w-[min(460px,calc(100vw-40px))]"
+        size="sm"
         footer={
           <div className="flex w-full items-center justify-between gap-2">
-            <span className="text-[9.5px] text-[color:var(--subtle)]">添加后可继续管理</span>
+            <span className="text-meta text-subtle">添加后可继续管理</span>
             <Button size="sm" variant="outline" onClick={() => onOpenChange(false)}>关闭</Button>
           </div>
         }
@@ -104,7 +104,7 @@ export function TagPicker({
           <div className="mt-3 max-h-[360px] space-y-1.5 overflow-auto">
             {isLoading ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-11 rounded-lg" />) : null}
             {!isLoading && !data?.items?.length ? (
-              <div className="rounded-lg border border-[color:var(--border)] p-6 text-center text-[11px] text-[color:var(--subtle)]">
+              <div className="rounded-lg border border-border p-6 text-center text-caption text-subtle">
                 还没有标签，先新建标签一个。
               </div>
             ) : null}
@@ -114,12 +114,12 @@ export function TagPicker({
                 type="button"
                 disabled={busy !== null}
                 onClick={() => add(col.id)}
-                className="flex w-full items-center gap-2.5 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-2 text-left transition-colors hover:border-[color:var(--border-strong)] disabled:opacity-50"
+                className="flex w-full items-center gap-2.5 rounded-lg border border-border bg-surface-2 px-2.5 py-2 text-left transition-colors hover:border-border-strong disabled:opacity-50"
               >
                 <span className="size-2.5 rounded-full" style={{ background: col.color || 'var(--primary)' }} />
-                <span className="min-w-0 flex-1 truncate text-[11.5px]">{col.name}</span>
-                <span className="text-[9px] text-[color:var(--subtle)]">{col.count} 条</span>
-                {col.has ? <Check className="size-3.5 text-[color:var(--success)]" /> : <FolderPlus className="size-3.5 text-[color:var(--subtle)]" />}
+                <span className="min-w-0 flex-1 truncate text-caption">{col.name}</span>
+                <span className="text-meta text-subtle">{col.count} 条</span>
+                {col.has ? <Check className="size-3.5 text-success" /> : <FolderPlus className="size-3.5 text-subtle" />}
               </button>
             ))}
           </div>

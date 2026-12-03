@@ -23,6 +23,7 @@ import (
 )
 
 const releaseAPI = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+const nightlyReleaseAPI = "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest"
 
 type ghAsset struct {
 	Name   string `json:"name"`
@@ -36,16 +37,28 @@ type ghRelease struct {
 	Assets  []ghAsset `json:"assets"`
 }
 
-// Install 从 GitHub Releases 下载当前平台的 yt-dlp 到 Reelkeep 工具目录。
+// ProgressFunc reports download bytes during installation.
+type ProgressFunc func(done, total int64, stage string)
+
+// Install 安装默认频道（nightly）到 Reelkeep 工具目录。
 func Install(ctx context.Context, proxy string) (string, error) {
 	return InstallWithProgress(ctx, proxy, nil)
 }
 
-// ProgressFunc reports download bytes during installation.
-type ProgressFunc func(done, total int64, stage string)
-
-// InstallWithProgress is Install with download progress reporting.
+// InstallWithProgress 安装默认频道（nightly）。
 func InstallWithProgress(ctx context.Context, proxy string, progress ProgressFunc) (string, error) {
+	return InstallChannelWithProgress(ctx, proxy, "nightly", progress)
+}
+
+// InstallChannelWithProgress 按 channel 安装 yt-dlp；空值默认 nightly。
+func InstallChannelWithProgress(ctx context.Context, proxy, channel string, progress ProgressFunc) (string, error) {
+	channel = strings.ToLower(strings.TrimSpace(channel))
+	if channel == "" {
+		channel = "nightly"
+	}
+	if channel != "stable" && channel != "nightly" {
+		return "", fmt.Errorf("不支持的 yt-dlp 更新通道: %s", channel)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	debug := func(format string, args ...any) {
@@ -54,15 +67,16 @@ func InstallWithProgress(ctx context.Context, proxy string, progress ProgressFun
 		}
 	}
 
-	if strings.TrimSpace(proxy) == "" {
-		proxy = proc.SystemProxy()
-	}
 	client, err := proxyClient(proxy)
 	if err != nil {
 		return "", err
 	}
-	debug("查询 GitHub Release")
-	rel, err := fetchRelease(ctx, client)
+	debug("查询 GitHub Release（%s）", channel)
+	releaseURL := releaseAPI
+	if channel == "nightly" {
+		releaseURL = nightlyReleaseAPI
+	}
+	rel, err := fetchRelease(ctx, client, releaseURL)
 	if err != nil {
 		return "", err
 	}
@@ -145,8 +159,8 @@ func platformAsset() (asset string, local string) {
 	}
 }
 
-func fetchRelease(ctx context.Context, client *http.Client) (ghRelease, error) {
-	body, err := fetchBytes(ctx, client, releaseAPI, 4<<20)
+func fetchRelease(ctx context.Context, client *http.Client, releaseURL string) (ghRelease, error) {
+	body, err := fetchBytes(ctx, client, releaseURL, 4<<20)
 	if err != nil {
 		return ghRelease{}, err
 	}
@@ -199,18 +213,31 @@ func VersionAt(ctx context.Context, path string) (string, error) {
 	return v, nil
 }
 
-// LatestVersion returns the latest yt-dlp release tag.
+// LatestVersion returns the latest yt-dlp release tag (nightly by default).
 func LatestVersion(ctx context.Context, proxy string) (string, error) {
+	return LatestVersionChannel(ctx, proxy, "nightly")
+}
+
+// LatestVersionChannel returns the latest release tag for stable or nightly.
+func LatestVersionChannel(ctx context.Context, proxy, channel string) (string, error) {
+	channel = strings.ToLower(strings.TrimSpace(channel))
+	if channel == "" {
+		channel = "nightly"
+	}
+	if channel != "stable" && channel != "nightly" {
+		return "", fmt.Errorf("不支持的 yt-dlp 更新通道: %s", channel)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if strings.TrimSpace(proxy) == "" {
-		proxy = proc.SystemProxy()
-	}
 	client, err := proxyClient(proxy)
 	if err != nil {
 		return "", err
 	}
-	rel, err := fetchRelease(ctx, client)
+	releaseURL := releaseAPI
+	if channel == "nightly" {
+		releaseURL = nightlyReleaseAPI
+	}
+	rel, err := fetchRelease(ctx, client, releaseURL)
 	if err != nil {
 		return "", err
 	}
@@ -304,13 +331,10 @@ func checksumFor(sums []byte, name string) string {
 }
 
 func proxyClient(proxy string) (*http.Client, error) {
-	if strings.TrimSpace(proxy) == "" {
-		return http.DefaultClient, nil
-	}
 	// 显式代理时固定 HTTP/1.1；GitHub 的 release 资源在部分网络下
 	// 走自定义 HTTP/2 transport 会卡在几 MB 处。
 	tr := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
+		Proxy:                 nil,
 		DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		ForceAttemptHTTP2:     false,
 		TLSHandshakeTimeout:   15 * time.Second,

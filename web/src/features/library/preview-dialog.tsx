@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Download, FastForward, Maximize, Minimize, Pause, Volume2, VolumeX, Play } from 'lucide-react'
+import { Download, FastForward, Maximize, Minimize, Pause, Volume2, VolumeX, Play, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { DownloadItem, MediaConfig, Row, Snapshot } from '@/types'
 import { cn, copyText, copyValue, coverUrl, formatBytes, formatTime, mediaUrl, rowTitle, statusOf, streamUrl } from '@/lib/utils'
 import { clampVolume, hasStoredPlayerPrefs, loadPlayerMuted, loadPlayerPlayMode, loadPlayerRate, loadPlayerVolume, normalizePlayMode, PLAYBACK_RATES, savePlayerMuted, savePlayerPlayMode, savePlayerRate, savePlayerVolume, type PlayMode } from '@/lib/player-prefs'
@@ -87,6 +87,8 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
   const longPressRate = useUiStore(s => s.longPressRate)
   const coverRev = useUiStore(s => s.coverRev)
   const bumpCoverRev = useUiStore(s => s.bumpCoverRev)
+  const previewInfoOpen = useUiStore(s => s.previewInfoOpen)
+  const setPreviewInfoOpen = useUiStore(s => s.setPreviewInfoOpen)
   const videoRef = React.useRef<HTMLVideoElement>(null)
 
   const prefetchedCovers = React.useRef(new Set<string>())
@@ -800,7 +802,7 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
         title="条目详情"
         description={`${index + 1} / ${rows.length} · ${row.token}`}
         bodyClassName="flex min-h-0 flex-col p-0 md:flex-row"
-        className="h-[min(92vh,780px)] w-[min(1180px,calc(100vw-48px))]"
+        size="xl" className="h-[min(92vh,780px)]"
         footer={
           <PreviewFooter
             index={index}
@@ -830,7 +832,7 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
           data-preview-stage
 
           className={cn(
-            'group relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[color:var(--background)]',
+            'group relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-background',
             (canPlay || canStream || downloadable) ? 'cursor-pointer' : 'cursor-default',
             !controlsVisible && 'cursor-none',
             nav?.token === row?.token && (nav.dir === 'next' ? 'pv-enter-next' : 'pv-enter-prev'),
@@ -884,7 +886,7 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
                 ) : (
                   <Download className="size-14 text-white/95 drop-shadow-[0_2px_16px_rgba(0,0,0,0.65)] transition-transform duration-150 group-hover:scale-105 md:size-16" />
                 )}
-                <span className="text-[10.5px] font-medium tracking-wide text-white/85 drop-shadow-[0_1px_8px_rgba(0,0,0,0.8)]">
+                <span className="text-meta font-medium tracking-wide text-white/85 drop-shadow-[0_1px_8px_rgba(0,0,0,0.8)]">
                   {canPlay ? '播放' : canStream ? '边下边播' : downloadBusy ? '下载中' : downloadFailed ? '重试下载' : '下载'}
                 </span>
               </div>
@@ -962,16 +964,34 @@ onPlay={e => {
 
           <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
             {playing && !videoError && (!videoReady || buffering) ? (
-              <span className="rounded-full border border-white/15 bg-black/55 px-3 py-1 text-[10px] text-white/80 backdrop-blur">
+              <span className="rounded-full border border-white/15 bg-black/55 px-3 py-1 text-meta text-white/80 backdrop-blur">
                 {streamMode && downloadItem ? `缓冲中 · ${downloadItem.bytes > 0 ? formatBytes(downloadItem.bytes) : '0 B'}${(downloadItem.total || 0) > 0 ? ` / ${formatBytes(downloadItem.total || 0)}` : ''}` : '加载视频…'}
               </span>
             ) : null}
           </div>
 
           {volumeHint ? (
-            <div className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full border border-white/15 bg-black/60 px-3 py-1 text-[10px] text-white backdrop-blur">
+            <div className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full border border-white/15 bg-black/60 px-3 py-1 text-meta text-white backdrop-blur">
               {volumeHint}
             </div>
+          ) : null}
+
+          {!isFullscreen ? (
+            <button
+              type="button"
+              data-testid="preview-info-toggle"
+              aria-label={previewInfoOpen ? '收起信息' : '展开信息'}
+              aria-expanded={previewInfoOpen}
+              aria-controls={previewInfoOpen ? 'preview-info-panel' : undefined}
+              title={previewInfoOpen ? '收起右侧信息' : '展开右侧信息'}
+              onClick={event => {
+                event.stopPropagation()
+                setPreviewInfoOpen(!previewInfoOpen)
+              }}
+              className="absolute right-2 top-2 z-40 grid size-8 place-items-center rounded-md border border-white/15 bg-black/55 text-white/85 shadow-lg backdrop-blur transition-colors hover:bg-black/75 hover:text-white"
+            >
+              {previewInfoOpen ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
+            </button>
           ) : null}
 
 
@@ -983,9 +1003,9 @@ onPlay={e => {
                 <IconButton label={isPlaying ? '暂停' : '播放'} size="sm" onClick={togglePlay}>
                   {isPlaying ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
                 </IconButton>
-                <span className="font-mono text-[10px] tabular-nums text-white/90">{formatTime(currentTime)} / {formatTime(totalDuration)}</span>
+                <span className="font-mono text-meta tabular-nums text-white/90">{formatTime(currentTime)} / {formatTime(totalDuration)}</span>
                 {accelerating ? (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[color:var(--warning)]/35 bg-[color:var(--warning)]/15 px-1.5 py-0.5 text-[9px] font-medium text-[color:var(--warning)]">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-warning/35 bg-[color:var(--warning)]/15 px-1.5 py-0.5 text-meta font-medium text-warning">
                     <FastForward className="size-3" /> 正在加速播放 · {longPressRate}×
                   </span>
                 ) : null}
@@ -1015,15 +1035,15 @@ onPlay={e => {
                     aria-label="播放模式"
                     title="播放模式"
                     onChange={e => changePlayMode(e.target.value as PlayMode)}
-                    className="h-6 max-w-[92px] rounded border border-white/20 bg-black/55 px-1 text-[9px] text-white outline-none"
+                    className="h-6 max-w-[92px] rounded border border-white/20 bg-black/55 px-1 text-meta text-white outline-none"
                   >
-                    <option value="off" className="bg-[color:var(--surface)]">顺序播放</option>
-                    <option value="one" className="bg-[color:var(--surface)]">单集循环</option>
-                    <option value="next" className="bg-[color:var(--surface)]">自动下一部</option>
-                    <option value="all" className="bg-[color:var(--surface)]">列表循环</option>
+                    <option value="off" className="bg-surface">顺序播放</option>
+                    <option value="one" className="bg-surface">单集循环</option>
+                    <option value="next" className="bg-surface">自动下一部</option>
+                    <option value="all" className="bg-surface">列表循环</option>
                   </select>
-                  <select value={playbackRate} aria-label="播放倍速" onChange={e => setRate(Number(e.target.value))} className="h-6 rounded border border-white/20 bg-black/55 px-1 text-[9px] text-white outline-none">
-                    {PLAYBACK_RATES.map(rate => <option key={rate} value={rate} className="bg-[color:var(--surface)]">{rate}×</option>)}
+                  <select value={playbackRate} aria-label="播放倍速" onChange={e => setRate(Number(e.target.value))} className="h-6 rounded border border-white/20 bg-black/55 px-1 text-meta text-white outline-none">
+                    {PLAYBACK_RATES.map(rate => <option key={rate} value={rate} className="bg-surface">{rate}×</option>)}
                   </select>
                   <IconButton label={isFullscreen ? '退出全屏' : '全屏'} size="sm" onClick={toggleStageFullscreen}>
                     {isFullscreen ? <Minimize className="size-3.5" /> : <Maximize className="size-3.5" />}
@@ -1044,7 +1064,7 @@ onPlay={e => {
                 onPointerLeave={() => setHoverTime(null)}
               >
                 <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-white/20">
-                  <div className="h-full rounded-full bg-[color:var(--primary)]" style={{ width: `${progressPct}%` }} />
+                  <div className="h-full rounded-full bg-primary" style={{ width: `${progressPct}%` }} />
                 </div>
                 <div className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/60 bg-white shadow" style={{ left: `${progressPct}%` }} />
                 {snapshotClusters.map(cluster => {
@@ -1063,17 +1083,17 @@ onPlay={e => {
                       className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/80 bg-[color:var(--warning)] shadow-[0_0_0_3px_rgba(227,179,65,.18)] transition-transform hover:scale-125"
                       style={{ left: `${totalDuration ? Math.min(100, Math.max(0, (cluster.time / totalDuration) * 100)) : 0}%` }}
                     >
-                      {count > 1 ? <span className="absolute -right-2 -top-2 grid min-w-3.5 place-items-center rounded-full bg-black px-1 text-[8px] leading-3.5 text-white">{count}</span> : null}
+                      {count > 1 ? <span className="absolute -right-2 -top-2 grid min-w-3.5 place-items-center rounded-full bg-black px-1 text-meta leading-3.5 text-white">{count}</span> : null}
                     </button>
                   )
                 })}
                 {hoverSnap ? (
                   <div className="pointer-events-none absolute bottom-6 z-40 w-[150px] -translate-x-1/2 overflow-hidden rounded-lg border border-white/20 bg-black shadow-2xl" style={{ left: `${totalDuration ? Math.min(90, Math.max(10, (hoverSnap.time / totalDuration) * 100)) : 50}%` }}>
                     <img src={hoverSnap.url} alt="" className="aspect-video w-full object-cover" />
-                    <div className="flex items-center justify-between px-1.5 py-1 text-[9px] text-white/80"><span>{formatTime(hoverSnap.time)}</span><span className="text-[8px] text-white/45">快照</span></div>
+                    <div className="flex items-center justify-between px-1.5 py-1 text-meta text-white/80"><span>{formatTime(hoverSnap.time)}</span><span className="text-meta text-white/45">快照</span></div>
                   </div>
                 ) : hoverTime != null ? (
-                  <div className="pointer-events-none absolute bottom-6 z-40 -translate-x-1/2 rounded-md border border-white/20 bg-black/90 px-1.5 py-0.5 font-mono text-[9px] text-white shadow-xl" style={{ left: `${Math.min(90, Math.max(10, hoverPct))}%` }}>
+                  <div className="pointer-events-none absolute bottom-6 z-40 -translate-x-1/2 rounded-md border border-white/20 bg-black/90 px-1.5 py-0.5 font-mono text-meta text-white shadow-xl" style={{ left: `${Math.min(90, Math.max(10, hoverPct))}%` }}>
                     {formatTime(hoverTime)}
                   </div>
                 ) : null}
@@ -1083,25 +1103,27 @@ onPlay={e => {
 
         </div>
 
-        <PreviewInfoPanel
-          row={row}
-          index={index}
-          total={rows.length}
-          sourceLabel={source.label}
-          collectionMemberships={collectionMemberships}
-          memberships={memberships}
-          collectionEditing={collectionEditing}
-          tagsEditing={tagsEditing}
-          copied={copied}
-          onCollectionEditing={setCollectionEditing}
-          onTagsEditing={setTagsEditing}
-          onToggleCollection={col => void toggleCollection(col)}
-          onToggleTag={col => void toggleTag(col)}
-          onRating={setRating}
-          onFav={() => onFav(row)}
-          onCopy={kind => void copy(kind)}
-          onReveal={() => void revealFile()}
-        />
+        {previewInfoOpen ? (
+          <PreviewInfoPanel
+            row={row}
+            index={index}
+            total={rows.length}
+            sourceLabel={source.label}
+            collectionMemberships={collectionMemberships}
+            memberships={memberships}
+            collectionEditing={collectionEditing}
+            tagsEditing={tagsEditing}
+            copied={copied}
+            onCollectionEditing={setCollectionEditing}
+            onTagsEditing={setTagsEditing}
+            onToggleCollection={col => void toggleCollection(col)}
+            onToggleTag={col => void toggleTag(col)}
+            onRating={setRating}
+            onFav={() => onFav(row)}
+            onCopy={kind => void copy(kind)}
+            onReveal={() => void revealFile()}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
     <TimelineDialog

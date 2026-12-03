@@ -60,7 +60,7 @@ export function DownloadProgress({ item, className, tone = 'dark' }: { item?: Do
           style={{ width: `${Math.max(queued ? 6 : 2, pct)}%` }}
         />
       </div>
-      <span className={cn('shrink-0 text-[9px] tabular-nums', tone === 'dark' ? 'text-white/85' : 'text-[color:var(--muted)]')}>
+      <span className={cn('shrink-0 text-meta tabular-nums', tone === 'dark' ? 'text-white/85' : 'text-muted')}>
         {queued ? '排队中' : `${pct}%`}
       </span>
     </div>

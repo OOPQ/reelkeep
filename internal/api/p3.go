@@ -591,21 +591,26 @@ func (s *Server) fetchImageWithReferer(ctx context.Context, rawURL, referer stri
 		}
 	}
 	s.mu.RLock()
-	proxy := strings.TrimSpace(s.settings.Proxy)
+	proxyCfg := netproxy.NewConfig(s.settings.ProxyMode, s.settings.Proxy)
 	s.mu.RUnlock()
+	eff := proxyCfg.Effective()
 	tr := &http.Transport{
 		DialContext:           imageDial,
 		ResponseHeaderTimeout: 15 * time.Second,
 		MaxIdleConnsPerHost:   4,
+		Proxy:                 eff.ProxyFor,
 	}
-	if pu, perr := netproxy.ProxyURL(proxy); perr == nil && pu != nil {
-		tr.Proxy = http.ProxyURL(pu)
+	for _, pu := range []*url.URL{eff.HTTP, eff.HTTPS} {
+		if pu == nil {
+			continue
+		}
 		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			if netproxy.IsProxyAddr(addr, pu) {
 				return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, addr)
 			}
 			return imageDial(ctx, network, addr)
 		}
+		break
 	}
 	client := &http.Client{Timeout: 25 * time.Second, Transport: tr}
 	resp, err := client.Do(req)

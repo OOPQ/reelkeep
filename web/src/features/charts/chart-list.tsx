@@ -1,61 +1,57 @@
-import { BarChart3, ExternalLink, RefreshCw, RotateCcw, Star } from 'lucide-react'
+import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
+import { BarChart3, ExternalLink, RotateCcw, Star, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { kindLabel, statusLabel, statusTone } from './chart-utils'
 import type { ChartInfo } from './types'
 
 export type ChartGroup = { id: string; name: string; items: ChartInfo[] }
 
+const menuItemClass =
+  'relative flex h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-caption text-muted outline-none data-[highlighted]:bg-surface-3 data-[highlighted]:text-foreground'
+
 export function ChartList({
   groups,
   total,
   filtered,
   loading,
-  hasFilters,
   activeId,
   pendingByChart,
   sourceName,
   favoriteBusy,
   onSelect,
   onToggleFavorite,
-  onToggleChart,
-  onResetFilters,
-  onScrape,
+  onRestore,
+  onPurge,
+  onDelete,
 }: {
   groups: ChartGroup[]
   total: number
   filtered: number
   loading: boolean
-  hasFilters: boolean
   activeId: string
   pendingByChart: Record<string, number>
   sourceName: (info: ChartInfo) => string
   favoriteBusy: string
   onSelect: (id: string) => void
   onToggleFavorite: (id: string, value: boolean) => void
-  onToggleChart: (id: string, value: boolean) => void
-  onResetFilters: () => void
-  onScrape: () => void
+  onRestore: (id: string) => void
+  onPurge: (id: string) => void
+  onDelete: (id: string) => void
 }) {
   return (
     <Card className="flex h-[70vh] min-h-[520px] flex-col overflow-hidden xl:h-full xl:min-h-0">
-      <div className="flex items-center justify-between gap-3 border-b border-[color:var(--border)] px-4 py-3">
+      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0">
-          <div className="text-[10px] tracking-[.9px] text-[color:var(--subtle)]">CHARTS</div>
-          <div className="mt-0.5 flex items-baseline gap-2">
-            <span className="text-[15px] font-semibold">榜单</span>
-            <span className="text-[10px] tabular-nums text-[color:var(--subtle)]">
+          <div className="flex items-baseline gap-2">
+            <span className="text-title-sm font-semibold">榜单</span>
+            <span className="text-meta tabular-nums text-subtle">
               {filtered} / {total}
             </span>
           </div>
         </div>
-        <Button size="sm" variant="ghost" onClick={onScrape}>
-          <RefreshCw className="mr-1 size-3.5" /> 按来源抓取
-        </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-2 py-2">
         {loading ? (
@@ -65,55 +61,40 @@ export function ChartList({
             <Skeleton className="h-14 rounded-xl" />
           </div>
         ) : filtered === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 px-4 py-16 text-center">
-            <BarChart3 className="size-7 text-[color:var(--subtle)]" />
-            <div className="text-[12px] text-[color:var(--muted)]">
-              {total === 0 ? '还没有可用榜单' : '没有匹配的榜单'}
-            </div>
-            {hasFilters ? (
-              <Button size="sm" variant="outline" onClick={onResetFilters}>
-                <RotateCcw className="mr-1 size-3.5" /> 清除筛选
-              </Button>
-            ) : null}
+          <div className="px-4 py-10 text-center text-meta text-subtle">
+            没有可显示的榜单
           </div>
         ) : (
           groups.map(group => (
             <section key={group.id} className="mb-1">
-              <div className="flex items-center justify-between px-2.5 py-2 text-[10px] text-[color:var(--subtle)]">
+              <div className="flex items-center justify-between px-2.5 py-2 text-meta text-subtle">
                 <span className="truncate font-medium tracking-[.4px]">{group.name}</span>
                 <span className="tabular-nums">{group.items.length}</span>
               </div>
               {group.items.map(info => {
                 const active = info.chart.id === activeId
                 const pending = pendingByChart[info.chart.id] || 0
+                const deleted = !!info.chart.deleted
                 return (
-                  <div
-                    key={info.chart.id}
-                    className={cn(
-                      'mb-0.5 flex items-center gap-2 rounded-xl border px-2.5 py-2.5 transition-colors',
-                      active
-                        ? 'border-[color:color-mix(in_srgb,var(--primary)_42%,var(--border))] bg-[color:color-mix(in_srgb,var(--primary)_10%,var(--surface))]'
-                        : 'border-transparent hover:bg-[color:var(--surface-2)]',
-                    )}
-                  >
+                  <ContextMenuPrimitive.Root key={info.chart.id}>
+                    <ContextMenuPrimitive.Trigger asChild>
+                      <div
+                        className={cn(
+                          'mb-0.5 flex items-center gap-2 rounded-xl border px-2.5 py-2.5 transition-colors',
+                          active
+                            ? 'border-primary-soft-border bg-primary-soft'
+                            : 'border-transparent hover:bg-surface-2',
+                        )}
+                      >
                     <button type="button" onClick={() => onSelect(info.chart.id)} className="min-w-0 flex-1 text-left">
                       <div className="flex items-center gap-2">
-                        <span className={cn('truncate text-[12.5px] font-medium', info.chart.enabled ? 'text-[color:var(--foreground)]' : 'text-[color:var(--subtle)]')}>
+                        <span className="truncate text-body font-medium text-foreground">
                           {info.chart.name}
                         </span>
-                        {!info.chart.enabled ? (
-                          <span className="shrink-0 rounded-full border border-[color:var(--border)] px-1.5 py-0.5 text-[9px] text-[color:var(--subtle)]">
-                            停用
-                          </span>
-                        ) : null}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-[color:var(--subtle)]">
-                        {group.id === '__favorites__' ? (
-                          <>
-                            <span>{sourceName(info)}</span>
-                            <span>·</span>
-                          </>
-                        ) : null}
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-subtle">
+                        <span>{sourceName(info)}</span>
+                        <span>·</span>
                         <span>{kindLabel(info.chart.kind)}</span>
                         {info.latest ? (
                           <>
@@ -121,43 +102,99 @@ export function ChartList({
                             <span>{info.latest.total} 条</span>
                           </>
                         ) : null}
-                        {pending > 0 ? <span className="text-[color:var(--primary-2)]">· 待入库 {pending}</span> : null}
+                        {pending > 0 && !deleted ? <span className="text-primary">· 采集箱 {pending}</span> : null}
                       </div>
                     </button>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      {info.pageUrl ? (
+                      {info.pageUrl && !deleted ? (
                         <a
                           href={info.pageUrl}
                           target="_blank"
                           rel="noreferrer"
                           title="打开榜单页面"
                           aria-label={`打开榜单 ${info.chart.name} 的页面`}
-                          className="grid size-6 place-items-center rounded-md text-[color:var(--subtle)] transition-colors hover:bg-[color:var(--surface-3)] hover:text-[color:var(--primary-2)]"
+                          className="grid size-6 place-items-center rounded-md text-subtle transition-colors hover:bg-surface-3 hover:text-primary"
                         >
                           <ExternalLink className="size-3.5" />
                         </a>
                       ) : null}
-                      <Badge tone={statusTone(info)}>{statusLabel(info)}</Badge>
-                      <button
-                        type="button"
-                        title={info.chart.favorite ? '取消收藏' : '收藏榜单'}
-                        aria-label={info.chart.favorite ? `取消收藏 ${info.chart.name}` : `收藏 ${info.chart.name}`}
-                        disabled={favoriteBusy === info.chart.id}
-                        onClick={() => onToggleFavorite(info.chart.id, !info.chart.favorite)}
-                        className={cn(
-                          'grid size-6 place-items-center rounded-md transition-colors hover:bg-[color:var(--surface-3)] disabled:opacity-40',
-                          info.chart.favorite ? 'text-[color:var(--warning)]' : 'text-[color:var(--subtle)]',
-                        )}
-                      >
-                        <Star className={cn('size-3.5', info.chart.favorite && 'fill-current')} />
-                      </button>
-                      <Switch
-                        checked={info.chart.enabled}
-                        onCheckedChange={v => onToggleChart(info.chart.id, v === true)}
-                        aria-label={`启用榜单 ${info.chart.name}`}
-                      />
+                      {deleted ? (
+                        <>
+                          <Badge tone="bad">已删除</Badge>
+                          <button
+                            type="button"
+                            title="恢复榜单"
+                            aria-label={`恢复 ${info.chart.name}`}
+                            onClick={() => onRestore(info.chart.id)}
+                            className="grid size-6 place-items-center rounded-md text-subtle transition-colors hover:bg-surface-3 hover:text-success"
+                          >
+                            <RotateCcw className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="彻底删除"
+                            aria-label={`彻底删除 ${info.chart.name}`}
+                            onClick={() => onPurge(info.chart.id)}
+                            className="grid size-6 place-items-center rounded-md text-danger transition-colors hover:bg-surface-3"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <Badge tone={statusTone(info)}>{statusLabel(info)}</Badge>
+                          <button
+                            type="button"
+                            title={info.chart.favorite ? '取消收藏' : '收藏榜单'}
+                            aria-label={info.chart.favorite ? `取消收藏 ${info.chart.name}` : `收藏 ${info.chart.name}`}
+                            disabled={favoriteBusy === info.chart.id}
+                            onClick={() => onToggleFavorite(info.chart.id, !info.chart.favorite)}
+                            className={cn(
+                              'grid size-6 place-items-center rounded-md transition-colors hover:bg-surface-3 disabled:opacity-40',
+                              info.chart.favorite ? 'text-warning' : 'text-subtle',
+                            )}
+                          >
+                            <Star className={cn('size-3.5', info.chart.favorite && 'fill-current')} />
+                          </button>
+                        </>
+                      )}
                     </div>
-                  </div>
+                      </div>
+                    </ContextMenuPrimitive.Trigger>
+                    <ContextMenuPrimitive.Portal>
+                      <ContextMenuPrimitive.Content className="ui-popover min-w-[180px] p-1" style={{ zIndex: 45 }}>
+                        <ContextMenuPrimitive.Item className={menuItemClass} onSelect={() => onSelect(info.chart.id)}>
+                          <BarChart3 className="size-3.5" /> 查看榜单
+                        </ContextMenuPrimitive.Item>
+                        {deleted ? (
+                          <>
+                            <ContextMenuPrimitive.Item className={menuItemClass} onSelect={() => onRestore(info.chart.id)}>
+                              <RotateCcw className="size-3.5" /> 恢复
+                            </ContextMenuPrimitive.Item>
+                            <ContextMenuPrimitive.Item className={cn(menuItemClass, 'text-danger')} onSelect={() => onPurge(info.chart.id)}>
+                              <Trash2 className="size-3.5" /> 彻底删除
+                            </ContextMenuPrimitive.Item>
+                          </>
+                        ) : (
+                          <>
+                            <ContextMenuPrimitive.Item className={menuItemClass} onSelect={() => onToggleFavorite(info.chart.id, !info.chart.favorite)}>
+                              <Star className={cn('size-3.5', info.chart.favorite && 'fill-current text-warning')} />
+                              {info.chart.favorite ? '取消收藏' : '收藏'}
+                            </ContextMenuPrimitive.Item>
+                            {info.pageUrl ? (
+                              <ContextMenuPrimitive.Item className={menuItemClass} onSelect={() => window.open(info.pageUrl, '_blank', 'noopener')}>
+                                <ExternalLink className="size-3.5" /> 打开原网页
+                              </ContextMenuPrimitive.Item>
+                            ) : null}
+                            <ContextMenuPrimitive.Separator className="my-1 h-px bg-[color:var(--border)]" />
+                            <ContextMenuPrimitive.Item className={cn(menuItemClass, 'text-danger')} onSelect={() => onDelete(info.chart.id)}>
+                              <Trash2 className="size-3.5" /> 移到已删除
+                            </ContextMenuPrimitive.Item>
+                          </>
+                        )}
+                      </ContextMenuPrimitive.Content>
+                    </ContextMenuPrimitive.Portal>
+                  </ContextMenuPrimitive.Root>
                 )
               })}
             </section>

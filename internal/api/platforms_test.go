@@ -4,8 +4,21 @@ import (
 	"net/http"
 	"testing"
 
+	platformpkg "github.com/OOPQ/reelkeep/internal/platform"
 	rankpkg "github.com/OOPQ/reelkeep/internal/rank"
 )
+
+func TestDedupePlatforms(t *testing.T) {
+	got := dedupePlatforms([]platformpkg.Platform{
+		{ID: "youtube", Name: "YouTube"},
+		{ID: "youtube", Name: "YouTube"},
+		{ID: "youtube-alt", Name: "YouTube"},
+		{ID: "vimeo", Name: "Vimeo"},
+	})
+	if len(got) != 2 || got[0].ID != "youtube" || got[1].ID != "vimeo" {
+		t.Fatalf("dedupe = %+v", got)
+	}
+}
 
 func TestPlatformsInstallTikTok(t *testing.T) {
 	s, st, ts, _ := newAcceptanceServer(t)

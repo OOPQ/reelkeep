@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -12,13 +12,11 @@ const HistoryPage = React.lazy(() => import('@/features/history/history-page').t
 const MaintenancePage = React.lazy(() => import('@/features/maintenance/maintenance-page').then(m => ({ default: m.MaintenancePage })))
 const InboxPage = React.lazy(() => import('@/features/inbox/inbox-page').then(m => ({ default: m.InboxPage })))
 const QueuePage = React.lazy(() => import('@/features/queue/queue-page').then(m => ({ default: m.QueuePage })))
-const CollectionsPage = React.lazy(() => import('@/features/collections/collections-page').then(m => ({ default: m.CollectionsPage })))
-const TagsPage = React.lazy(() => import('@/features/collections/tags-page').then(m => ({ default: m.TagsPage })))
+const TaxonomyHubPage = React.lazy(() => import('@/features/taxonomy/taxonomy-hub-page').then(m => ({ default: m.TaxonomyHubPage })))
 const SettingsPage = React.lazy(() => import('@/features/settings/settings-page').then(m => ({ default: m.SettingsPage })))
 const BinPage = React.lazy(() => import('@/features/bin/bin-page').then(m => ({ default: m.BinPage })))
-const ChartsPage = React.lazy(() => import('@/features/charts/charts-page').then(m => ({ default: m.ChartsPage })))
+const AcquirePage = React.lazy(() => import('@/features/acquire/acquire-page').then(m => ({ default: m.AcquirePage })))
 const DiagnosticsPage = React.lazy(() => import('@/features/diagnostics/diagnostics-page').then(m => ({ default: m.DiagnosticsPage })))
-const PlatformsPage = React.lazy(() => import('@/features/platforms/platforms-page').then(m => ({ default: m.PlatformsPage })))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -34,6 +32,11 @@ function ToasterHost() {
   return <Toaster theme={theme === 'light' ? 'light' : 'dark'} position="top-right" richColors closeButton />
 }
 
+function CollectionRedirect() {
+  const { id } = useParams()
+  return <Navigate to={id ? `/?collection=${encodeURIComponent(id)}` : '/collections'} replace />
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -43,15 +46,17 @@ export default function App() {
             <Route element={<AppShell />}>
               <Route path="history" element={<HistoryPage />} />
               <Route index element={<LibraryPage />} />
+              <Route path="library" element={<LibraryPage />} />
               <Route path="queue" element={<QueuePage />} />
               <Route path="manage" element={<Navigate to="/settings" replace />} />
               <Route path="sources" element={<Navigate to="/settings" replace />} />
-              <Route path="platforms" element={<PlatformsPage />} />
-              <Route path="charts" element={<ChartsPage />} />
+              <Route path="platforms" element={<Navigate to="/acquire?mode=chart" replace />} />
+              <Route path="acquire" element={<AcquirePage />} />
+              <Route path="charts" element={<AcquirePage />} />
               <Route path="inbox" element={<InboxPage />} />
-              <Route path="collections" element={<CollectionsPage />} />
-              <Route path="collections/:id" element={<CollectionsPage />} />
-              <Route path="tags" element={<TagsPage />} />
+              <Route path="collections" element={<TaxonomyHubPage />} />
+              <Route path="collections/:id" element={<CollectionRedirect />} />
+              <Route path="tags" element={<TaxonomyHubPage />} />
               <Route path="dedupe" element={<Navigate to="/maintenance?tab=dedupe" replace />} />
               <Route path="health" element={<Navigate to="/maintenance?tab=health" replace />} />
               <Route path="maintenance" element={<MaintenancePage />} />

@@ -1,0 +1,8 @@
+{
+  "ids": ["101", "102"],
+  "detailTitle": "Hanime Fixture A",
+  "playable": "https://vdownload.hembed.com/101.mp4",
+  "mode": "http",
+  "referer": "https://hanime1.me/",
+  "refreshOn410": true
+}

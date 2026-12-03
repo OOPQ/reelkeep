@@ -1,5 +1,123 @@
 # 更新日志
 
+## Unreleased
+
+### 界面
+- 重构应用壳层：侧栏改为「浏览 / 整理 / 系统」三组，页面标题下放到内容区，顶栏只保留全局动作；`Ctrl/Cmd+N` 跳转获取页
+- 命令面板支持 ↑/↓ 选择、Enter 执行，并可直接搜索媒体库
+- 榜单页升级为「获取数据」页（`/acquire`），支持榜单、链接、本地视频三种方式；顶栏和采集箱的独立「获取数据/添加链接」入口移除
+- 移除平台管理页与入口；`/platforms` 重定向到获取页，后端平台目录/安装接口保留
+- 引入语义设计 token 与公共 `Page/PageHeader/PageToolbar/PageBody`、`Toolbar/SegmentedControl/Pagination`、`Panel/StatTile`、`SettingsLayout`、`MediaTable` 等组件
+- 所有页面字号统一到 11–22px 六级，移除 8.5–11.5px 硬编码与 TSX 内 `color-mix`；暗色弱化文字对比度提升
+- 媒体库、榜单、采集箱、队列、历史、回收站、维护、设置、诊断统一页头/工具条/空状态；常用动作前置，低频动作收进「更多」
+- 队列、历史、回收站改成与榜单条目一致的封面表格：默认 216px、16:9、contain + 模糊底，行高/状态/操作统一
+- 设置页拆为 5 个 section（外观、下载、解析器、数据与备份、关于）；维护页集中为概览、查重、体检/审计、压缩/转码、清理、外部工具
+- 媒体库默认画廊，跨页保留搜索/排序并重新请求；移除保存视图与页头计数；画廊卡片去掉日期/点赞/浏览数，保留封面时长，评分星星放大
+- 媒体库表格封面统一为 16:9 contain + 模糊底，默认列宽 216，和「获取」榜单条目保持一致
+- 设置页代理改为「跟随系统 / 不用代理 / 手动填写」三种模式；跟随系统会遵循 Windows `ProxyOverride` / `NO_PROXY`，yt-dlp 不再强行传 `--proxy`
+- 采集箱隐藏「已入库」数量并移除添加链接按钮
+- 内置解析器的榜单标签改为单行 + `+N` 悬浮查看
+- 删除未引用的 `overview-page.tsx`；新增 `/library` 路由别名，修复榜单跳转丢失 query
+- 新增 `web/scripts/check-ui-tokens.mjs` 与 `pnpm --dir web run check:ui` 样式守卫，补 `nav/hotkeys` 单测和壳层 E2E
+- 合集、标签页改为维护中心：搜索/排序/空项筛选、批量选择、合并、删除、清理空项和合集封面维护；点击条目带 `collection` / `tags` 参数跳转媒体库，不再在页内展示影片卡片
+- `/collections/:id` 兼容重定向到媒体库合集筛选；媒体库在当前合集/标签范围下支持批量「移出合集/标签」
+- 标签接口补充 `createdAt` / `updatedAt`；加入、移出、合并标签和合并合集会刷新更新时间，便于按最近更新排序
+- 合集/标签合并为「分类」入口，页内用合集/标签 tab 切换；侧栏从 11 项收敛到 9 项
+- 诊断退出侧栏，改从维护中心进入；诊断页去掉与设置重复的更新/版本信息
+- 维护中心把「清理」并入「体检与清理」，从 6 个 tab 收敛到 5 个；页头重复统计移除
+- 媒体库分页只保留底部分页器；画廊视图不再显示无意义的「视图」列设置按钮
+- 队列、采集箱页头移除与 tab 重复的数量；设置页并发、连接数、限速、重试默认收进「下载性能与重试（高级）」
+- 媒体库默认排序从排名升序改为发现时间降序；旧会话里仍为排名升序的默认快照会一次性迁移
+- 预览浮窗支持收起/展开右侧信息栏；收起后播放区自动铺满，偏好作为全局 UI 设置跨预览来源记住
+
+### 榜单
+- 榜单页默认进入「收藏」标签，新增「全部」「已删除」切换；删除改为软删除，先移到「已删除」，可恢复或彻底删除
+- 榜单列表支持右键菜单：收藏、打开原网页、移到已删除；已删除项可右键恢复或彻底删除
+- `/api/charts?includeDeleted=1` 返回已删除榜单及 `chart.deleted`；`DELETE /api/charts/{id}` 软删除、`?purge=1` 彻底删除；新增 `POST /api/charts/{id}/restore`
+- 删除时保留历史快照并清除收藏；恢复后榜单保持停用，避免自动抓取
+- 拉取 yt-dlp 榜单命中 OpenLoad/PhantomJS 分支时，List 先强制 Generic 枚举；仍失败再按单条 Extract 解析，避免直接返回 PhantomJS 错误
+- 移除榜单「启用/停用」开关、停用徽标和启用状态筛选；`/api/charts/{id}/toggle` 路由删除，抓取不再受内部 `enabled` 标记限制
+- 新增 `/api/charts/test`：自定义榜单添加前测试抓取，返回样例条目不写榜单/快照；测试成功后才能提交
+- 自定义榜单只输入链接，自动识别 Bilibili / yt-dlp；移除解析方式下拉，创建和测试共用后端识别
+- 榜单条目增加全部/未入库/待入库/解析中/已入库/已删除/回收站快捷筛选与数量；已入库条目可跳转媒体库
+- 平台目录按 ID 和显示名去重，修复「从平台添加」出现多个同名 YouTube 等重复项
+- 「待入库」页面调整为「采集箱」：标签改为待确认/解析中/失败/已入库/已忽略，去掉重叠的「未入库」
+- 新增 `/api/charts/{id}/ingest`：榜单条目一键入库并下载；已有条目但缺文件时可补下载，重复调用幂等
+- `/api/inbox/apply` 支持 `download=true`，采集箱可「入库并下载」或「仅入库」
+- 榜单条目状态增加 `downloading/downloaded/download_failed`，区分仅入库、下载中和已下载
+- schema v3：`rank_charts.auto_mode`，支持关闭/仅采集箱/自动入库并下载；自动模式只处理新快照
+- 新增跨表审计：采集箱待确认但媒体库已有条目、已入库但无文件且无下载任务
+
+### 内部源契约
+- 新增 `source.Registry.ResolveDownload` / `source.ScrapeOne`，统一下载地址解析与链接抓取分派，去掉 API/下载器里重复的 `DownloadResolver` 断言
+- `DownloadSpec` 增加 `Engine/Quality/Subtitles/PageURL/Candidates`；`rule.Package.Download` 增加 `Engine/Quality/SubtitleLangs`，`rule.List` 增加 `IncrementalDays`
+- 清理从未执行的 `Download.Candidates`、`List.PageStart` 字段；`source.Manifest`/`/api/sources` 增加 `downloadModes/incrementalDays/stats/lastLatencyMs/healthAt`
+
+### 下载引擎
+- yt-dlp 支持画质上限（best/2160/1440/1080/720/480）与字幕（srt，语言可配）；设置页可调，单条任务可覆盖
+- 分轨进度按 `ProgressUpdate.ID` 聚合，新增 `extracting/downloading/merging` 阶段；取消改用独立进程组 + WaitDelay，避免残留 ffmpeg
+- `POST /api/download` 支持 `quality`/`engine`；失败任务可一键交给 yt-dlp 重试（需要登录的内部源会拒绝，避免凭据交给外部程序）
+- 新增稳定错误码：`invalid_quality/invalid_engine`、`source_*`、`ytdlp_*`
+- 处理 yt-dlp 已移除的 OpenLoad/PhantomJS 分支：解析时强制 Generic extractor 重试；热门站（auto/other）失败后也允许改用 web 源的静态解析/浏览器兜底；下载时同样用 Generic 重试，不再让用户安装已停更的 PhantomJS
+
+### 内置源稳定性
+- 4 个内置源新增离线 fixture（列表/详情/期望值）与 `TestBuiltinFixtures`；`FixtureFetcher` 支持 POST，覆盖 pektino 的 X/Twitter 解析接口
+- 链接入库改为全自动：内置源 → yt-dlp；网页解析默认关闭，只在用户勾选「允许网页解析兜底」时作为最后手段
+- 链接预览自动选择可用播放地址；移除人工「选择播放地址」下拉和 `picks` 交互
+- 链接预览新增 `sourceLabel/engine/site`，显示可读来源而不是原始 key
+- 已知内置源失败时只尝试 yt-dlp，不再用通用网页解析猜广告；web 候选增加可信度校验，广告/无元数据候选直接拒绝
+- 内置源被停用时明确提示启用，不再自动落到网页解析；yt-dlp 版本/格式提取失败可一键更新
+- 新增 yt-dlp 浏览器伪装（`--impersonate`）和浏览器 Cookie（`--cookies-from-browser`）设置；下载命令同步生效
+- 外部工具默认安装/更新到 yt-dlp nightly（`yt-dlp-nightly-builds`），仍可手动切换到 stable
+- 修正 nightly 更新检测：按当前版本识别 stable/nightly，比较对应频道最新版；更新 nightly 不再被误判为可更新或回退稳定版
+- 抓取诊断新增 `missing-fields.json`；`/api/sources/test-all` 增加 `latencyMs/code`
+- 新增 `POST /api/sources/health`，设置页显示健康延迟、下载模式与请求计数
+- 修复 `qise`/`qise-video` 详情封面相对地址覆盖列表封面
+- 修复 pektino 的 `contentUrl` 是 X/Twitter 播放页或图片时被当直链下载：优先取页面内 `video.twimg.com` mp4，不再对 Pektino 详情页调用 `/api/media`
+- 规则源解析出的候选地址先做媒体探测；页面/图片/JSON 地址不会进入原生下载队列。解析接口只对配置的 X/Twitter 宿主生效
+- 下载器遇到网页/图片响应会刷新一次源地址再试，仍失败则明确报错，不把坏内容存成 mp4
+- `/api/sources/test-all` 增加 `resolveURL/contentType/mediaOK/mediaError`，源诊断能区分“解析失败”和“解析到但返回网页/图片”
+- 四源实测：Pektino 4/4（媒体探测通过）、Qise 37/39（`pixelated`/`gangbang` 列表为空）、Hanime1 16/17（`genre-cosplay` 列表为空）、Hsex 站点持续 HTTP 525
+- `/api/scrape` 的 `detailWorkers` 与 `incrementalDays` 现在真正生效；增量窗口可由解析器声明
+
+### 内置源合并
+- `qise` 与 `qise-video`（同站 `rfdjzz.qise100.com`）合并为单一 `qise`：39 个榜单，保留「视频区 / 单视频 / 分类 / 榜单」分组
+- `rule.Field.Alternatives`、`Detail.URLs`、`Download.Kind=auto` 让一套定义同时兼容 `/videos/view/...`（mp4）与 `/video/view/...`（m3u8 → HLS）
+- 旧 `qise-video` 源 id 通过 `source.Registry.RegisterAlias` 指向 `qise`：旧台账/下载任务/刷新继续可用；旧 `qise-video` 榜单会被自动停用（快照保留），需在榜单目录重新添加 `video-*` 榜单
+- qise 的 `hosts` 补 `int.qiniuyun57.xyz`（当前封面 CDN）
+
+### 数据与 API
+- schema v2：`download_tasks` 增加 `quality` 列，旧任务空值表示跟随设置；`api = 4` 不变，`items` 结构不变
+- `/api/state.settings` 增加 `ytDlpQuality/ytDlpSubtitles/ytDlpSubtitleLangs`；`/api/ytdlp` 增加 `qualities/subtitles`
+- 新增 [docs/source-roadmap.md](docs/source-roadmap.md)，同步更新 API 契约、架构与开发指南
+
+### 来源选择
+- `/api/state` 新增 `sourceCatalog`：合并内置解析器（不读凭据）、配置源、Provider 标签和旧源别名，作为所有来源选择器的统一目录
+- 媒体库来源筛选改为基于台账真实来源去重并显示数量；`qise-video` 等旧别名自动归入 `qise`
+- `/api/rows?source=` 支持 canonical key、别名、大小写不敏感和 `unknown`（空来源）；`source=other` 不再隐式包含 `local/web`，旧保存视图需要重新选择来源
+- 榜单页来源筛选只列出当前有榜单的来源，标签与媒体库统一；获取数据弹窗只显示「已启用 + 有榜单 + 支持抓取」的内置源，不再写死 `web/other`
+- 移除榜单页「按来源抓取」按钮；单榜单抓取继续用榜单自身的刷新/抓取入口，本地视频入口保留在「添加」菜单
+- 媒体库来源下拉按内容签名复用选项，后台封面/下载任务推进 `rowsRev` 时不再反复重建选项导致闪烁
+
+### 封面与卡片
+- 移除设置中心的「卡片封面」比例选项；默认布局固定宽视频，等高行/瀑布流固定使用封面实际比例（测量值优先，`res` 回退）
+- 自适应模式按 `res` 选择 16:9、3:4 或 1:1；`res` 为空或非法时回退 16:9
+- 媒体库画廊、标签、合集影片、概览最近卡片跟随该偏好；合集本体封面保持不变
+- 媒体库画廊新增「默认 / 等高行 / 瀑布流」三种布局，统一在设置中心切换并持久化
+- 默认布局固定 16:9 宽卡片，所有条目按宽视频展示；按密度一行 5 / 6 / 7 条（宽松/标准/紧凑）
+- 默认布局只在 **Ctrl + 悬浮** 时展开实际比例浮层，不挤压其他卡片，展开/收起带 180ms 过渡
+- Ctrl + 悬浮支持在默认/等高行/瀑布流画廊中连续浏览：按住 Ctrl 在卡片间移动时浮层保持并立即切换卡片，离开画廊或松开 Ctrl 才收起
+- 悬浮浮层优先播放视频（本地媒体或 preview），视频未就绪/不存在时保留封面占位；浮层强制激活 preview，不依赖二次鼠标进入
+- 等高行改为固定媒体高度 + 最小卡片宽度（紧凑 180 / 标准 210 / 宽松 240），剩余宽度用 flex 均分；竖屏封面用 cover 填满卡片以保证信息区和存在感
+- 瀑布流按 CSS 多列堆叠，保持 `column-fill: balance` 与不跨列拆分
+- 等高行/瀑布流优先使用图片加载后的自然宽高比；`res` 为空时也能识别横竖封面，加载完成后自动重排
+- 表格默认自适应：媒体库表格改为方形封面槽位 + `object-contain` + 模糊背景，行高与虚拟滚动保持稳定
+- 待入库、榜单条目、队列、回收站、历史、体检、查重、转码等封面统一为完整显示（contain），不再强制 `object-cover` 裁切
+
+### 文档
+- 新增 [AGENTS.md](AGENTS.md) 和 [docs/development.md](docs/development.md)：开发约定、验证矩阵、发布流程、常见坑与 1.4.1 交接记录
+- README 增加开发/交接入口，更新 CI 与前端构建说明
+
 ## 1.4.1 — 2026-12-01
 
 ### 移除外部源层

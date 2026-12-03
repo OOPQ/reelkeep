@@ -74,7 +74,7 @@ export function TorrentPickerDialog({ row, onClose }: { row: Row | null; onClose
       <DialogContent
         title={`选择下载内容${row ? ` · ${rowTitle(row)}` : ''}`}
         description="只下载勾选的文件；mp4 直接写入媒体目录，其他格式会用 ffmpeg 转封装。"
-        className="w-[min(720px,calc(100vw-40px))]"
+        size="md"
         footer={
           <div className="ml-auto flex gap-2">
             <Button size="sm" variant="outline" onClick={onClose}>取消</Button>
@@ -87,11 +87,11 @@ export function TorrentPickerDialog({ row, onClose }: { row: Row | null; onClose
       >
         <div className="max-h-[55vh] overflow-auto p-3">
           {loading ? (
-            <div className="flex items-center gap-2 py-10 text-[11px] text-[color:var(--subtle)]">
+            <div className="flex items-center gap-2 py-10 text-caption text-subtle">
               <RefreshCw className="size-4 animate-spin" /> 正在读取磁力元数据…
             </div>
           ) : error ? (
-            <div className="rounded-lg border border-[color:var(--danger)]/40 bg-[color:var(--danger)]/5 p-3 text-[10px] text-[color:var(--danger)]">
+            <div className="rounded-lg border border-danger/40 bg-[color:var(--danger)]/5 p-3 text-meta text-danger">
               {error}
             </div>
           ) : (
@@ -99,12 +99,12 @@ export function TorrentPickerDialog({ row, onClose }: { row: Row | null; onClose
               {files.map(file => {
                 const checked = selected.includes(file.index)
                 return (
-                  <label key={file.index} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-[color:var(--surface-2)]">
+                  <label key={file.index} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-surface-2">
                     <Checkbox checked={checked} onCheckedChange={v => toggle(file.index, v === true)} />
-                    <FileVideo className="size-3.5 shrink-0 text-[color:var(--subtle)]" />
-                    <span className="min-w-0 flex-1 truncate text-[10.5px]" title={file.path}>{file.path}</span>
-                    <span className="shrink-0 text-[9px] text-[color:var(--subtle)]">{formatBytes(file.length)}</span>
-                    {checked ? <Check className="size-3 shrink-0 text-[color:var(--success)]" /> : null}
+                    <FileVideo className="size-3.5 shrink-0 text-subtle" />
+                    <span className="min-w-0 flex-1 truncate text-meta" title={file.path}>{file.path}</span>
+                    <span className="shrink-0 text-meta text-subtle">{formatBytes(file.length)}</span>
+                    {checked ? <Check className="size-3 shrink-0 text-success" /> : null}
                   </label>
                 )
               })}

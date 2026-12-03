@@ -175,6 +175,40 @@ func TestRefreshOn410(t *testing.T) {
 	}
 }
 
+func TestRefreshOnNonMedia(t *testing.T) {
+	content := []byte("video-content")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bad" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, "<!DOCTYPE html><html><body>player page</body></html>")
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = w.Write(content)
+	}))
+	defer srv.Close()
+
+	fs := &fakeSource{refreshURL: srv.URL + "/good"}
+	reg := source.EmptyRegistry()
+	reg.Add(source.Manifest{Key: "fake", Name: "Fake", Origin: "imported", Capabilities: []string{"download"}}, fs)
+
+	row := model.Row{Token: "t3", Status: "new", Source: "fake", URL: srv.URL + "/bad"}
+	m, _, paths := newTestManager(t, reg, row)
+	if _, err := m.Enqueue(model.DownloadTask{
+		Token: "t3", Source: "fake", URL: srv.URL + "/bad", Mode: "http", State: "queued",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, m, "t3", "done", 20*time.Second)
+	if fs.refreshes != 1 {
+		t.Fatalf("非媒体响应应刷新一次，实际 %d", fs.refreshes)
+	}
+	got, err := os.ReadFile(filepath.Join(paths.Content, "native", "fake", "t3.mp4"))
+	if err != nil || !bytes.Equal(got, content) {
+		t.Fatalf("刷新后的文件不对: %v %q", err, got)
+	}
+}
+
 func TestCancelRemovesPart(t *testing.T) {
 	block := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

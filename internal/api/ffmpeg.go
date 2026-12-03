@@ -6,13 +6,20 @@ import (
 
 	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/download"
+	"github.com/OOPQ/reelkeep/internal/netproxy"
 	"github.com/OOPQ/reelkeep/internal/proc"
 )
 
 func (s *Server) handleFFmpegInstall(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
-	proxy := s.settings.Proxy
+	proxyCfg := netproxy.NewConfig(s.settings.ProxyMode, s.settings.Proxy)
 	s.mu.RUnlock()
+	proxy := ""
+	if eff := proxyCfg.Effective(); eff.HTTPS != nil {
+		proxy = eff.HTTPS.String()
+	} else if eff.HTTP != nil {
+		proxy = eff.HTTP.String()
+	}
 
 	path, err := proc.InstallFFmpeg(r.Context(), proxy)
 	if err != nil {
@@ -32,20 +39,22 @@ func (s *Server) handleFFmpegInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.dl != nil {
 		s.dl.SetSettings(download.Settings{
-			Concurrent:          cfg.Concurrent,
-			FFmpeg:              cfg.FFmpegPath,
-			YtDlp:               cfg.YtDlpPath,
-			YtDlpCookies:        cfg.YtDlpCookies,
-			YtDlpJSRuntime:      cfg.YtDlpJSRuntime,
-			Proxy:               cfg.Proxy,
-			RetryCount:          cfg.RetryCount,
-			RetryDelay:          time.Duration(cfg.RetryDelay) * time.Second,
-			TorrentLimitKB:      cfg.TorrentLimitKB,
-			HTTPLimitKB:         cfg.HTTPLimitKB,
-			HTTPConnections:     cfg.HTTPConnections,
-			PerSourceConcurrent: cfg.PerSourceConcurrent,
-			TorrentBackend:      cfg.TorrentBackend,
-			QbtURL:              cfg.QbtURL, QbtUser: cfg.QbtUser, QbtPass: cfg.QbtPass,
+			Concurrent:              cfg.Concurrent,
+			FFmpeg:                  cfg.FFmpegPath,
+			YtDlp:                   cfg.YtDlpPath,
+			YtDlpCookies:            cfg.YtDlpCookies,
+			YtDlpJSRuntime:          cfg.YtDlpJSRuntime,
+			YtDlpImpersonate:        cfg.YtDlpImpersonate,
+			YtDlpCookiesFromBrowser: cfg.YtDlpCookiesFromBrowser,
+			Proxy:                   netproxy.NewConfig(cfg.ProxyMode, cfg.Proxy),
+			RetryCount:              cfg.RetryCount,
+			RetryDelay:              time.Duration(cfg.RetryDelay) * time.Second,
+			TorrentLimitKB:          cfg.TorrentLimitKB,
+			HTTPLimitKB:             cfg.HTTPLimitKB,
+			HTTPConnections:         cfg.HTTPConnections,
+			PerSourceConcurrent:     cfg.PerSourceConcurrent,
+			TorrentBackend:          cfg.TorrentBackend,
+			QbtURL:                  cfg.QbtURL, QbtUser: cfg.QbtUser, QbtPass: cfg.QbtPass,
 		})
 	}
 	s.logbuf.Add("config", "已安装 FFmpeg: "+path)

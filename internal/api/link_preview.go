@@ -9,55 +9,60 @@ import (
 	"sync"
 	"time"
 
+	"github.com/OOPQ/reelkeep/internal/identity"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/source"
 )
 
-// scrapeTarget 自动选择解析方式：内置解析器优先，失败且没有产出时自动回退 yt-dlp。
-// 用户不需要在界面上选择解析引擎。
+// scrapeTarget 自动选择解析方式：内置源优先，失败后只尝试 yt-dlp。
+// 通用 web 只属于 auto/other 容器；已知站点不允许用网页解析猜广告候选。
 func (s *Server) scrapeTarget(ctx context.Context, target linkTarget) (rows []model.Row, playlistName string, usedFallback bool, err error) {
-	if usePlaylistScraper(target.Scraper) {
-		rows, playlistName, err = target.Scraper.(source.PlaylistScraper).ScrapePlaylist(ctx, target.URL)
-	} else {
-		var row model.Row
-		row, err = target.Scraper.ScrapeURL(ctx, target.URL)
-		if err == nil {
-			rows = []model.Row{row}
+	// 未勾选“允许网页兜底”时，未知站点只交给 yt-dlp，不允许通用网页解析。
+	if target.Source == "other" && !target.AllowWeb {
+		if ys, ok := s.reg.Get("ytdlp"); ok {
+			if us, ok := ys.(source.URLScraper); ok {
+				row, yerr := us.ScrapeURL(ctx, target.URL)
+				if yerr != nil {
+					return nil, "", false, yerr
+				}
+				return []model.Row{row}, "", false, nil
+			}
+		}
+		return nil, "", false, fmt.Errorf("yt-dlp 不可用，且未允许网页解析兜底")
+	}
+	rows, playlistName, err = source.ScrapeOne(ctx, target.Src, target.URL)
+	if err == nil && len(rows) > 0 {
+		return rows, playlistName, false, nil
+	}
+	// other 是 auto 容器，它内部已经按 yt-dlp → web 顺序尝试过。
+	if target.Source == "other" {
+		return rows, playlistName, false, err
+	}
+	firstErr := err
+	if ys, ok := s.reg.Get("ytdlp"); ok {
+		if us, ok := ys.(source.URLScraper); ok {
+			row, yerr := us.ScrapeURL(ctx, target.URL)
+			if yerr == nil {
+				s.logbuf.Add("scrape", "内置源解析失败，已自动用 yt-dlp 解析: "+target.URL)
+				return []model.Row{row}, "", true, nil
+			}
+			s.logbuf.Add("scrape", "内置源和 yt-dlp 都失败: "+target.URL)
 		}
 	}
-	if err == nil || len(rows) > 0 {
-		return rows, playlistName, false, err
+	if target.AllowWeb {
+		if ws, ok := s.reg.Get("web"); ok {
+			if wi, ok := ws.(source.URLScraper); ok {
+				if row, werr := wi.ScrapeURL(ctx, target.URL); werr == nil {
+					s.logbuf.Add("scrape", "已按用户勾选启用网页解析兜底: "+target.URL)
+					return []model.Row{row}, "", true, nil
+				}
+			}
+		}
 	}
-	if target.Source == "other" || target.Source == "ytdlp" {
-		return rows, playlistName, false, err
+	if firstErr == nil {
+		firstErr = fmt.Errorf("内置源不可用，且 yt-dlp 没有解析出内容")
 	}
-	ys, ok := s.reg.Get("ytdlp")
-	if !ok {
-		return rows, playlistName, false, err
-	}
-	us, ok := ys.(source.URLScraper)
-	if !ok {
-		return rows, playlistName, false, err
-	}
-	row, yerr := us.ScrapeURL(ctx, target.URL)
-	if yerr != nil {
-		return rows, playlistName, false, err
-	}
-	s.logbuf.Add("scrape", "源解析失败，已自动用 yt-dlp 重试: "+target.URL)
-	return []model.Row{row}, "", true, nil
-}
-
-// usePlaylistScraper 判断链接抓取是否该走「播放清单」解析：
-// 规则源只有在解析器定义里写了 playlist 段才算支持（否则按单条链接处理）。
-func usePlaylistScraper(us source.URLScraper) bool {
-	ps, ok := us.(source.PlaylistScraper)
-	if !ok {
-		return false
-	}
-	if sup, ok := ps.(source.PlaylistSupporter); ok {
-		return sup.SupportsPlaylist()
-	}
-	return true
+	return rows, playlistName, false, firstErr
 }
 
 // linkPreviewItem 是链接抓取前的候选；预览阶段不写台账。
@@ -69,6 +74,9 @@ type linkPreviewItem struct {
 	Error          string     `json:"error,omitempty"`
 	Hint           *linkHint  `json:"hint,omitempty"`
 	Source         string     `json:"source"`
+	SourceLabel    string     `json:"sourceLabel,omitempty"`
+	Engine         string     `json:"engine,omitempty"`
+	Site           string     `json:"site,omitempty"`
 	Row            *model.Row `json:"row,omitempty"`
 	Playlist       bool       `json:"playlist,omitempty"`
 	PlaylistCount  int        `json:"playlistCount,omitempty"`
@@ -106,8 +114,14 @@ func classifyLinkError(msg string) *linkHint {
 	case has("phantomjs", "openload", "oload"):
 		return &linkHint{
 			Kind:    "ytdlp_legacy",
-			Text:    "这个链接走的是 yt-dlp 旧版 OpenLoad 分支，依赖已停更的 PhantomJS，装它也没用。先更新 yt-dlp；还不行就用浏览器重试。",
-			Actions: []string{"update_ytdlp", "retry_browser"},
+			Text:    "这个站点命中了 yt-dlp 已移除的 OpenLoad/PhantomJS 分支；更新 yt-dlp 不会恢复。可尝试在设置里启用 yt-dlp 浏览器伪装或浏览器 Cookie，再更新到 nightly；仍失败请粘贴 m3u8/mp4 直链。",
+			Actions: []string{"update_ytdlp"},
+		}
+	case has("unable to extract", "unsupported url", "no video formats", "requested format is not available", "nsig", "signature"):
+		return &linkHint{
+			Kind:    "ytdlp_outdated",
+			Text:    "yt-dlp 没能提取到视频格式，可能是版本过期或站点改版。请先更新 yt-dlp 再重试；不要用网页里的广告视频地址兜底。",
+			Actions: []string{"update_ytdlp"},
 		}
 	case has("登录", "logged-in", "login required", "sign in"):
 		return &linkHint{
@@ -138,15 +152,9 @@ func classifyLinkError(msg string) *linkHint {
 }
 
 func (s *Server) probeLinkMedia(ctx context.Context, target linkTarget, row model.Row) (probed, online bool, size int64, contentType, mode string, ranges bool, errText string) {
-	spec := source.DownloadSpec{URL: row.URL, Mode: "http"}
-	if src, ok := s.reg.Get(target.Source); ok {
-		if dr, ok := src.(source.DownloadResolver); ok {
-			if got, err := dr.Resolve(ctx, row); err == nil {
-				spec = got
-			} else {
-				errText = "解析地址失败: " + err.Error()
-			}
-		}
+	spec, rerr := s.reg.ResolveDownload(ctx, row)
+	if rerr != nil {
+		errText = "解析地址失败: " + rerr.Error()
 	}
 	probed = true
 	if spec.Mode == "" {
@@ -215,11 +223,37 @@ func (s *Server) probeLinkMedia(ctx context.Context, target linkTarget, row mode
 	return
 }
 
+// linkSourceLabel 把 source key 变成可读来源；不改变实际 source。
+func (s *Server) linkSourceLabel(sourceKey, site string) string {
+	sourceKey = strings.TrimSpace(sourceKey)
+	site = strings.TrimSpace(site)
+	if m, ok := s.reg.Manifest(sourceKey); ok && strings.TrimSpace(m.Name) != "" {
+		return m.Name
+	}
+	switch strings.ToLower(sourceKey) {
+	case "", "other":
+		return "自动识别"
+	case "web":
+		if site != "" {
+			return "网页 · " + site
+		}
+		return "网页"
+	}
+	if label := identity.Label(sourceKey); label != "" && !strings.EqualFold(label, sourceKey) {
+		return label
+	}
+	if site != "" {
+		return site
+	}
+	return sourceKey
+}
+
 func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		URL    string   `json:"url"`
-		URLs   []string `json:"urls"`
-		Source string   `json:"source"`
+		URL      string   `json:"url"`
+		URLs     []string `json:"urls"`
+		Source   string   `json:"source"`
+		AllowWeb bool     `json:"allowWeb"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		badJSON(w)
@@ -234,7 +268,7 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 		bad(w, "一次最多预览 50 个链接")
 		return
 	}
-	targets, _, err := s.resolveLinkTargets(urls, body.Source)
+	targets, _, err := s.resolveLinkTargets(urls, body.Source, body.AllowWeb)
 	if err != nil {
 		bad(w, err.Error())
 		return
@@ -290,7 +324,7 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 			}
 			item := linkPreviewItem{URL: target.URL, Source: target.Source}
 			rows, _, _, err := s.scrapeTarget(ctx, target)
-			if usePlaylistScraper(target.Scraper) {
+			if source.SupportsPlaylist(target.Src) {
 				item.Playlist = true
 				item.PlaylistCount = len(rows)
 			}
@@ -310,11 +344,13 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 			}
 			item.OK = true
 			item.Row = &row
-			// yt-dlp 行现在用 provider（YouTube/Bilibili/...）做 source；
-			// 旧源行保持原来的 source key。
+			// 实际解析器决定来源；yt-dlp 用 provider，内置源用源 key，web 兜底保留站点域名。
 			if strings.TrimSpace(row.Source) != "" {
 				item.Source = row.Source
 			}
+			item.Engine = row.Engine
+			item.Site = row.Site
+			item.SourceLabel = s.linkSourceLabel(item.Source, row.Site)
 			// 只以第一条做重复判断；清单由后续 /api/scrape 统一入库。
 			tk, tokenOK := byToken[row.Token]
 			if !tokenOK {
@@ -393,12 +429,4 @@ func (s *Server) handleLinkPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "batchId": batch, "items": items})
-}
-
-// downloadKindForURL 按地址判断下载方式（HLS 还是普通 HTTP）。
-func downloadKindForURL(raw string) string {
-	if strings.Contains(strings.ToLower(raw), ".m3u8") {
-		return "hls"
-	}
-	return "http"
 }

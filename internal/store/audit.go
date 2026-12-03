@@ -74,6 +74,21 @@ func (s *Store) MaintenanceAudit() (MaintenanceReport, error) {
 					OR (it.uid <> '' AND i.uid=it.uid))`,
 		},
 		{
+			key: "pending_inbox_has_item", severity: "error",
+			detail: "采集箱仍为 pending/queued，但媒体库已有同 token 条目。",
+			query: `SELECT it.token FROM inbox_items it WHERE it.status IN ('pending','queued') AND it.token <> ''
+				AND EXISTS (SELECT 1 FROM items i WHERE i.token=it.token
+					OR (it.uid <> '' AND i.uid=it.uid))`,
+		},
+		{
+			key: "added_item_without_download", severity: "warning",
+			detail: "媒体库条目没有文件，也没有排队中/下载中/已完成的任务。",
+			query: `SELECT i.token FROM items i WHERE COALESCE(i.file_path,'')='' AND COALESCE(i.file_name,'')=''
+				AND NOT EXISTS (SELECT 1 FROM download_tasks d
+					WHERE (d.token=i.token OR (d.item_uid <> '' AND d.item_uid=i.uid))
+					AND d.state IN ('queued','downloading','paused','done'))`,
+		},
+		{
 			key: "stale_pending_inbox", severity: "warning",
 			detail: "待入库停留超过 30 天，可能已经不再需要。",
 			query:  `SELECT token FROM inbox_items WHERE status='pending' AND updated_at < ?`,

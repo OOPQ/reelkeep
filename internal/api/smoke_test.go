@@ -46,6 +46,7 @@ func TestHTTPContractSmoke(t *testing.T) {
 		{"list sources", "GET", "/api/list-sources", nil, 200},
 		{"providers", "GET", "/api/providers", nil, 200},
 		{"source auth", "GET", "/api/sources/auth?id=missing", nil, 0},
+		{"source health", "POST", "/api/sources/health", map[string]any{"id": "missing"}, 200},
 		{"snapshots", "GET", "/api/snapshots?token=smoke", nil, 200},
 		{"snapshot jobs", "GET", "/api/snapshot/jobs?token=smoke", nil, 200},
 		{"download info", "GET", "/api/download", nil, 200},

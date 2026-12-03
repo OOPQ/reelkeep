@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/OOPQ/reelkeep/internal/jsonx"
+	"github.com/OOPQ/reelkeep/internal/netproxy"
 	"github.com/OOPQ/reelkeep/internal/secrets"
 	"github.com/OOPQ/reelkeep/internal/source"
 )
@@ -23,6 +24,9 @@ type Item struct {
 	LastRunAt string
 	LastRunOK bool
 	LastError string
+	// LastLatencyMs/HealthAt 记录最近一次健康检查。
+	LastLatencyMs int64
+	HealthAt      string
 }
 
 // ItemView 是提供给 UI 的内置解析器快照。
@@ -46,6 +50,15 @@ type ItemView struct {
 	AuthUpdatedAt  string        `json:"authUpdatedAt,omitempty"`
 	LoginURL       string        `json:"loginUrl,omitempty"`
 	CheckURL       string        `json:"checkUrl,omitempty"`
+	// DownloadModes 是该源能产出的下载方式（http/hls/ytdlp）。
+	DownloadModes []string `json:"downloadModes,omitempty"`
+	// IncrementalDays 是增量窗口；0 表示用应用默认值。
+	IncrementalDays int `json:"incrementalDays,omitempty"`
+	// Stats 是进程内请求计数（重启清零）。
+	Stats SourceStats `json:"stats"`
+	// LastLatencyMs/HealthAt 来自最近一次健康检查。
+	LastLatencyMs int64  `json:"lastLatencyMs,omitempty"`
+	HealthAt      string `json:"healthAt,omitempty"`
 }
 
 // stateFile 只保存内置解析器的启停和最近运行结果。
@@ -54,11 +67,13 @@ type stateFile struct {
 }
 
 type stateItem struct {
-	ID        string `json:"id"`
-	Enabled   bool   `json:"enabled"`
-	LastRunAt string `json:"lastRunAt,omitempty"`
-	LastRunOK bool   `json:"lastRunOk,omitempty"`
-	LastError string `json:"lastError,omitempty"`
+	ID            string `json:"id"`
+	Enabled       bool   `json:"enabled"`
+	LastRunAt     string `json:"lastRunAt,omitempty"`
+	LastRunOK     bool   `json:"lastRunOk,omitempty"`
+	LastError     string `json:"lastError,omitempty"`
+	LastLatencyMs int64  `json:"lastLatencyMs,omitempty"`
+	HealthAt      string `json:"healthAt,omitempty"`
 }
 
 // Manager 负责管理编译进程序的内置解析器。
@@ -71,7 +86,7 @@ type Manager struct {
 	items    map[string]*Item
 	builtins []*Package
 	builtin  map[string]bool
-	proxy    string
+	proxy    netproxy.Config
 }
 
 // NewManager 创建管理器；statePath 指向全局状态文件（与项目无关）。
@@ -114,17 +129,17 @@ func (m *Manager) SetBuiltins(pkgs []*Package) error {
 	return nil
 }
 
-// Proxy 返回当前显式代理（供抓取器动态取）。
-func (m *Manager) Proxy() string {
+// Proxy 返回当前代理设置（供抓取器动态取）。
+func (m *Manager) Proxy() netproxy.Config {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.proxy
 }
 
-// SetProxy 更新显式代理；已创建的抓取器会在下一次请求时生效。
-func (m *Manager) SetProxy(p string) {
+// SetProxy 更新代理模式；已创建的抓取器会在下一次请求时生效。
+func (m *Manager) SetProxy(p netproxy.Config) {
 	m.mu.Lock()
-	m.proxy = strings.TrimSpace(p)
+	m.proxy = p
 	m.mu.Unlock()
 }
 
@@ -215,13 +230,17 @@ func (m *Manager) LoadAll() []error {
 		st, ok := state[strings.ToLower(p.ID)]
 		enabled := true
 		lastAt, lastOK, lastErr := "", false, ""
+		var latency int64
+		healthAt := ""
 		if ok {
 			enabled = st.Enabled
 			lastAt, lastOK, lastErr = st.LastRunAt, st.LastRunOK, st.LastError
+			latency, healthAt = st.LastLatencyMs, st.HealthAt
 		}
 		it := &Item{
 			Pkg: p, Enabled: enabled,
 			LastRunAt: lastAt, LastRunOK: lastOK, LastError: lastErr,
+			LastLatencyMs: latency, HealthAt: healthAt,
 		}
 		m.mu.Lock()
 		m.items[strings.ToLower(p.ID)] = it
@@ -250,8 +269,13 @@ func (m *Manager) register(p *Package) error {
 	return nil
 }
 
-// List 返回全部内置解析器（含禁用的）。
-func (m *Manager) List() []ItemView {
+// List 返回全部内置解析器（含禁用的），附带登录凭据状态。
+func (m *Manager) List() []ItemView { return m.list(true) }
+
+// Catalog 返回内置解析器的静态元数据，不读取凭据；供 /api/state 的来源目录使用。
+func (m *Manager) Catalog() []ItemView { return m.list(false) }
+
+func (m *Manager) list(withAuth bool) []ItemView {
 	m.mu.Lock()
 	ids := make([]string, 0, len(m.items))
 	for id := range m.items {
@@ -267,6 +291,7 @@ func (m *Manager) List() []ItemView {
 	})
 
 	out := make([]ItemView, 0, len(items))
+	statsAll := StatsSnapshot()
 	for _, it := range items {
 		p := it.Pkg
 		ranks := p.List.Ranks
@@ -283,7 +308,10 @@ func (m *Manager) List() []ItemView {
 		if p.Auth != nil && p.Auth.Check != nil {
 			checkURL = absoluteURL(p.BaseURL, subst(p.Auth.Check.URL, map[string]string{"baseUrl": p.BaseURL}))
 		}
-		hasAuth, authAt := m.secrets.Info(p.ID)
+		hasAuth, authAt := false, ""
+		if withAuth {
+			hasAuth, authAt = m.secrets.Info(p.ID)
+		}
 		out = append(out, ItemView{
 			ID: p.ID, Name: p.Name, Version: p.Version, Author: p.Author,
 			Description: p.Description, BaseURL: p.BaseURL, Hosts: hosts,
@@ -291,6 +319,9 @@ func (m *Manager) List() []ItemView {
 			Origin: "builtin", LastRunAt: it.LastRunAt, LastRunOK: it.LastRunOK, LastError: it.LastError,
 			AuthType: authType, AuthConfigured: hasAuth, AuthUpdatedAt: authAt,
 			LoginURL: loginURL, CheckURL: checkURL,
+			DownloadModes:   p.Manifest().DownloadModes,
+			IncrementalDays: p.List.IncrementalDays,
+			Stats:           statsAll[p.ID], LastLatencyMs: it.LastLatencyMs, HealthAt: it.HealthAt,
 		})
 	}
 	return out
@@ -348,6 +379,31 @@ func (m *Manager) RecordResult(id string, runErr error) {
 	}
 	m.mu.Unlock()
 	_ = m.saveState()
+}
+
+// RecordHealth 记录一次健康检查的延迟与时间；成功/失败由调用方决定是否展示。
+func (m *Manager) RecordHealth(id string, latency time.Duration) {
+	key := strings.ToLower(id)
+	m.mu.Lock()
+	it, ok := m.items[key]
+	if !ok {
+		m.mu.Unlock()
+		return
+	}
+	it.LastLatencyMs = latency.Milliseconds()
+	it.HealthAt = time.Now().Format("2006-01-02 15:04:05")
+	m.mu.Unlock()
+	_ = m.saveState()
+}
+
+// Item 返回单个内置解析器的快照。
+func (m *Manager) Item(id string) (ItemView, bool) {
+	for _, it := range m.List() {
+		if strings.EqualFold(it.ID, id) {
+			return it, true
+		}
+	}
+	return ItemView{}, false
 }
 
 // NewFetcher 给上层（测试/预览）创建带登录态的抓取器。
@@ -428,6 +484,7 @@ func (m *Manager) saveState() error {
 		out.Items = append(out.Items, stateItem{
 			ID: it.Pkg.ID, Enabled: it.Enabled,
 			LastRunAt: it.LastRunAt, LastRunOK: it.LastRunOK, LastError: it.LastError,
+			LastLatencyMs: it.LastLatencyMs, HealthAt: it.HealthAt,
 		})
 	}
 	m.mu.Unlock()

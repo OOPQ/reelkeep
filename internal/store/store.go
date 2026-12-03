@@ -530,6 +530,7 @@ func (s *Store) TagsByToken(tokens []string) (map[string][]model.TagRef, error) 
 
 // MergeCollection 把 source 标签下的数据合并到 target，并删除 source。
 func (s *Store) MergeCollection(source, target int64) error {
+	now := time.Now().Format("2006-01-02 15:04:05")
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -543,6 +544,9 @@ func (s *Store) MergeCollection(source, target int64) error {
 		return err
 	}
 	if _, err := tx.Exec("DELETE FROM collections WHERE id = ?", source); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE collections SET updated_at = ? WHERE id = ?", now, target); err != nil {
 		return err
 	}
 	return tx.Commit()

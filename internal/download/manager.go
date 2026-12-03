@@ -35,11 +35,19 @@ type Settings struct {
 	YtDlp          string
 	YtDlpCookies   string
 	YtDlpJSRuntime string
-	Proxy          string
-	RetryCount     int
-	RetryDelay     time.Duration
-	TorrentLimitKB int
-	HTTPLimitKB    int
+	// YtDlpImpersonate / YtDlpCookiesFromBrowser 对应 yt-dlp 的浏览器伪装和浏览器 Cookie。
+	YtDlpImpersonate        string
+	YtDlpCookiesFromBrowser string
+	// YtDlpQuality 是默认画质上限；任务里的 Quality 优先。
+	YtDlpQuality string
+	// YtDlpSubtitles 控制是否下载字幕；YtDlpSubtitleLangs 是语言列表。
+	YtDlpSubtitles     bool
+	YtDlpSubtitleLangs string
+	Proxy              netproxy.Config
+	RetryCount         int
+	RetryDelay         time.Duration
+	TorrentLimitKB     int
+	HTTPLimitKB        int
 	// HTTPConnections 是单个 HTTP 直链的最大并行分片连接数；1 = 单连接。
 	HTTPConnections int
 	// PerSourceConcurrent 是同一来源同时下载的文件数。
@@ -86,6 +94,17 @@ type Task struct {
 	speed     int64
 	lastBytes int64
 	lastAt    time.Time
+	// phase 是运行期阶段（extracting/downloading/merging）；不落库。
+	phase string
+	// ytFiles 按 yt-dlp 的 ProgressUpdate.ID 聚合每个分轨的字节数。
+	ytFiles map[string]*ytFileProgress
+}
+
+// ytFileProgress 是 yt-dlp 单个文件的下载进度。
+type ytFileProgress struct {
+	downloaded int64
+	total      int64
+	finished   bool
 }
 
 // NewManager 创建下载器。
@@ -101,7 +120,7 @@ func NewManager(paths config.Paths, st *store.Store, reg *source.Registry, cooki
 	m.client = &http.Client{
 		Transport: &http.Transport{
 			Proxy: func(req *http.Request) (*url.URL, error) {
-				return netproxy.RequestProxy(strings.TrimSpace(m.getSettings().Proxy), req)
+				return m.getSettings().Proxy.Effective().ProxyFor(req)
 			},
 			DialContext:           dialAny,
 			ResponseHeaderTimeout: 30 * time.Second,
@@ -278,6 +297,7 @@ func (m *Manager) dispatch() {
 		t.running = true
 		t.M.State = "downloading"
 		t.M.StartedAt = now()
+		t.phase = "downloading"
 		_ = m.st.SaveTask(t.M)
 		ctx, cancel := context.WithCancel(m.ctx)
 		t.cancel = cancel
@@ -357,6 +377,7 @@ func (m *Manager) run(ctx context.Context, t *Task) {
 func (m *Manager) finish(t *Task, state string, err error) {
 	m.mu.Lock()
 	t.M.State = state
+	t.phase = ""
 	t.M.FinishedAt = now()
 	t.speed = 0
 	if err != nil {
@@ -687,6 +708,10 @@ type Item struct {
 	History bool   `json:"history"`
 	AddedAt string `json:"addedAt"`
 	Source  string `json:"source,omitempty"`
+	Engine  string `json:"engine,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+	Phase   string `json:"phase,omitempty"`
+	Quality string `json:"quality,omitempty"`
 }
 
 // Info 是 /api/download 和 /api/state.download 的快照。
@@ -737,6 +762,7 @@ func (m *Manager) Info() Info {
 			Token: t.M.Token, Title: t.M.Name, State: state, Bytes: t.M.Bytes, Total: t.M.Total,
 			Speed: t.speed, Error: t.M.Error, History: t.M.History,
 			AddedAt: t.M.AddedAt, Source: t.M.Source,
+			Engine: engineLabel(t.M), Mode: t.M.Mode, Phase: t.phase, Quality: t.M.Quality,
 		})
 	}
 	info.Running = info.Active != nil && len(info.Active) > 0
@@ -816,6 +842,17 @@ func sourceKey(s string) string {
 		return "other"
 	}
 	return s
+}
+
+// engineLabel 返回任务实际使用的下载引擎；旧任务没有 engine 字段时按 mode 推导。
+func engineLabel(t model.DownloadTask) string {
+	if e := strings.TrimSpace(t.Engine); e != "" {
+		return e
+	}
+	if strings.EqualFold(t.Mode, "ytdlp") {
+		return "ytdlp"
+	}
+	return "native"
 }
 
 // safeName 阻止 token/source 变成路径穿越或 Windows 非法文件名。

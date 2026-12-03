@@ -24,6 +24,8 @@ type migration struct {
 // 已发布的版本只能追加，不能改写；需要改表时新增一个版本。
 var migrations = []migration{
 	{version: 1, name: "bootstrap", fn: migrateV1},
+	{version: 2, name: "download-quality", fn: migrateV2},
+	{version: 3, name: "chart-auto-mode", fn: migrateV3},
 }
 
 // CurrentSchemaVersion 返回当前代码支持的最高 schema 版本。
@@ -139,6 +141,36 @@ func ensureLegacyColumns(q queryer) error {
 		if _, err := q.Exec("ALTER TABLE " + c.table + " ADD COLUMN " + c.column + " " + c.decl); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// migrateV2 给下载任务补画质列（yt-dlp 引擎用）；旧任务空值表示跟随设置。
+func migrateV2(q queryer) error {
+	has, err := hasColumn(q, "download_tasks", "quality")
+	if err != nil {
+		return err
+	}
+	if has {
+		return nil
+	}
+	if _, err := q.Exec(`ALTER TABLE download_tasks ADD COLUMN quality TEXT DEFAULT ''`); err != nil {
+		return fmt.Errorf("添加 download_tasks.quality 失败: %w", err)
+	}
+	return nil
+}
+
+// migrateV3 给榜单增加抓取后自动处理模式；旧榜单默认 off。
+func migrateV3(q queryer) error {
+	has, err := hasColumn(q, "rank_charts", "auto_mode")
+	if err != nil {
+		return err
+	}
+	if has {
+		return nil
+	}
+	if _, err := q.Exec(`ALTER TABLE rank_charts ADD COLUMN auto_mode TEXT NOT NULL DEFAULT 'off'`); err != nil {
+		return fmt.Errorf("添加 rank_charts.auto_mode 失败: %w", err)
 	}
 	return nil
 }

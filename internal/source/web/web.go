@@ -33,15 +33,15 @@ import (
 type Adapter struct{}
 
 // Configure 设置抓取代理（来自应用设置）。
-func Configure(proxy string) {
+func Configure(cfg netproxy.Config) {
 	proxyMu.Lock()
-	proxyAddr = strings.TrimSpace(proxy)
+	proxyCfg = cfg
 	proxyMu.Unlock()
 }
 
 var (
-	proxyMu   sync.RWMutex
-	proxyAddr string
+	proxyMu  sync.RWMutex
+	proxyCfg netproxy.Config
 )
 
 // New 供注册表使用。
@@ -92,6 +92,9 @@ func (a *Adapter) ScrapeURL(ctx context.Context, rawURL string) (model.Row, erro
 		return model.Row{}, err
 	}
 	if info.Media == "" {
+		if info.CandidateError != "" {
+			return model.Row{}, fmt.Errorf("%s: %s", info.CandidateError, rawURL)
+		}
 		return model.Row{}, fmt.Errorf("页面里没有找到 m3u8/mp4: %s", rawURL)
 	}
 	media := stripFragment(html.UnescapeString(resolveURL(u, strings.TrimSpace(info.Media))))
@@ -112,7 +115,7 @@ func (a *Adapter) ScrapeURL(ctx context.Context, rawURL string) (model.Row, erro
 	return row, nil
 }
 
-// candidatesJSON 把候选地址连同来源写进 Row.Extra，前端可以「换一个」。
+// candidatesJSON 把可信候选写入 Row.Extra，供诊断和内部回退；前端不再要求用户选择。
 func candidatesJSON(cands []mediaCandidate, chosen string) string {
 	if len(cands) == 0 {
 		return ""
@@ -123,11 +126,11 @@ func candidatesJSON(cands []mediaCandidate, chosen string) string {
 	list := make([]mediaCandidate, 0, 6)
 	seen := map[string]bool{}
 	for _, c := range sorted {
-		if seen[c.URL] || len(list) >= 6 {
+		if seen[c.URL] || !c.Trusted || len(list) >= 6 {
 			continue
 		}
 		seen[c.URL] = true
-		list = append(list, mediaCandidate{URL: c.URL, From: c.From})
+		list = append(list, mediaCandidate{URL: c.URL, From: c.From, Trusted: c.Trusted, Confidence: c.Confidence, Reason: c.Reason})
 	}
 	b, err := json.Marshal(map[string]any{"mediaCandidates": list, "chosen": chosen})
 	if err != nil {
@@ -292,13 +295,16 @@ func deadLink(err error) bool {
 	return false
 }
 
-// mediaCandidate 是一个候选播放地址，带来源，方便排序和让用户换一个。
+// mediaCandidate 是一个候选播放地址，带来源、可信度和排除原因。
 type mediaCandidate struct {
-	URL    string `json:"url"`
-	From   string `json:"from"`
-	Poster string `json:"poster,omitempty"`
-	Ad     bool   `json:"-"`
-	score  int
+	URL        string `json:"url"`
+	From       string `json:"from"`
+	Poster     string `json:"poster,omitempty"`
+	Ad         bool   `json:"-"`
+	Trusted    bool   `json:"trusted,omitempty"`
+	Confidence int    `json:"confidence,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	score      int
 }
 
 // pageInfo 是从页面里解析出来的元信息。
@@ -311,6 +317,8 @@ type pageInfo struct {
 	Iframes  []string
 	// Candidates 是页面上找到的所有播放地址候选（按得分从高到低）。
 	Candidates []mediaCandidate
+	// CandidateError 表示存在候选，但没有任何可信候选。
+	CandidateError string
 	// RefPage 是真正解析出播放地址的页面（可能是 iframe），下载时当 Referer。
 	RefPage string
 }
@@ -385,9 +393,8 @@ func extractPageInfo(doc *goquery.Document, body []byte, base *url.URL) pageInfo
 	return info
 }
 
-// pickCandidate 给候选打分并返回最高分；同分取先出现的。
-// 关键信号：poster 和封面一致（说明是正片播放器）、JSON-LD 声明、
-// m3u8 主清单；广告容器/广告路径里的地址重罚。
+// pickCandidate 只从可信候选中选择最高分；广告、广告路径和无元数据的
+// 多候选页面不猜地址，宁可返回失败也不把广告当正片。
 func pickCandidate(info *pageInfo) string {
 	best, bestScore := "", -1<<30
 	for i := range info.Candidates {
@@ -418,18 +425,44 @@ func pickCandidate(info *pageInfo) string {
 		if c.Ad {
 			score -= 120
 		}
+		badPath := false
 		for _, bad := range []string{"advert", "/ads/", "/ad/", "preroll", "banner", "promo", "sponsor", "preview", "trailer", "drm", "cenc", "segment"} {
 			if strings.Contains(lower, bad) {
 				score -= 60
+				badPath = true
 			}
 		}
 		if !isMediaURL(c.URL) {
 			score -= 30
 		}
+		trusted := false
+		reason := ""
+		switch {
+		case c.Ad || badPath:
+			reason = "广告容器或广告路径"
+		case c.From == "JSON-LD":
+			trusted, reason = true, "JSON-LD 视频声明"
+		case c.From == "浏览器抓包":
+			trusted, reason = true, "浏览器真实媒体请求"
+		case c.From == "og:video":
+			trusted, reason = true, "页面 og:video"
+		case c.Poster != "" && info.Cover != "" && sameImageURL(c.Poster, info.Cover):
+			trusted, reason = true, "poster 与页面封面一致"
+		case strings.Contains(lower, ".m3u8"):
+			trusted, reason = true, "HLS 播放清单"
+		default:
+			reason = "缺少可信元数据"
+		}
 		c.score = score
-		if score > bestScore {
+		c.Confidence = score
+		c.Trusted = trusted
+		c.Reason = reason
+		if trusted && score > bestScore {
 			best, bestScore = c.URL, score
 		}
+	}
+	if best == "" && len(info.Candidates) > 0 {
+		info.CandidateError = "页面里的播放地址都不可信（可能是广告或播放器占位），未生成下载地址"
 	}
 	return best
 }
@@ -591,9 +624,12 @@ func refererFor(page *url.URL, rawURL, refPage string) string {
 
 // Resolve 返回已解析的下载地址。
 func (a *Adapter) Resolve(ctx context.Context, r model.Row) (source.DownloadSpec, error) {
-	spec := source.DownloadSpec{URL: r.URL, Mode: r.DownloadKind, Headers: map[string]string{}}
+	spec := source.DownloadSpec{
+		URL: r.URL, Mode: r.DownloadKind, PageURL: r.PageURL,
+		Engine: source.EngineNative, Headers: map[string]string{},
+	}
 	if spec.Mode == "" {
-		spec.Mode = "http"
+		spec.Mode = source.ModeHTTP
 	}
 	if r.DownloadHeaders != "" {
 		_ = json.Unmarshal([]byte(r.DownloadHeaders), &spec.Headers)
@@ -737,9 +773,9 @@ func fetchReal(ctx context.Context, rawURL, referer string) ([]byte, error) {
 	}
 	tr.Proxy = func(req *http.Request) (*url.URL, error) {
 		proxyMu.RLock()
-		p := proxyAddr
+		cfg := proxyCfg
 		proxyMu.RUnlock()
-		return netproxy.RequestProxy(p, req)
+		return cfg.Effective().ProxyFor(req)
 	}
 	client := &http.Client{Timeout: 30 * time.Second, Transport: tr}
 	resp, err := client.Do(req)
@@ -785,10 +821,13 @@ func readUntilHTML(r io.Reader, max int64) ([]byte, error) {
 
 func safeDial(ctx context.Context, network, addr string) (net.Conn, error) {
 	proxyMu.RLock()
-	p := proxyAddr
+	cfg := proxyCfg
 	proxyMu.RUnlock()
-	if pu, err := netproxy.ProxyURL(p); err == nil && pu != nil && netproxy.IsProxyAddr(addr, pu) {
-		return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, addr)
+	eff := cfg.Effective()
+	for _, pu := range []*url.URL{eff.HTTP, eff.HTTPS} {
+		if pu != nil && netproxy.IsProxyAddr(addr, pu) {
+			return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, addr)
+		}
 	}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {

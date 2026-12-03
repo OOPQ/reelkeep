@@ -20,9 +20,27 @@ import (
 	"github.com/OOPQ/reelkeep/internal/source"
 )
 
+// errNotMedia 表示地址返回了网页/图片，而不是音视频；下载器可据此刷新一次源地址。
+var errNotMedia = errors.New("下载地址不是音视频")
+
 // runHTTP 下载普通 http(s) 地址：大文件优先走多连接分片，失败/不支持时回退单连接。
 func (m *Manager) runHTTP(ctx context.Context, t *Task) error {
-	return m.runHTTPDispatch(ctx, t)
+	err := m.runHTTPDispatch(ctx, t)
+	if err == nil || !errors.Is(err, errNotMedia) {
+		return err
+	}
+	// 解析到的地址可能已过期或被站点换成了播放页：刷新一次详情再试，不直接信任原地址。
+	if rerr := m.refresh(ctx, t); rerr != nil {
+		return fmt.Errorf("%w；重新解析失败: %v", err, rerr)
+	}
+	switch strings.ToLower(strings.TrimSpace(t.M.Mode)) {
+	case "ytdlp":
+		return m.runYtDlp(ctx, t)
+	case "hls":
+		return m.runHLS(ctx, t)
+	default:
+		return m.runHTTPDispatch(ctx, t)
+	}
 }
 
 // runHTTPSingle 是原来的单连接实现，支持断点续传；也是分片失败时的回退路径。
@@ -127,7 +145,7 @@ func (m *Manager) runHTTPSingle(ctx context.Context, t *Task) error {
 		if ct := resp.Header.Get("Content-Type"); nonMediaContentType(ct) {
 			_ = resp.Body.Close()
 			_ = os.Remove(part)
-			return fmt.Errorf("这个地址返回的是网页/图片而不是视频（Content-Type: %s）：多半是播放器页面或页面上的广告/封面，请换直链或改用 yt-dlp 解析", ct)
+			return fmt.Errorf("%w：这个地址返回的是网页/图片而不是视频（Content-Type: %s）：多半是播放器页面或页面上的广告/封面", errNotMedia, ct)
 		}
 		// 有些广告位会 302 到一张 GIF/PNG，Content-Type 也可能写得不老实，
 		// 所以再看一眼文件头；只在从头下载时看（续传的 .part 已经是视频了）。
@@ -137,7 +155,7 @@ func (m *Manager) runHTTPSingle(ctx context.Context, t *Task) error {
 			if kind, bad := nonMediaMagic(head); bad {
 				_ = resp.Body.Close()
 				_ = os.Remove(part)
-				return fmt.Errorf("地址返回的是%s而不是视频：多半是页面上的广告/占位图，请确认解析到的是正片地址", kind)
+				return fmt.Errorf("%w：地址返回的是%s而不是视频：多半是页面上的广告/占位图", errNotMedia, kind)
 			}
 			resp.Body = &peekedBody{Reader: br, closer: resp.Body}
 		}
@@ -455,22 +473,21 @@ func (m *Manager) refresh(ctx context.Context, t *Task) error {
 		}
 		row = nr
 	}
-	if dr, ok := src.(source.DownloadResolver); ok {
-		spec, err := dr.Resolve(ctx, row)
-		if err != nil {
-			return err
-		}
-		m.mu.Lock()
-		t.M.URL = spec.URL
-		t.M.Mode = spec.Mode
-		t.M.RefreshOn410 = spec.RefreshOn410
-		t.M.UseAuth = spec.UseAuth
-		if b, err := json.Marshal(spec.Headers); err == nil {
-			t.M.Headers = string(b)
-		}
-		m.mu.Unlock()
-		m.save(t)
+	spec, err := m.reg.ResolveDownload(ctx, row)
+	if err != nil {
+		return err
 	}
+	m.mu.Lock()
+	t.M.URL = spec.URL
+	t.M.Mode = spec.Mode
+	t.M.Engine = spec.Engine
+	t.M.RefreshOn410 = spec.RefreshOn410
+	t.M.UseAuth = spec.UseAuth
+	if b, err := json.Marshal(spec.Headers); err == nil {
+		t.M.Headers = string(b)
+	}
+	m.mu.Unlock()
+	m.save(t)
 	return nil
 }
 

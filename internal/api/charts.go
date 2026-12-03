@@ -59,6 +59,9 @@ func (s *Server) handleCharts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	charts, err := s.rank.ListCharts()
+	if r.URL.Query().Get("includeDeleted") == "1" || r.URL.Query().Get("includeDeleted") == "true" {
+		charts, err = s.rank.ListChartsIncludingDeleted()
+	}
 	if err != nil {
 		bad(w, err.Error())
 		return
@@ -265,6 +268,8 @@ func (s *Server) handleChartFetch(w http.ResponseWriter, r *http.Request) {
 		s.updateChartJob(func(j *chartJob) { j.Phase = "covers" })
 		go s.repairChartCovers(snap)
 	}
+	// 自动处理只对新快照生效；发生在快照落库之后，失败不影响榜单抓取结果。
+	s.runChartAuto(chart)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unchanged": false, "snapshot": snap})
 }
 
@@ -404,6 +409,7 @@ func (s *Server) handleChartLatest(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		total := len(filtered)
+		snapshotTotal := snap.Total
 		if limit <= 0 || limit > 200 {
 			limit = 20
 		}
@@ -420,7 +426,7 @@ func (s *Server) handleChartLatest(w http.ResponseWriter, r *http.Request) {
 		snap.Entries = filtered[offset:end]
 		snap.Total = total
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "snapshot": snap, "total": total, "offset": offset, "limit": limit,
+			"ok": true, "snapshot": snap, "total": total, "snapshotTotal": snapshotTotal, "offset": offset, "limit": limit,
 		})
 		return
 	}

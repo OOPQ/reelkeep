@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/OOPQ/reelkeep/internal/model"
+	"github.com/OOPQ/reelkeep/internal/netproxy"
 	"github.com/OOPQ/reelkeep/internal/rule"
 	"github.com/OOPQ/reelkeep/internal/source"
 )
@@ -15,6 +16,8 @@ import (
 // SourceLister 返回内置解析器列表。
 type SourceLister interface {
 	List() []rule.ItemView
+	// Catalog 返回不含凭据的元数据，供来源选择器使用。
+	Catalog() []rule.ItemView
 }
 
 // SourceLookup 按 id 取内置解析器定义。
@@ -25,6 +28,8 @@ type SourceLookup interface {
 type SourceLifecycle interface {
 	SetEnabled(id string, on bool) error
 	RecordResult(id string, err error)
+	// RecordHealth 记录最近一次健康检查的延迟（成功时调用）。
+	RecordHealth(id string, latency time.Duration)
 }
 
 type SourceAuthManager interface {
@@ -36,8 +41,8 @@ type SourceAuthManager interface {
 
 type SourceRuntimeFactory interface {
 	NewFetcher(p *rule.Package) (rule.Fetcher, error)
-	Proxy() string
-	SetProxy(string)
+	Proxy() netproxy.Config
+	SetProxy(netproxy.Config)
 }
 
 // SourceManager 是启动时注入的内置解析器管理器。
@@ -143,7 +148,11 @@ func (s *Server) handleSourceTest(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		s.srcMgr.RecordResult(pkg.ID, err)
-		bad(w, "测试失败："+err.Error())
+		code := rule.CodeFor(err)
+		if code == "" {
+			code = "source_failed"
+		}
+		badCode(w, code, "测试失败："+err.Error())
 		return
 	}
 	s.srcMgr.RecordResult(pkg.ID, nil)
@@ -276,17 +285,23 @@ func (s *Server) handleSourceTestAll(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	type rankResult struct {
-		Rank      string `json:"rank"`
-		Label     string `json:"label"`
-		OK        bool   `json:"ok"`
-		Count     int    `json:"count"`
-		ListURL   string `json:"listURL"`
-		ListOK    bool   `json:"listOK"`
-		DetailOK  bool   `json:"detailOK"`
-		CoverOK   bool   `json:"coverOK"`
-		ResolveOK bool   `json:"resolveOK"`
-		Mode      string `json:"mode,omitempty"`
-		Error     string `json:"error,omitempty"`
+		Rank        string `json:"rank"`
+		Label       string `json:"label"`
+		OK          bool   `json:"ok"`
+		Count       int    `json:"count"`
+		ListURL     string `json:"listURL"`
+		ListOK      bool   `json:"listOK"`
+		DetailOK    bool   `json:"detailOK"`
+		CoverOK     bool   `json:"coverOK"`
+		ResolveOK   bool   `json:"resolveOK"`
+		ResolveURL  string `json:"resolveURL,omitempty"`
+		ContentType string `json:"contentType,omitempty"`
+		MediaOK     bool   `json:"mediaOK"`
+		MediaError  string `json:"mediaError,omitempty"`
+		Mode        string `json:"mode,omitempty"`
+		LatencyMs   int64  `json:"latencyMs,omitempty"`
+		Code        string `json:"code,omitempty"`
+		Error       string `json:"error,omitempty"`
 	}
 	results := make([]rankResult, len(pkg.List.Ranks))
 	sem := make(chan struct{}, 2)
@@ -299,14 +314,17 @@ func (s *Server) handleSourceTestAll(w http.ResponseWriter, r *http.Request) {
 			defer func() { <-sem }()
 			res := rankResult{Rank: rank.Key, Label: rank.Label, ListURL: pkg.ListURL(rank.Key, 1)}
 			var rows []model.Row
+			start := time.Now()
 			serr := scrape.Scrape(ctx, sourceRequest(pkg, rank.Key, limit), func(row model.Row) error {
 				rows = append(rows, row)
 				return nil
 			})
+			res.LatencyMs = time.Since(start).Milliseconds()
 			res.Count = len(rows)
 			res.ListOK = serr == nil
 			if serr != nil {
 				res.Error = serr.Error()
+				res.Code = rule.CodeFor(serr)
 				results[i] = res
 				return
 			}
@@ -338,15 +356,34 @@ func (s *Server) handleSourceTestAll(w http.ResponseWriter, r *http.Request) {
 				}
 				if spec.URL != "" {
 					res.ResolveOK = true
+					res.ResolveURL = spec.URL
 					res.Mode = spec.Mode
+					res.MediaOK = true
+					if prober, ok := resolver.(interface {
+						ProbeMedia(context.Context, string) (source.MediaProbe, error)
+					}); ok {
+						mp, perr := prober.ProbeMedia(ctx, spec.URL)
+						res.ContentType = mp.ContentType
+						res.MediaOK = mp.Media
+						if perr != nil {
+							// DNS/代理/超时不是“地址是页面”的证据；保留解析结果并单独提示探测失败。
+							res.MediaOK = true
+							res.MediaError = perr.Error()
+						}
+					}
 				}
 			}
-			res.OK = res.ListOK && res.DetailOK && res.ResolveOK
+			res.OK = res.ListOK && res.DetailOK && res.ResolveOK && res.MediaOK
 			if !res.DetailOK && res.Error == "" {
 				res.Error = "详情页没有解析到标题/播放地址"
 			}
 			if !res.ResolveOK && res.Error == "" {
 				res.Error = "没有得到可用的下载地址"
+			}
+			if res.ResolveOK && !res.MediaOK && res.MediaError != "" && res.Error == "" {
+				res.Error = "媒体探测失败: " + res.MediaError
+			} else if res.ResolveOK && !res.MediaOK && res.Error == "" {
+				res.Error = "解析地址返回的不是音视频（Content-Type: " + res.ContentType + "）"
 			}
 			results[i] = res
 		}(i, rank)
@@ -366,4 +403,92 @@ func (s *Server) handleSourceTestAll(w http.ResponseWriter, r *http.Request) {
 // handleSourceStats 返回各源进程内的请求计数（2xx/拦截/挑战/失败）。
 func (s *Server) handleSourceStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": rule.StatsSnapshot()})
+}
+
+// handleSourceHealth 并发跑一次健康检查（GET baseUrl），返回延迟与稳定错误码。
+func (s *Server) handleSourceHealth(w http.ResponseWriter, r *http.Request) {
+	if s.srcMgr == nil {
+		bad(w, "内置解析器未启用")
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if r.ContentLength > 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			badJSON(w)
+			return
+		}
+	}
+	var ids []string
+	if id := strings.TrimSpace(body.ID); id != "" {
+		ids = []string{id}
+	} else {
+		for _, it := range s.srcMgr.List() {
+			ids = append(ids, it.ID)
+		}
+	}
+	if len(ids) > 16 {
+		bad(w, "一次最多检查 16 个源")
+		return
+	}
+
+	type healthResult struct {
+		ID        string `json:"id"`
+		OK        bool   `json:"ok"`
+		LatencyMs int64  `json:"latencyMs"`
+		CheckedAt string `json:"checkedAt"`
+		Code      string `json:"code,omitempty"`
+		Error     string `json:"error,omitempty"`
+	}
+	results := make([]healthResult, len(ids))
+	sem := make(chan struct{}, 3)
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		wg.Add(1)
+		go func(i int, id string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			res := healthResult{ID: id, CheckedAt: time.Now().Format("2006-01-02 15:04:05")}
+			pkg, ok := s.srcMgr.Package(id)
+			if !ok {
+				res.Code = "not_found"
+				res.Error = "没有这个内置解析器"
+				results[i] = res
+				return
+			}
+			src, _, err := s.sourceForTest(pkg)
+			if err != nil {
+				res.Code = "source_failed"
+				res.Error = err.Error()
+				results[i] = res
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+			defer cancel()
+			start := time.Now()
+			herr := src.HealthCheck(ctx)
+			latency := time.Since(start)
+			res.LatencyMs = latency.Milliseconds()
+			res.OK = herr == nil
+			if herr != nil {
+				res.Code = rule.CodeFor(herr)
+				res.Error = herr.Error()
+			} else {
+				s.srcMgr.RecordHealth(pkg.ID, latency)
+			}
+			results[i] = res
+		}(i, id)
+	}
+	wg.Wait()
+	passed := 0
+	for _, res := range results {
+		if res.OK {
+			passed++
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "passed": passed, "total": len(results), "items": results,
+	})
 }

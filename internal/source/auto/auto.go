@@ -12,6 +12,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/source"
 	"github.com/OOPQ/reelkeep/internal/source/web"
 	ytsrc "github.com/OOPQ/reelkeep/internal/source/ytdlp"
+	yt "github.com/OOPQ/reelkeep/internal/ytdlp"
 )
 
 // handoff 控制「热门站整条交给 yt-dlp」。默认开启；设置页可关闭作为逃生开关。
@@ -32,15 +33,20 @@ type ytdlpEngine interface {
 	Resolve(ctx context.Context, r model.Row) (source.DownloadSpec, error)
 }
 
+type webEngine interface {
+	ScrapeURL(ctx context.Context, rawURL string) (model.Row, error)
+	Resolve(ctx context.Context, r model.Row) (source.DownloadSpec, error)
+}
+
 // Source 实现 source.Source + URLScraper + DownloadResolver。
 type Source struct {
 	y ytdlpEngine
-	w *web.Adapter
+	w webEngine
 }
 
 // New 创建通用兜底源。
 func New(y *ytsrc.Adapter) *Source {
-	w, _ := web.New().(*web.Adapter)
+	w, _ := web.New().(webEngine)
 	if w == nil {
 		w = &web.Adapter{}
 	}
@@ -73,6 +79,13 @@ func (s *Source) ScrapeURL(ctx context.Context, rawURL string) (model.Row, error
 		}
 		row, err := s.y.ScrapeURL(ctx, rawURL)
 		if err != nil {
+			// OpenLoad/PhantomJS 分支已被 yt-dlp 移除。热门站通常不网页兜底，
+			// 但这一类错误继续交给 yt-dlp 只会得到同一个死路，改试 web 的浏览器解析。
+			if yt.IsLegacyOpenLoad(err.Error()) && s.w != nil {
+				if fallback, werr := s.w.ScrapeURL(ctx, rawURL); werr == nil {
+					return fallback, nil
+				}
+			}
 			// 热门站不回退网页解析：通用解析挑出来的多半是广告或错误流。
 			return model.Row{}, fmt.Errorf("yt-dlp: %w", err)
 		}

@@ -1,7 +1,7 @@
 # 架构与迁移决策
 
-日期：2026-11-16
-状态：P1 已落地
+日期：2026-12-01
+状态：持续维护；1.4.1 已移除外部源导入层，当前开发约定见 [development.md](development.md)
 
 ## 为什么重写
 
@@ -63,10 +63,16 @@ type Source interface {
 type Detailer interface { Detail(ctx, id) (model.Row, error) }
 type Coverer interface { Cover(ctx, r) (string, error) }
 type DownloadResolver interface { Resolve(ctx, r) (DownloadSpec, error) }
+
+type DownloadSpec struct {
+    URL, Mode, Engine, Quality string // Engine: native | ytdlp
+    Subtitles []string; PageURL string
+    Headers map[string]string; RefreshOn410, UseAuth bool
+}
 ```
 
 `Scrape` 用 `emit` 流式产出，而不是返回整片切片：列表→详情→入库可以重叠，也便于做增量。
-`DownloadResolver` 最终会替换旧版 `download.ps1` 里的 4 处 `if (source -eq 'qise')`。
+`Registry.ResolveDownload` 统一了原先散落在 API/下载器的 `DownloadResolver` 断言和 manifest `authType` 兜底；`source.ScrapeOne` 统一单条/播放清单的分派。`DownloadResolver` 最终会替换旧版 `download.ps1` 里的 4 处 `if (source -eq 'qise')`。
 
 ## 内置解析器（P6）
 
@@ -76,9 +82,12 @@ type DownloadResolver interface { Resolve(ctx, r) (DownloadSpec, error) }
 - 局部标准：CSS Selectors、RFC 9535 JSONPath、schema.org `VideoObject`、RFC 3986 占位符、RFC 8216 HLS
 - 安全边界：`baseUrl` + `hosts` 白名单、拒绝 `file:` 与内网地址、8MB/15s 上限、重定向逐跳校验
 - 管理：`/api/sources`（列表/启用/测试/登录凭据），界面在「设置 → 内置解析器」
+- 来源选择：`/api/state.sourceCatalog` 合并内置解析器元数据（`Manager.Catalog`，不读凭据）、注册表清单、Provider 标签和旧源别名；`/api/rows?source=` 先展开别名再按 `LOWER(source)` 过滤。前端 `buildSourceFacets` 用台账行生成去重、带数量的来源选项；`local`/`web`/`other` 是独立来源，不再有隐式分组
 - 状态：启停与最近运行结果写在 `%APPDATA%\Reelkeep\source-state.json`；登录凭据在 `secrets`
-- 抓取：`/api/scrape` 起后台任务，结果按 token 合并进台账，每轮落 `data\diagnostics\scrape\<run>\`
+- 抓取：`/api/scrape` 起后台任务，结果按 token 合并进台账，每轮落 `data\diagnostics\scrape\<run>\`；新增 `missing-fields.json` 记录列表/详情空字段
+- 稳定性：每源维护 `internal/builtinsources/testdata/<id>/{list,detail}.html + expect.json`，`TestBuiltinFixtures` 离线回放；`POST /api/sources/health` 记录延迟，`/api/sources` 返回 `downloadModes/stats/lastLatencyMs`
 - 旧外部源导入、在线索引和 `.rkx` 已移除；旧文件不自动删除，也不再加载
+- 日常开发、验证和发布流程见 [development.md](development.md)，优化方案见 [source-roadmap.md](source-roadmap.md)
 
 ## 登录与凭据
 
@@ -126,6 +135,8 @@ type DownloadResolver interface { Resolve(ctx, r) (DownloadSpec, error) }
 - `schema_migrations(version, name, applied_at)` 记录已执行版本
 - 每个版本在独立事务中执行，失败回滚并阻止启动
 - 版本 1 是当前全量 schema 的幂等基线：新建库直接建全量，老库补齐历史缺列
+- 版本 2 追加 `download_tasks.quality`（yt-dlp 画质），新库依次执行 v1 → v2
+- 版本 3 追加 `rank_charts.auto_mode`（抓取后自动处理：off/inbox/download），旧榜单默认 off
 - 已发布版本只追加，不改写；新增字段/表必须新增版本
 - 数据修复（token 去重、UID 回填、旧收件箱迁移）保持幂等，在 schema 迁移之后执行，不绑定版本事务
 
@@ -172,11 +183,12 @@ type DownloadResolver interface { Resolve(ctx, r) (DownloadSpec, error) }
 
 ## 下载器（P4）
 
-- 队列表 `download_tasks`：状态、字节数、错误、时间戳；启动时 `downloading → queued`
+- 队列表 `download_tasks`：状态、字节数、错误、时间戳、`quality`；启动时 `downloading → queued`
 - 调度：全局 `concurrent` + 每源上限 2；队列按加入时间
 - HTTP：`Range` 续传、206 追加、`416` 从头、`.part` 完成后原子改名
 - HLS：ffmpeg `-headers` 带 Referer/Cookie；失败且 `RefreshOn410` 时先 `Refresher` 再试一次
-- 认证：任务只存 `UseAuth` 标记，Cookie 由 secrets 在发请求时注入，不进任务表
+- yt-dlp：`engine=ytdlp` 的任务用页面地址重新解析；画质上限（best/2160/1440/1080/720/480）、字幕（srt）、分轨进度按 `ProgressUpdate.ID` 聚合；取消用独立进程组 + WaitDelay，避免残留 ffmpeg
+- 认证：任务只存 `UseAuth` 标记，Cookie 由 secrets 在发请求时注入，不进任务表；yt-dlp 引擎不接收内部源 Cookie，需要登录的任务会被拒绝并提示用原生下载器
 - 完成：写回 `items` 的文件字段和 `status=done`，并通过 `onRow` 刷新 API 内存行
 - 旧版 `.queue.json` 首次启动迁移并改名
 

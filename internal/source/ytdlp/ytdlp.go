@@ -73,9 +73,13 @@ func (a *Adapter) Cover(ctx context.Context, r model.Row) (string, error) {
 
 // Resolve 返回已解析的下载地址。
 func (a *Adapter) Resolve(ctx context.Context, r model.Row) (source.DownloadSpec, error) {
-	spec := source.DownloadSpec{URL: r.URL, Mode: r.DownloadKind, Headers: map[string]string{}}
+	spec := source.DownloadSpec{
+		URL: r.URL, Mode: r.DownloadKind, PageURL: r.PageURL,
+		Engine: source.EngineForMode(r.DownloadKind), Headers: map[string]string{},
+	}
 	if spec.Mode == "" {
-		spec.Mode = "http"
+		spec.Mode = source.ModeYTDLP
+		spec.Engine = source.EngineYTDLP
 	}
 	if r.DownloadHeaders != "" {
 		_ = json.Unmarshal([]byte(r.DownloadHeaders), &spec.Headers)

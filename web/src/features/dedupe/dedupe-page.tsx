@@ -32,9 +32,9 @@ const confidenceLabel = {
 } as const
 
 const confidenceClass = {
-  exact: 'border-[color:color-mix(in_srgb,var(--success)_40%,var(--border))] bg-[color:color-mix(in_srgb,var(--success)_10%,transparent)] text-[color:var(--success)]',
-  high: 'border-[color:color-mix(in_srgb,var(--primary)_40%,var(--border))] bg-[color:color-mix(in_srgb,var(--primary)_10%,transparent)] text-[color:var(--primary-2)]',
-  review: 'border-[color:color-mix(in_srgb,var(--warning)_40%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_10%,transparent)] text-[color:var(--warning)]',
+  exact: 'tone-success',
+  high: 'tone-primary',
+  review: 'tone-warning',
 } as const
 
 function groupCountText(count: number) {
@@ -282,19 +282,19 @@ export function DedupePage() {
   const engine = data?.engine
 
   return (
-    <div className="space-y-3 p-4">
-      <div className="flex flex-wrap items-start gap-3 rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3.5 py-3">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-start gap-3 rounded-card border border-border bg-surface px-3.5 py-3">
         <div className="flex min-w-0 items-start gap-2.5">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-2)] text-[color:var(--primary-2)]">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-surface-2 text-primary">
             <ScanSearch className="size-4" />
           </span>
           <div className="min-w-0">
-            <div className="text-[12px] font-medium">媒体查重</div>
-            <div className="mt-0.5 text-[9.5px] text-[color:var(--subtle)]">
+            <div className="text-body font-medium">媒体查重</div>
+            <div className="mt-0.5 text-meta text-subtle">
               完全重复、相似封面、相似视频；片段包含始终检测；结果只供选择，删除统一进入回收站。
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-[9px] text-[color:var(--subtle)]">
-              <span className={cn('inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5', engine?.available ? confidenceClass.exact : 'border-[color:var(--border)]')}>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-meta text-subtle">
+              <span className={cn('inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5', engine?.available ? confidenceClass.exact : 'border-border')}>
                 {engine?.available ? <CheckCircle2 className="size-2.5" /> : <CircleAlert className="size-2.5" />}
                 {engine?.available ? 'Czkawka 可用' : 'Czkawka 未检测'}
               </span>
@@ -321,7 +321,7 @@ export function DedupePage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2 text-[9.5px] text-[color:var(--subtle)]">
+      <div className="flex flex-wrap items-center gap-2 rounded-card border border-border bg-surface px-3 py-2 text-meta text-subtle">
         <span>保留策略</span>
         <Select
           value={keepPolicy}
@@ -335,62 +335,62 @@ export function DedupePage() {
             { value: 'rating', label: '评分最高' },
             { value: 'shortest', label: '路径最短' },
           ]}
-          className="h-7 w-[98px] px-2 text-[10px]"
+          className="h-7 w-[98px] px-2 text-meta"
           aria-label="查重保留策略"
           disabled={running}
         />
-        <Button size="sm" variant="outline" className="h-7 text-[10px]" onClick={() => setProtectOpen(true)} disabled={running}>
+        <Button size="sm" variant="outline" className="h-7 text-meta" onClick={() => setProtectOpen(true)} disabled={running}>
           <ShieldCheck className="size-3" /> 参考/保护目录 {data?.protectedDirs?.length || 0}
         </Button>
-        <label className="flex items-center gap-1.5 text-[9px] text-[color:var(--muted)]">
+        <label className="flex items-center gap-1.5 text-meta text-muted">
           <Checkbox checked={referenceOnly} disabled={running} onCheckedChange={v => void changeReferenceOnly(v === true)} />
           只看与参考目录重复的组
         </label>
-        <span className="text-[9px] text-[color:var(--subtle)]">保护目录中的文件不会被勾选删除；策略立即影响建议保留项。</span>
+        <span className="text-meta text-subtle">保护目录中的文件不会被勾选删除；策略立即影响建议保留项。</span>
       </div>
 
       {data && !engine?.available ? (
-        <div className="rounded-[var(--radius-card)] border border-[color:color-mix(in_srgb,var(--warning)_40%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] px-3.5 py-3 text-[10px] leading-5 text-[color:var(--muted)]">
-          <div className="font-medium text-[color:var(--warning)]">未找到 Czkawka CLI</div>
+        <div className="rounded-card border border-warning-soft-border bg-warning-soft px-3.5 py-3 text-meta leading-5 text-muted">
+          <div className="font-medium text-warning">未找到 Czkawka CLI</div>
           <div>{engine?.error || '点击「开始查重」会自动检测 PATH 和设置里的路径；也可以先安装 Czkawka CLI。'}</div>
           <div className="mt-1">
-            从 <a className="text-[color:var(--primary-2)] underline" href="https://github.com/qarmin/czkawka/releases" target="_blank" rel="noreferrer">Czkawka Releases</a> 下载 <code>czkawka_cli</code>，放进 PATH 或到设置里填写路径，然后重新开始查重。
+            从 <a className="text-primary underline" href="https://github.com/qarmin/czkawka/releases" target="_blank" rel="noreferrer">Czkawka Releases</a> 下载 <code>czkawka_cli</code>，放进 PATH 或到设置里填写路径，然后重新开始查重。
           </div>
         </div>
       ) : null}
 
       {job?.error ? (
-        <div className="flex items-start gap-2 rounded-[var(--radius-card)] border border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--danger)_8%,transparent)] px-3.5 py-2.5 text-[10px] text-[color:var(--muted)]">
-          <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-[color:var(--danger)]" />
+        <div className="flex items-start gap-2 rounded-card border border-danger-soft-border bg-danger-soft px-3.5 py-2.5 text-meta text-muted">
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-danger" />
           <span>{job.error}</span>
         </div>
       ) : null}
 
       {!running && scanWarnings.some(w => w.includes('ffprobe')) ? (
-        <div className="flex items-start gap-2 rounded-[var(--radius-card)] border border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] px-3.5 py-2.5 text-[10px] leading-5 text-[color:var(--muted)]">
-          <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-[color:var(--warning)]" />
+        <div className="flex items-start gap-2 rounded-card border border-warning-soft-border bg-warning-soft px-3.5 py-2.5 text-meta leading-5 text-muted">
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" />
           <span>
-            本次只比较了完全重复和封面，<b className="text-[color:var(--warning)]">相似视频没有扫描</b>：当前 FFmpeg 缺少 ffprobe。
+            本次只比较了完全重复和封面，<b className="text-warning">相似视频没有扫描</b>：当前 FFmpeg 缺少 ffprobe。
             到「设置 → FFmpeg 路径」使用自动下载（会同时安装 ffmpeg + ffprobe），或安装完整 FFmpeg 后重新查重。
           </span>
         </div>
       ) : null}
 
       {running ? (
-        <div className="rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3.5 py-3">
-          <div className="flex items-center justify-between gap-2 text-[10px]">
-            <span className="flex items-center gap-2"><RefreshCw className="size-3.5 animate-spin text-[color:var(--primary-2)]" /> {job?.phase || '扫描中'}</span>
-            <span className="text-[color:var(--subtle)]">首次视频扫描建议一次跑完；取消不会保存本次指纹进度</span>
+        <div className="rounded-card border border-border bg-surface px-3.5 py-3">
+          <div className="flex items-center justify-between gap-2 text-meta">
+            <span className="flex items-center gap-2"><RefreshCw className="size-3.5 animate-spin text-primary" /> {job?.phase || '扫描中'}</span>
+            <span className="text-subtle">首次视频扫描建议一次跑完；取消不会保存本次指纹进度</span>
           </div>
-          <div className="mt-2 h-[5px] overflow-hidden rounded-full bg-[color:color-mix(in_srgb,var(--foreground)_7%,transparent)]">
-            <div className="h-full w-1/3 animate-pulse rounded-full bg-[color:var(--primary)]" />
+          <div className="mt-2 h-[5px] overflow-hidden rounded-full bg-surface-3">
+            <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
           </div>
         </div>
       ) : null}
 
       {scanWarnings.length ? (
-        <details className="rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3.5 py-2.5 text-[9.5px] text-[color:var(--subtle)]">
-          <summary className="cursor-pointer text-[color:var(--muted)]">扫描提示 {scanWarnings.length} 条</summary>
+        <details className="rounded-card border border-border bg-surface px-3.5 py-2.5 text-meta text-subtle">
+          <summary className="cursor-pointer text-muted">扫描提示 {scanWarnings.length} 条</summary>
           <ul className="mt-2 list-disc space-y-1 pl-4">
             {scanWarnings.map((w, i) => <li key={i}>{w}</li>)}
           </ul>
@@ -406,12 +406,12 @@ export function DedupePage() {
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2 text-[10px] text-[color:var(--subtle)]">
+      <div className="flex flex-wrap items-center gap-2 text-meta text-subtle">
         <span>已选 {selected.size} 项</span>
         {selected.size ? (
           <>
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-[9px]" onClick={() => setSelected(new Set())}>清空选择</Button>
-            <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" onClick={() => void removeSelected()} disabled={busy === 'delete'}>
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-meta" onClick={() => setSelected(new Set())}>清空选择</Button>
+            <Button size="sm" variant="outline" className="h-6 px-2 text-meta" onClick={() => void removeSelected()} disabled={busy === 'delete'}>
               <Trash2 className="size-3" /> 移入回收站
             </Button>
           </>
@@ -419,14 +419,14 @@ export function DedupePage() {
       </div>
 
       {query.isLoading ? (
-        <div className="py-16 text-center text-[11px] text-[color:var(--subtle)]">读取查重结果…</div>
+        <div className="py-16 text-center text-caption text-subtle">读取查重结果…</div>
       ) : query.isError ? (
-        <div className="py-16 text-center text-[11px] text-[color:var(--danger)]">{(query.error as Error).message}</div>
+        <div className="py-16 text-center text-caption text-danger">{(query.error as Error).message}</div>
       ) : groups.length === 0 ? (
         <Card className="p-10 text-center">
-          <ScanSearch className="mx-auto size-7 text-[color:var(--subtle)]" />
-          <div className="mt-2 text-[12px] font-medium">还没有查重结果</div>
-          <div className="mt-1 text-[10px] leading-5 text-[color:var(--subtle)]">
+          <ScanSearch className="mx-auto size-7 text-subtle" />
+          <div className="mt-2 text-body font-medium">还没有查重结果</div>
+          <div className="mt-1 text-meta leading-5 text-subtle">
             {data?.lastScan ? '上次扫描没有发现重复组。' : '点击「开始查重」，先用封面和文件快速筛，再对候选做视频指纹。'}
           </div>
         </Card>
@@ -438,49 +438,49 @@ export function DedupePage() {
             const allPicked = selectable.length > 0 && picked.length === selectable.length
             return (
               <Card key={group.id} className="overflow-hidden">
-                <div className="flex flex-wrap items-center gap-2 border-b border-[color:var(--border)] px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2.5">
                   <Checkbox
                     checked={allPicked}
                     disabled={selectable.length === 0}
                     onCheckedChange={v => toggleGroup(group, v === true)}
                     aria-label="选择整组"
                   />
-                  <span className={cn('rounded-full border px-2 py-0.5 text-[9px] font-medium', confidenceClass[group.confidence])}>
+                  <span className={cn('rounded-full border px-2 py-0.5 text-meta font-medium', confidenceClass[group.confidence])}>
                     {confidenceLabel[group.confidence]}
                   </span>
-                  <span className="text-[10px] text-[color:var(--muted)]">{groupCountText(group.items.length)}</span>
+                  <span className="text-meta text-muted">{groupCountText(group.items.length)}</span>
                   {group.reasons.map(reason => (
-                    <span key={reason} className="rounded-full border border-[color:var(--border)] px-2 py-0.5 text-[9px] text-[color:var(--subtle)]">{reason}</span>
+                    <span key={reason} className="rounded-full border border-border px-2 py-0.5 text-meta text-subtle">{reason}</span>
                   ))}
                   <div className="ml-auto flex items-center gap-1.5">
-                    <Button size="sm" variant="ghost" className="h-6 px-2 text-[9px]" onClick={() => selectOthers(group)}>选择其余</Button>
-                    <Button size="sm" variant="ghost" className="h-6 px-2 text-[9px]" onClick={() => void ignoreGroup(group)} disabled={busy === `ignore-${group.id}`}>
+                    <Button size="sm" variant="ghost" className="h-6 px-2 text-meta" onClick={() => selectOthers(group)}>选择其余</Button>
+                    <Button size="sm" variant="ghost" className="h-6 px-2 text-meta" onClick={() => void ignoreGroup(group)} disabled={busy === `ignore-${group.id}`}>
                       <ShieldCheck className="size-3" /> 不是重复
                     </Button>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 divide-y divide-[color:var(--border)] min-[760px]:grid-cols-2 min-[760px]:divide-x min-[760px]:divide-y-0">
+                <div className="grid grid-cols-1 divide-y divide-border min-[760px]:grid-cols-2 min-[760px]:divide-x min-[760px]:divide-y-0">
                   {group.items.map(item => {
                     const row = item.row
                     const checked = selected.has(row.token)
                     return (
-                      <div key={row.token} className={cn('flex min-w-0 gap-2.5 px-3 py-2.5 transition-colors', checked && 'bg-[color:color-mix(in_srgb,var(--primary)_6%,transparent)]')}>
+                      <div key={row.token} className={cn('flex min-w-0 gap-2.5 px-3 py-2.5 transition-colors', checked && 'bg-primary-soft')}>
                         <div className="pt-0.5">
                           <Checkbox checked={checked} disabled={item.protected} onCheckedChange={v => toggle(row.token, v === true)} aria-label={`选择 ${row.title || row.token}`} />
                         </div>
                         <button type="button" onClick={() => openGroupItem(group, row.token)} className="shrink-0" aria-label="预览">
-                          <CoverImage token={row.token} cover={row.cover} full alt={row.title || row.token} className="h-[74px] w-[55px] rounded-md" />
+                          <CoverImage token={row.token} cover={row.cover} full alt={row.title || row.token} fit="contain" className="h-[74px] w-[55px] rounded-md bg-surface-2" />
                         </button>
                         <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 items-start gap-1.5">
-                            <button type="button" onClick={() => openGroupItem(group, row.token)} className="min-w-0 flex-1 truncate text-left text-[11px] font-medium hover:text-[color:var(--primary-2)]">
+                            <button type="button" onClick={() => openGroupItem(group, row.token)} className="min-w-0 flex-1 truncate text-left text-caption font-medium hover:text-primary">
                               {row.title || row.token}
                             </button>
-                            {item.suggested ? <span className="shrink-0 rounded bg-[color:color-mix(in_srgb,var(--success)_12%,transparent)] px-1.5 py-0.5 text-[8px] text-[color:var(--success)]">建议保留</span> : null}
-                            {item.protected ? <span className="shrink-0 rounded bg-[color:color-mix(in_srgb,var(--warning)_12%,transparent)] px-1.5 py-0.5 text-[8px] text-[color:var(--warning)]">受保护</span> : null}
+                            {item.suggested ? <span className="shrink-0 rounded bg-success-soft px-1.5 py-0.5 text-meta text-success">建议保留</span> : null}
+                            {item.protected ? <span className="shrink-0 rounded bg-warning-soft px-1.5 py-0.5 text-meta text-warning">受保护</span> : null}
                           </div>
-                          <div className="mt-1 truncate text-[9px] text-[color:var(--subtle)]">{row.source || row.site || '—'} · {row.token}</div>
-                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[9px] text-[color:var(--muted)]">
+                          <div className="mt-1 truncate text-meta text-subtle">{row.source || row.site || '—'} · {row.token}</div>
+                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-meta text-muted">
                             <span>{item.width && item.height ? `${item.width}×${item.height}` : (row.res || '分辨率未知')}</span>
                             <span>{formatBytes(item.size)}</span>
                             <span>{formatTime(item.duration || Number(row.seconds) || 0)}</span>
@@ -488,11 +488,11 @@ export function DedupePage() {
                             {row.rating && row.rating !== '0' ? <span>{row.rating} 星</span> : null}
                           </div>
                           <div className="mt-1 flex items-center gap-2">
-                            <button type="button" className="inline-flex items-center gap-1 text-[9px] text-[color:var(--primary-2)] hover:underline" onClick={() => openGroupItem(group, row.token)}>
+                            <button type="button" className="inline-flex items-center gap-1 text-meta text-primary hover:underline" onClick={() => openGroupItem(group, row.token)}>
                               <Eye className="size-3" /> 预览
                             </button>
                             {row.page_url && row.source !== 'local' ? (
-                              <a className="inline-flex items-center gap-1 text-[9px] text-[color:var(--subtle)] hover:text-[color:var(--foreground)]" href={row.page_url} target="_blank" rel="noreferrer">
+                              <a className="inline-flex items-center gap-1 text-meta text-subtle hover:text-foreground" href={row.page_url} target="_blank" rel="noreferrer">
                                 <Link2 className="size-3" /> 原页面
                               </a>
                             ) : null}
@@ -524,7 +524,7 @@ export function DedupePage() {
           )}
         >
           <div className="p-4">
-            <p className="text-[10px] leading-5 text-[color:var(--subtle)]">
+            <p className="text-meta leading-5 text-subtle">
               每行一个绝对路径。适合标记主库、收藏区或唯一副本目录。
             </p>
             <textarea
@@ -533,7 +533,7 @@ export function DedupePage() {
               rows={7}
               spellCheck={false}
               placeholder={'D:\\project\\pektino-project\\media\\keep\nD:\\backup\\favorites'}
-              className="mt-2 w-full resize-y rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-2 font-mono text-[10px] leading-5 text-[color:var(--foreground)] outline-none focus:border-[color:var(--border-strong)]"
+              className="mt-2 w-full resize-y rounded-lg border border-border bg-surface-2 px-2.5 py-2 font-mono text-meta leading-5 text-foreground outline-none focus:border-border-strong"
             />
           </div>
         </DialogContent>
@@ -547,18 +547,18 @@ export function DedupePage() {
         >
           <div className="max-h-[55vh] space-y-2 overflow-auto p-4">
             {ignoredItems.length === 0 ? (
-              <div className="py-8 text-center text-[10px] text-[color:var(--subtle)]">没有已忽略的重复组</div>
+              <div className="py-8 text-center text-meta text-subtle">没有已忽略的重复组</div>
             ) : ignoredItems.map(item => {
               let tokens = item.tokens
               try { tokens = (JSON.parse(item.tokens) as string[]).join(' · ') } catch { }
               return (
-                <div key={item.signature} className="flex items-start gap-2 rounded-lg border border-[color:var(--border)] px-2.5 py-2">
+                <div key={item.signature} className="flex items-start gap-2 rounded-lg border border-border px-2.5 py-2">
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-mono text-[9px] text-[color:var(--subtle)]" title={item.signature}>{item.signature}</div>
-                    <div className="mt-1 text-[10px] text-[color:var(--muted)]">{tokens || '—'}</div>
-                    <div className="mt-0.5 text-[8.5px] text-[color:var(--subtle)]">{item.createdAt}</div>
+                    <div className="truncate font-mono text-meta text-subtle" title={item.signature}>{item.signature}</div>
+                    <div className="mt-1 text-meta text-muted">{tokens || '—'}</div>
+                    <div className="mt-0.5 text-meta text-subtle">{item.createdAt}</div>
                   </div>
-                  <Button size="sm" variant="outline" className="h-7 shrink-0 text-[9px]" onClick={() => void unignore(item.signature)}>恢复</Button>
+                  <Button size="sm" variant="outline" className="h-7 shrink-0 text-meta" onClick={() => void unignore(item.signature)}>恢复</Button>
                 </div>
               )
             })}
@@ -571,9 +571,9 @@ export function DedupePage() {
 
 function StatCard({ label, value, tone }: { label: string; value: number; tone?: 'success' | 'warning' }) {
   return (
-    <div className="rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2">
-      <div className="text-[9px] text-[color:var(--subtle)]">{label}</div>
-      <div className={cn('mt-0.5 text-[18px] font-semibold tabular-nums', tone === 'success' && 'text-[color:var(--success)]', tone === 'warning' && 'text-[color:var(--warning)]')}>{value}</div>
+    <div className="rounded-card border border-border bg-surface px-3 py-2">
+      <div className="text-meta text-subtle">{label}</div>
+      <div className={cn('mt-0.5 text-title font-semibold tabular-nums', tone === 'success' && 'text-success', tone === 'warning' && 'text-warning')}>{value}</div>
     </div>
   )
 }

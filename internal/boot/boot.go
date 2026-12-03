@@ -25,6 +25,7 @@ import (
 	"github.com/OOPQ/reelkeep/internal/builtinsources"
 	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/download"
+	"github.com/OOPQ/reelkeep/internal/netproxy"
 	"github.com/OOPQ/reelkeep/internal/proc"
 	rankpkg "github.com/OOPQ/reelkeep/internal/rank"
 	"github.com/OOPQ/reelkeep/internal/rule"
@@ -159,6 +160,7 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 	}
 
 	settings := config.LoadSettings(paths)
+	proxyCfg := netproxy.NewConfig(settings.ProxyMode, settings.Proxy)
 	if strings.TrimSpace(settings.FFmpegPath) == "" {
 		if ff := proc.FindFFmpeg(""); ff != "" {
 			settings.FFmpegPath = ff
@@ -167,9 +169,11 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 		}
 	}
 	ytClient := ytdlp.New(settings.YtDlpPath)
-	ytClient.SetProxy(settings.Proxy)
+	ytClient.SetProxyConfig(proxyCfg)
 	ytClient.SetCookies(settings.YtDlpCookies)
 	ytClient.SetJSRuntime(settings.YtDlpJSRuntime)
+	ytClient.SetImpersonate(settings.YtDlpImpersonate)
+	ytClient.SetCookiesFromBrowser(settings.YtDlpCookiesFromBrowser)
 	if strings.TrimSpace(settings.YtDlpPath) == "" && ytClient.Available() {
 		settings.YtDlpPath = ytClient.Path()
 		_ = config.SaveSettings(paths, settings)
@@ -195,15 +199,17 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 			return ytsource.NewList(ytClient, m.Key, m.Name, m.ListURL, m.Provider, m.ListLimit)
 		})
 	}
-	websource.Configure(settings.Proxy)
+	websource.Configure(proxyCfg)
 	autosource.ConfigureHandoff(settings.YtdlpHandoffEnabled())
 	mgr := rule.NewManager(config.SourceStatePath(), reg)
 	if err := mgr.SetBuiltins(builtinsources.Packages()); err != nil {
 		cleanup()
 		return nil, fmt.Errorf("加载内置解析器失败: %w", err)
 	}
-	mgr.SetProxy(settings.Proxy)
+	mgr.SetProxy(proxyCfg)
 	loadErrs := mgr.LoadAll()
+	// qise-video 已合并进 qise：旧 token/下载任务/刷新仍按源 id 查找到合并后的解析器。
+	reg.RegisterAlias("qise-video", "qise")
 
 	assets, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
@@ -214,7 +220,9 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 		func(kind, msg string) { logf("[%s] %s", kind, msg) })
 	dl.SetSettings(download.Settings{
 		Concurrent: settings.Concurrent, FFmpeg: settings.FFmpegPath, YtDlp: settings.YtDlpPath,
-		YtDlpCookies: settings.YtDlpCookies, YtDlpJSRuntime: settings.YtDlpJSRuntime, Proxy: settings.Proxy,
+		YtDlpCookies: settings.YtDlpCookies, YtDlpJSRuntime: settings.YtDlpJSRuntime,
+		YtDlpImpersonate: settings.YtDlpImpersonate, YtDlpCookiesFromBrowser: settings.YtDlpCookiesFromBrowser,
+		Proxy:      proxyCfg,
 		RetryCount: settings.RetryCount, RetryDelay: time.Duration(settings.RetryDelay) * time.Second,
 		TorrentLimitKB:      settings.TorrentLimitKB,
 		HTTPLimitKB:         settings.HTTPLimitKB,

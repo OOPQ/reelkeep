@@ -108,6 +108,9 @@ func (m *Manager) probeRange(ctx context.Context, t *Task) (total int64, etag, l
 	}
 	defer resp.Body.Close()
 	_, _ = io.CopyN(io.Discard, resp.Body, 4096)
+	if nonMediaContentType(resp.Header.Get("Content-Type")) {
+		return 0, "", "", false, errNotMedia
+	}
 	if resp.StatusCode != http.StatusPartialContent {
 		return 0, "", "", false, nil
 	}

@@ -76,6 +76,7 @@ var Labels = map[string]string{
 	"archive":     "Archive.org",
 	"web":         "网页",
 	"local":       "本地",
+	"other":       "其他",
 	"torrent":     "磁力",
 	"magnet":      "磁力",
 }

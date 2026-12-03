@@ -92,6 +92,9 @@ func IsProject(root string) bool {
 
 // Settings 对应 项目\data\config.json。
 type Settings struct {
+	// ProxyMode 是 system / none / manual；旧配置没有该字段时按 proxy 是否为空推断。
+	ProxyMode string `json:"proxyMode"`
+	// Proxy 是手动代理地址，仅 ProxyMode=manual 时生效。
 	Proxy      string `json:"proxy"`
 	Concurrent int    `json:"concurrent"`
 	FFmpegPath string `json:"ffmpegPath"`
@@ -102,10 +105,20 @@ type Settings struct {
 	// YtDlpJSRuntime 是 YouTube 等站点需要的 JS runtime：空/auto 自动查找，
 	// 也可以填 deno/bun/node，或直接填可执行文件路径。
 	YtDlpJSRuntime string `json:"ytDlpJsRuntime"`
-	RetryCount     int    `json:"retryCount"`
-	RetryDelay     int    `json:"retryDelay"`
-	TorrentLimitKB int    `json:"torrentLimitKB"`
-	HTTPLimitKB    int    `json:"httpLimitKB"`
+	// YtDlpImpersonate 是 yt-dlp --impersonate 的浏览器指纹，例如 chrome。
+	YtDlpImpersonate string `json:"ytDlpImpersonate,omitempty"`
+	// YtDlpCookiesFromBrowser 是 yt-dlp --cookies-from-browser 的浏览器名，例如 chrome。
+	YtDlpCookiesFromBrowser string `json:"ytDlpCookiesFromBrowser,omitempty"`
+	// YtDlpQuality 是 yt-dlp 默认画质上限：best/2160/1440/1080/720/480。
+	YtDlpQuality string `json:"ytDlpQuality"`
+	// YtDlpSubtitles 控制是否让 yt-dlp 下载字幕并转成 srt。
+	YtDlpSubtitles bool `json:"ytDlpSubtitles"`
+	// YtDlpSubtitleLangs 是字幕语言列表（逗号分隔），默认 zh,en。
+	YtDlpSubtitleLangs string `json:"ytDlpSubtitleLangs"`
+	RetryCount         int    `json:"retryCount"`
+	RetryDelay         int    `json:"retryDelay"`
+	TorrentLimitKB     int    `json:"torrentLimitKB"`
+	HTTPLimitKB        int    `json:"httpLimitKB"`
 	// HTTPConnections 是单个 HTTP 直链的最大并行分片连接数；1 表示单连接模式。
 	HTTPConnections int `json:"httpConnections"`
 	// PerSourceConcurrent 是同一来源同时下载的文件数。
@@ -137,9 +150,21 @@ func LoadSettings(p Paths) Settings {
 	s := Settings{Concurrent: 8, RetryCount: 4, RetryDelay: 1}
 	b, err := os.ReadFile(filepath.Join(p.DataDir, "config.json"))
 	if err != nil {
+		s.ProxyMode = "system"
 		return s
 	}
 	_ = jsonx.Unmarshal(b, &s)
+	switch strings.ToLower(strings.TrimSpace(s.ProxyMode)) {
+	case "system", "none", "manual":
+		s.ProxyMode = strings.ToLower(strings.TrimSpace(s.ProxyMode))
+	default:
+		if strings.TrimSpace(s.Proxy) != "" {
+			s.ProxyMode = "manual"
+		} else {
+			s.ProxyMode = "system"
+		}
+	}
+	s.Proxy = strings.TrimSpace(s.Proxy)
 	if s.Concurrent <= 0 {
 		s.Concurrent = 8
 	}
@@ -194,6 +219,15 @@ func LoadSettings(p Paths) Settings {
 	if s.TorrentBackend == "" {
 		s.TorrentBackend = "builtin"
 	}
+	switch strings.ToLower(strings.TrimSpace(s.YtDlpQuality)) {
+	case "2160", "1440", "1080", "720", "480":
+		s.YtDlpQuality = strings.ToLower(strings.TrimSpace(s.YtDlpQuality))
+	default:
+		s.YtDlpQuality = "best"
+	}
+	if strings.TrimSpace(s.YtDlpSubtitleLangs) == "" {
+		s.YtDlpSubtitleLangs = "zh,en"
+	}
 	return s
 }
 
@@ -204,6 +238,7 @@ func SaveSettings(p Paths, s Settings) error {
 	}
 	out := map[string]any{
 		"proxy":               s.Proxy,
+		"proxyMode":           s.ProxyMode,
 		"concurrent":          s.Concurrent,
 		"retryCount":          s.RetryCount,
 		"retryDelay":          s.RetryDelay,
@@ -220,6 +255,9 @@ func SaveSettings(p Paths, s Settings) error {
 		"uiPrefs":             s.UIPrefs,
 		"ytDlpCookies":        s.YtDlpCookies,
 		"ytDlpJsRuntime":      s.YtDlpJSRuntime,
+		"ytDlpQuality":        s.YtDlpQuality,
+		"ytDlpSubtitles":      s.YtDlpSubtitles,
+		"ytDlpSubtitleLangs":  s.YtDlpSubtitleLangs,
 		"ytDlpHandoff":        s.YtDlpHandoff,
 		"torrentBackend":      s.TorrentBackend,
 		"qbtUrl":              s.QbtURL,

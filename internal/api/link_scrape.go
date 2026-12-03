@@ -32,7 +32,7 @@ func (s *Server) pickLinkSource(raw string) (string, source.Source, bool) {
 			pathLen int
 		}
 		var candidates []candidate
-		for _, m := range s.reg.Enabled() {
+		for _, m := range s.reg.AllManifests() {
 			if m.Key == "web" || m.SiteURL == "" {
 				continue
 			}
@@ -120,9 +120,10 @@ func pathHasPrefix(path, prefix string) bool {
 }
 
 type linkTarget struct {
-	URL     string
-	Source  string
-	Scraper source.URLScraper
+	URL      string
+	Source   string
+	Src      source.Source
+	AllowWeb bool
 }
 
 func normalizeLinkURLs(single string, list []string) []string {
@@ -144,7 +145,7 @@ func normalizeLinkURLs(single string, list []string) []string {
 }
 
 // resolveLinkTargets 为每个链接单独选源，支持一次粘贴多个不同站点的链接。
-func (s *Server) resolveLinkTargets(urls []string, explicit string) ([]linkTarget, string, error) {
+func (s *Server) resolveLinkTargets(urls []string, explicit string, allowWeb bool) ([]linkTarget, string, error) {
 	targets := make([]linkTarget, 0, len(urls))
 	common := ""
 	for _, raw := range urls {
@@ -165,14 +166,16 @@ func (s *Server) resolveLinkTargets(urls []string, explicit string) ([]linkTarge
 		if !ok {
 			return nil, "", fmt.Errorf("链接 %s：未知源 %s", raw, srcKey)
 		}
-		us, ok := src.(source.URLScraper)
-		if !ok {
+		if m, found := s.reg.Manifest(srcKey); found && !m.Enabled && m.Origin == "builtin" {
+			return nil, "", fmt.Errorf("链接 %s：站点对应的内置源 %s 已停用，请在「设置 → 内置解析器」启用后再试", raw, srcKey)
+		}
+		if _, ok := src.(source.URLScraper); !ok {
 			return nil, "", fmt.Errorf("链接 %s：源 %s 不支持链接抓取", raw, srcKey)
 		}
 		if !hasCap(src.Capabilities(), "scrape") {
 			return nil, "", fmt.Errorf("链接 %s：源 %s 不支持抓取", raw, srcKey)
 		}
-		targets = append(targets, linkTarget{URL: raw, Source: srcKey, Scraper: us})
+		targets = append(targets, linkTarget{URL: raw, Source: srcKey, Src: src, AllowWeb: allowWeb})
 		switch {
 		case common == "":
 			common = srcKey
@@ -184,7 +187,7 @@ func (s *Server) resolveLinkTargets(urls []string, explicit string) ([]linkTarge
 }
 
 // runScrapeURLs 处理「链接抓取」：逐个链接抓取，最后一次性入库。
-func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []linkTarget, skipDeleted bool, picks map[string]string) {
+func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []linkTarget, skipDeleted bool) {
 	runID := time.Now().Format("20060102-150405") + "-" + sanitizeName(j.Source) + "-url"
 	j.logf("run=%s source=%s urls=%d", runID, j.Source, len(targets))
 
@@ -225,14 +228,6 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 			continue
 		}
 		okURLs = append(okURLs, target.URL)
-		// 预览里手动换过播放地址时，用用户选的那个入库。
-		if pick := strings.TrimSpace(picks[target.URL]); pick != "" {
-			for i := range got {
-				got[i].URL = pick
-				got[i].DownloadKind = downloadKindForURL(pick)
-			}
-			j.logf("使用预览里选定的播放地址: %s", pick)
-		}
 		if !usedFallback && s.srcMgr != nil {
 			s.srcMgr.RecordResult(target.Source, nil)
 		}
@@ -254,16 +249,7 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 		j.finish(err)
 		return
 	}
-	for i := range rows {
-		// yt-dlp 解析出的行保留 ytdlp 来源；只有网页兜底结果归一到 other。
-		if rows[i].Source == "other" || (rows[i].Source == "web" && j.Source == "other") {
-			rows[i].Source = "other"
-			rows[i].Site = "other"
-			if strings.HasPrefix(rows[i].Token, "web@") {
-				rows[i].Token = "other@" + strings.TrimPrefix(rows[i].Token, "web@")
-			}
-		}
-	}
+	// 保留实际解析器给出的 source/engine；不要再把所有网页兜底改写成 other。
 	staged, skipped, mergeErr := s.stageRows(rows, "url", runID, "", "", "")
 	if mergeErr != nil {
 		_ = s.st.SetLinkCandidateStatusByURLs(append(append([]string{}, okURLs...), failedURLs...), "failed")
@@ -347,8 +333,8 @@ func (s *Server) handleRefreshURL(w http.ResponseWriter, r *http.Request) {
 				errs = append(errs, tk+": "+err.Error())
 			}
 		}
-		if dr, ok := src.(source.DownloadResolver); ok {
-			spec, err := dr.Resolve(ctx, row)
+		if _, ok := src.(source.DownloadResolver); ok {
+			spec, err := s.reg.ResolveDownload(ctx, row)
 			if err != nil {
 				errs = append(errs, tk+": "+err.Error())
 			} else {

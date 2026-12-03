@@ -7,11 +7,13 @@ import (
 )
 
 type TagView struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Color string `json:"color"`
-	Count int    `json:"count,omitempty"`
-	Has   bool   `json:"has,omitempty"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Color     string `json:"color"`
+	Count     int    `json:"count,omitempty"`
+	Has       bool   `json:"has,omitempty"`
+	CreatedAt string `json:"createdAt,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
 func (s *Server) handleTags(w http.ResponseWriter, r *http.Request) {
@@ -29,14 +31,14 @@ func (s *Server) handleTags(w http.ResponseWriter, r *http.Request) {
 		}
 		items := make([]TagView, 0, len(list))
 		for _, c := range list {
-			items = append(items, TagView{ID: c.ID, Name: c.Name, Color: c.Color, Has: has[c.ID]})
+			items = append(items, TagView{ID: c.ID, Name: c.Name, Color: c.Color, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Has: has[c.ID]})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 		return
 	}
 	items := make([]TagView, 0, len(list))
 	for _, c := range list {
-		items = append(items, TagView{ID: c.ID, Name: c.Name, Color: c.Color, Count: c.Count})
+		items = append(items, TagView{ID: c.ID, Name: c.Name, Color: c.Color, Count: c.Count, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }

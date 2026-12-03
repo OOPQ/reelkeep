@@ -34,31 +34,54 @@ func (f *YtDlpFetcher) Fetch(ctx context.Context, chart model.RankChart, req Req
 	}
 	infos, err := f.client.List(ctx, raw, limit)
 	if err != nil {
-		return nil, err
+		if ytdlp.IsLegacyOpenLoad(err.Error()) {
+			// 某些“榜单”实际只是单个播放页；List 走不通时再按单条解析试一次。
+			if info, xerr := f.client.Extract(ctx, raw); xerr == nil {
+				infos = []ytdlp.Info{info}
+				err = nil
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	out := make([]model.RankEntry, 0, len(infos))
 	for i, info := range infos {
-		native := strings.TrimSpace(info.ID)
-		page := strings.TrimSpace(info.WebpageURL)
-		if native == "" || page == "" {
-			continue
+		if entry, ok := rankEntryFromInfo(chart, info, i+1); ok {
+			out = append(out, entry)
 		}
-		provider := resolveEntryProvider(chart.Provider, info)
-		cover := pickThumbnail(info, provider, native)
-		extra, _ := json.Marshal(map[string]any{
-			"duration": info.Duration, "thumbnail": cover, "thumbnails": info.Thumbnails,
-			"uploader": info.Uploader, "views": info.ViewCount,
-			"extractor": info.ExtractorKey,
-		})
-		out = append(out, model.RankEntry{
-			Rank: i + 1, Token: identity.Token(provider, native), UID: identity.UID(provider, native),
-			Title: info.Title, PageURL: page, CoverURL: cover, Extra: string(extra),
-		})
+	}
+	if len(out) == 0 {
+		// 有些“榜单”实际只是一个播放页；List 返回空时再按单条解析一次。
+		if info, xerr := f.client.Extract(ctx, raw); xerr == nil {
+			if entry, ok := rankEntryFromInfo(chart, info, 1); ok {
+				out = append(out, entry)
+			}
+		}
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("列表没有条目: %s", chart.ID)
 	}
 	return out, nil
+}
+
+func rankEntryFromInfo(chart model.RankChart, info ytdlp.Info, rank int) (model.RankEntry, bool) {
+	native := strings.TrimSpace(info.ID)
+	page := strings.TrimSpace(info.WebpageURL)
+	if native == "" || page == "" {
+		return model.RankEntry{}, false
+	}
+	provider := resolveEntryProvider(chart.Provider, info)
+	cover := pickThumbnail(info, provider, native)
+	extra, _ := json.Marshal(map[string]any{
+		"duration": info.Duration, "thumbnail": cover, "thumbnails": info.Thumbnails,
+		"uploader": info.Uploader, "views": info.ViewCount,
+		"extractor": info.ExtractorKey,
+	})
+	return model.RankEntry{
+		Rank: rank, Token: identity.Token(provider, native), UID: identity.UID(provider, native),
+		Title: info.Title, PageURL: page, CoverURL: cover, Extra: string(extra),
+	}, true
 }
 
 // resolveEntryProvider：自定义 yt-dlp 榜单通常 provider=ytdlp，只是引擎名，

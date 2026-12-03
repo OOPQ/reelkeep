@@ -1,0 +1,26 @@
+{
+  "cases": [
+    {
+      "rank": "latest-updates",
+      "ids": ["401", "402"],
+      "detailTitle": "Qise Fixture A",
+      "playable": "https://cdn.cdnkdjs.com/401.mp4?k=1",
+      "mode": "http",
+      "referer": "https://rfdjzz.qise100.com/",
+      "refreshOn410": true,
+      "auth": true
+    },
+    {
+      "rank": "video-all",
+      "list": "video-list.html",
+      "detail": "video-detail.html",
+      "ids": ["301", "302"],
+      "detailTitle": "QiseV Fixture A",
+      "playable": "https://cdn.cdnkdjs.com/301/index.m3u8?token=x",
+      "mode": "hls",
+      "referer": "https://rfdjzz.qise100.com/",
+      "refreshOn410": true,
+      "auth": true
+    }
+  ]
+}

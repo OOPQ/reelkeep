@@ -60,9 +60,11 @@ func (s *Server) handleDownloadAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Tokens []string `json:"tokens"`
-		Status string   `json:"status"`
-		Files  []int    `json:"files"`
+		Tokens  []string `json:"tokens"`
+		Status  string   `json:"status"`
+		Files   []int    `json:"files"`
+		Quality string   `json:"quality"`
+		Engine  string   `json:"engine"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		badJSON(w)
@@ -76,97 +78,138 @@ func (s *Server) handleDownloadAdd(w http.ResponseWriter, r *http.Request) {
 		bad(w, "一次最多加入 200 条")
 		return
 	}
+	quality := strings.ToLower(strings.TrimSpace(body.Quality))
+	if quality != "" && !source.ValidQuality(quality) {
+		badCode(w, errInvalidQuality, "画质只支持 best/2160/1440/1080/720/480")
+		return
+	}
+	rawEngine := strings.ToLower(strings.TrimSpace(body.Engine))
+	engine := source.NormalizeEngine(rawEngine)
+	if rawEngine != "" && rawEngine != "auto" && engine == "" {
+		badCode(w, errInvalidEngine, "下载引擎只支持 auto/native/ytdlp")
+		return
+	}
 
+	res := s.enqueueDownloadTokens(body.Tokens, engine, quality, body.Files)
+	if res.AuthRequired {
+		badCode(w, errSourceAuth, "该源需要登录 Cookie，yt-dlp 引擎不会注入源凭据；请使用内置下载器")
+		return
+	}
+	s.logbuf.Add("download", "加入下载队列 "+strconv.Itoa(res.Started)+" 条")
+	s.Bump(false)
+	if res.Started == 0 {
+		msg := "没有可加入队列的条目（可能已有文件或不在台账里）"
+		if len(res.Errors) > 0 {
+			msg = strings.Join(res.Errors, "; ")
+		}
+		bad(w, msg)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "started": res.Started, "skipped": res.Skipped, "errors": res.Errors,
+	})
+}
+
+type enqueueResult struct {
+	Started      int
+	Skipped      int
+	Errors       []string
+	AuthRequired bool
+}
+
+// enqueueDownloadTokens 是下载入队的唯一内部入口；HTTP handler、采集箱和榜单直接入库共用。
+func (s *Server) enqueueDownloadTokens(tokens []string, engine, quality string, files []int) enqueueResult {
+	var res enqueueResult
+	if s.dl == nil {
+		res.Errors = append(res.Errors, "下载器未启用")
+		return res
+	}
 	s.mu.RLock()
 	rows := make([]model.Row, len(s.rows))
 	copy(rows, s.rows)
 	idx := s.index
 	s.mu.RUnlock()
 
-	started, skipped := 0, 0
-	var errs []string
-	for _, tk := range body.Tokens {
+	for _, tk := range tokens {
 		tk = s.st.ResolveToken(tk)
 		row, ok := findRow(rows, tk)
 		if !ok {
-			skipped++
+			res.Skipped++
 			continue
 		}
 		if row.Status == "recycled" {
-			skipped++
+			res.Skipped++
 			continue
 		}
 		if row.URL == "" {
-			errs = append(errs, tk+": 没有播放地址")
+			res.Errors = append(res.Errors, tk+": 没有播放地址")
 			continue
 		}
 		if file, ok := resolveFileIn(rows, idx, s.paths.Content, tk); ok && file != "" {
-			skipped++ // 已经有文件
+			res.Skipped++
 			continue
 		}
-		mode := row.DownloadKind
+		spec, rerr := s.reg.ResolveDownload(context.Background(), row)
+		if rerr != nil {
+			res.Errors = append(res.Errors, tk+": "+rerr.Error())
+			continue
+		}
+		row.URL = spec.URL
+		mode := spec.Mode
 		if mode == "" {
 			mode = "http"
 		}
 		headers := row.DownloadHeaders
-		useAuth, refresh := false, false
-		src, ok := s.reg.Get(row.Source)
-		if !ok && strings.EqualFold(row.DownloadKind, "ytdlp") {
-			src, ok = s.reg.Get("ytdlp")
+		if b, err := json.Marshal(spec.Headers); err == nil {
+			headers = string(b)
 		}
-		if ok {
-			if dr, ok := src.(source.DownloadResolver); ok {
-				spec, err := dr.Resolve(context.Background(), row)
-				if err != nil {
-					errs = append(errs, tk+": "+err.Error())
-					continue
-				}
-				row.URL = spec.URL
-				mode = spec.Mode
-				useAuth = spec.UseAuth
-				refresh = spec.RefreshOn410
-				if b, err := json.Marshal(spec.Headers); err == nil {
-					headers = string(b)
-				}
+		taskEngine := row.Engine
+		switch engine {
+		case source.EngineYTDLP:
+			if m, ok := s.reg.Manifest(row.Source); ok && m.AuthType != "" {
+				res.AuthRequired = true
+				return res
 			}
-		}
-		if m, ok := s.reg.Manifest(row.Source); ok && m.AuthType != "" {
-			useAuth = true
+			page := strings.TrimSpace(row.PageURL)
+			if page == "" {
+				page = strings.TrimSpace(row.URL)
+			}
+			if page == "" {
+				res.Errors = append(res.Errors, tk+": 没有页面地址，无法交给 yt-dlp")
+				continue
+			}
+			row.URL = page
+			mode = source.ModeYTDLP
+			taskEngine = source.EngineYTDLP
+			headers = ""
+		case source.EngineNative:
+			if spec.Engine == source.EngineYTDLP {
+				res.Errors = append(res.Errors, tk+": 这个条目需要 yt-dlp 引擎（音视频合并/站点解析）")
+				continue
+			}
 		}
 		task := model.DownloadTask{
 			Token: row.Token, UID: row.UID, Source: row.Source, SourceID: row.SourceID,
-			Engine: row.Engine, Origin: row.Origin,
-			URL: row.URL, Mode: mode, Headers: headers,
-			UseAuth: useAuth, RefreshOn410: refresh,
+			Engine: taskEngine, Origin: row.Origin,
+			URL: row.URL, Mode: mode, Quality: quality, Headers: headers,
+			UseAuth: spec.UseAuth, RefreshOn410: spec.RefreshOn410,
 			State: "queued", AddedAt: time.Now().Format("2006-01-02 15:04:05"),
 		}
-		if len(body.Tokens) == 1 && len(body.Files) > 0 {
-			task.Files = body.Files
+		if len(tokens) == 1 && len(files) > 0 {
+			task.Files = files
 		}
 		added, err := s.dl.Enqueue(task)
 		if err != nil {
-			errs = append(errs, tk+": "+err.Error())
+			res.Errors = append(res.Errors, tk+": "+err.Error())
 			continue
 		}
 		if added {
-			started++
+			res.Started++
 		} else {
-			skipped++
+			res.Skipped++
 		}
 	}
-	s.logbuf.Add("download", "加入下载队列 "+strconv.Itoa(started)+" 条")
-	s.Bump(false)
-	if started == 0 {
-		msg := "没有可加入队列的条目（可能已有文件或不在台账里）"
-		if len(errs) > 0 {
-			msg = strings.Join(errs, "; ")
-		}
-		bad(w, msg)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "started": started, "skipped": skipped, "errors": errs,
-	})
+	return res
 }
 
 func (s *Server) handleDownloadPause(w http.ResponseWriter, r *http.Request) {

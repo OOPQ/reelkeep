@@ -4,6 +4,7 @@
 package rule
 
 import (
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -83,19 +84,22 @@ type Defaults struct {
 
 // List 描述列表页（HTML 或 JSON API）。
 type List struct {
-	URL       string           `json:"url"`
-	PageStart int              `json:"pageStart,omitempty"`
-	PageSize  int              `json:"pageSize,omitempty"`
-	Ranks     []source.Rank    `json:"ranks,omitempty"`
-	Item      string           `json:"item,omitempty"`
-	JSONPath  string           `json:"jsonPath,omitempty"`
-	JSONLD    string           `json:"jsonld,omitempty"`
-	Fields    map[string]Field `json:"fields"`
+	URL      string `json:"url"`
+	PageSize int    `json:"pageSize,omitempty"`
+	// IncrementalDays 是增量抓取窗口（天）；0 表示用应用默认值（3 天）。
+	IncrementalDays int              `json:"incrementalDays,omitempty"`
+	Ranks           []source.Rank    `json:"ranks,omitempty"`
+	Item            string           `json:"item,omitempty"`
+	JSONPath        string           `json:"jsonPath,omitempty"`
+	JSONLD          string           `json:"jsonld,omitempty"`
+	Fields          map[string]Field `json:"fields"`
 }
 
 // Detail 描述详情页。
 type Detail struct {
-	URL    string           `json:"url"`
+	URL string `json:"url,omitempty"`
+	// URLs 是按顺序尝试的详情页模板（与 URL 二选一）；前一个没解析到播放地址时继续下一个。
+	URLs   []string         `json:"urls,omitempty"`
 	Always bool             `json:"always,omitempty"`
 	Fields map[string]Field `json:"fields"`
 }
@@ -109,18 +113,18 @@ type Playlist struct {
 
 // Download 描述如何拿到可下载地址。
 type Download struct {
-	Kind               string               `json:"kind"`
+	// Kind: http | hls | auto。auto 按解析出的地址后缀判断（.m3u8 → hls，其余 http）。
+	Kind string `json:"kind"`
+	// Engine 决定执行引擎：空/auto 由 Kind 推导；native 强制内置下载器；ytdlp 交给 yt-dlp。
+	Engine string `json:"engine,omitempty"`
+	// Quality 是该源建议的 yt-dlp 画质上限；空表示跟随应用设置。
+	Quality string `json:"quality,omitempty"`
+	// SubtitleLangs 是该源建议下载的字幕语言；空表示不下载字幕。
+	SubtitleLangs      []string             `json:"subtitleLangs,omitempty"`
 	URL                string               `json:"url,omitempty"`
 	Headers            map[string]string    `json:"headers,omitempty"`
 	ExcludeHeaderHosts []string             `json:"excludeHeaderHosts,omitempty"`
-	Candidates         []Candidate          `json:"candidates,omitempty"`
 	OnStatus           map[string]RetryRule `json:"onStatus,omitempty"`
-}
-
-// Candidate 是候选下载页/地址（预留，v1 只实现模板形式）。
-type Candidate struct {
-	URL    string `json:"url"`
-	Prefer bool   `json:"prefer,omitempty"`
 }
 
 // RetryRule 是下载失败后的声明式修复动作。
@@ -130,18 +134,20 @@ type RetryRule struct {
 }
 
 // Field 是一个字段取值器：selector / jsonPath / jsonld / raw 四选一。
+// Alternatives 非空时按顺序尝试，取第一个非空值；此时自身不能再写取值器。
 type Field struct {
-	Selector string `json:"selector,omitempty"`
-	JSONPath string `json:"jsonPath,omitempty"`
-	JSONLD   string `json:"jsonld,omitempty"`
-	Raw      bool   `json:"raw,omitempty"`
-	Attr     string `json:"attr,omitempty"`
-	Text     bool   `json:"text,omitempty"`
-	HTML     bool   `json:"html,omitempty"`
-	Regex    string `json:"regex,omitempty"`
-	Absolute bool   `json:"absolute,omitempty"`
-	Trim     *bool  `json:"trim,omitempty"`
-	Default  string `json:"default,omitempty"`
+	Selector     string  `json:"selector,omitempty"`
+	JSONPath     string  `json:"jsonPath,omitempty"`
+	JSONLD       string  `json:"jsonld,omitempty"`
+	Raw          bool    `json:"raw,omitempty"`
+	Attr         string  `json:"attr,omitempty"`
+	Text         bool    `json:"text,omitempty"`
+	HTML         bool    `json:"html,omitempty"`
+	Regex        string  `json:"regex,omitempty"`
+	Absolute     bool    `json:"absolute,omitempty"`
+	Trim         *bool   `json:"trim,omitempty"`
+	Default      string  `json:"default,omitempty"`
+	Alternatives []Field `json:"alternatives,omitempty"`
 }
 
 // Has 判断能力。
@@ -168,21 +174,37 @@ func (p *Package) Manifest() source.Manifest {
 	if p.Auth != nil {
 		authType = p.Auth.Type
 	}
+	downloadModes := []string{}
+	if p.Has("download") && p.Download != nil {
+		kind := strings.ToLower(strings.TrimSpace(p.Download.Kind))
+		switch {
+		case strings.EqualFold(strings.TrimSpace(p.Download.Engine), "ytdlp"):
+			downloadModes = []string{source.ModeYTDLP}
+		case kind == "auto":
+			downloadModes = []string{source.ModeHTTP, source.ModeHLS}
+		case strings.EqualFold(strings.TrimSpace(p.Download.Engine), "auto"):
+			downloadModes = []string{source.NormalizeMode(kind), source.ModeYTDLP}
+		default:
+			downloadModes = []string{source.NormalizeMode(kind)}
+		}
+	}
 	return source.Manifest{
-		Key:           p.ID,
-		Name:          p.Name,
-		Enabled:       true,
-		Order:         900,
-		Origin:        "builtin",
-		AuthType:      authType,
-		Capabilities:  p.Capabilities,
-		SiteURL:       p.BaseURL,
-		PageSize:      pageSize,
-		SupportsPages: true,
-		Incremental:   false,
-		Ranks:         ranks,
-		LinkMatch:     p.LinkMatch,
-		LinkHosts:     p.LinkHosts,
+		Key:             p.ID,
+		Name:            p.Name,
+		Enabled:         true,
+		Order:           900,
+		Origin:          "builtin",
+		AuthType:        authType,
+		Capabilities:    p.Capabilities,
+		SiteURL:         p.BaseURL,
+		PageSize:        pageSize,
+		SupportsPages:   true,
+		Incremental:     false,
+		Ranks:           ranks,
+		LinkMatch:       p.LinkMatch,
+		LinkHosts:       p.LinkHosts,
+		DownloadModes:   downloadModes,
+		IncrementalDays: p.List.IncrementalDays,
 	}
 }
 
@@ -218,16 +240,66 @@ func (p *Package) DetailURL(id string) string {
 	return p.DetailURLFor(id, "")
 }
 
-// DetailURLFor 拼出详情页地址；模板可用 {pageUrl}（列表里给出的页面地址）。
+// DetailURLFor 拼出第一个详情页地址；模板可用 {pageUrl}（列表里给出的页面地址）。
 func (p *Package) DetailURLFor(id, pageURL string) string {
-	if p.Detail == nil {
+	urls, err := p.DetailURLsFor(id, pageURL)
+	if err != nil || len(urls) == 0 {
 		return ""
 	}
-	return absoluteURL(p.BaseURL, subst(p.Detail.URL, map[string]string{
+	return urls[0]
+}
+
+// DetailURLsFor 按声明顺序拼出详情页候选地址。
+//
+// URL/URLs 二选一；含 {pageUrl} 的模板在没有列表页地址时跳过，
+// 这样「先详情页、再 embed 页」的兜底在直接按 id 刷新时也不会直接失败。
+func (p *Package) DetailURLsFor(id, pageURL string) ([]string, error) {
+	if p.Detail == nil {
+		return nil, nil
+	}
+	templates := p.Detail.URLs
+	if len(templates) == 0 {
+		templates = []string{p.Detail.URL}
+	}
+	vars := map[string]string{
 		"baseUrl": p.BaseURL,
 		"id":      id,
 		"pageUrl": pageURL,
-	}))
+	}
+	out := make([]string, 0, len(templates))
+	for _, tpl := range templates {
+		tpl = strings.TrimSpace(tpl)
+		if tpl == "" {
+			continue
+		}
+		if strings.Contains(tpl, "{pageUrl}") && strings.TrimSpace(pageURL) == "" {
+			continue
+		}
+		out = append(out, absoluteURL(p.BaseURL, subst(tpl, vars)))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("源 %s 的详情页需要列表页地址（{pageUrl}），请从抓取流程调用", p.ID)
+	}
+	return out, nil
+}
+
+// downloadKindFor 决定一条播放地址的下载方式；Kind=auto 时按 .m3u8 后缀判断。
+func (p *Package) downloadKindFor(mediaURL string) string {
+	if p.Download == nil {
+		return "http"
+	}
+	kind := strings.ToLower(strings.TrimSpace(p.Download.Kind))
+	if kind != "auto" {
+		if kind == "" {
+			return "http"
+		}
+		return kind
+	}
+	lower := strings.ToLower(strings.TrimSpace(mediaURL))
+	if strings.Contains(lower, ".m3u8") {
+		return "hls"
+	}
+	return "http"
 }
 
 // absoluteURL 把相对模板解析成绝对地址（模板允许写 /list/{page}）。

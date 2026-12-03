@@ -12,14 +12,16 @@ type RowQuery struct {
 	Q      string
 	Status string
 	Source string
-	Flag   string
-	Res    string
-	MinDur int
-	Tags   []int64
-	Sort   string
-	Dir    string
-	Offset int
-	Limit  int
+	// SourceKeys 是规范化后的来源 key 集合（含合并源别名）；为空时退回 Source 精确匹配。
+	SourceKeys []string
+	Flag       string
+	Res        string
+	MinDur     int
+	Tags       []int64
+	Sort       string
+	Dir        string
+	Offset     int
+	Limit      int
 }
 
 func (q RowQuery) where() (string, []any) {
@@ -30,14 +32,15 @@ func (q RowQuery) where() (string, []any) {
 		parts = append(parts, "status = ?")
 		args = append(args, q.Status)
 	}
-	if q.Source != "" && q.Source != "all" {
-		// 「其他」是兜底分类：老「网页」条目落到 other，通用链接抓取/本地导入落到 local。
-		if q.Source == "other" {
-			parts = append(parts, "source IN ('other','local','web','')")
-		} else {
-			parts = append(parts, "source = ?")
-			args = append(args, q.Source)
+	if len(q.SourceKeys) > 0 {
+		ph := strings.TrimRight(strings.Repeat("?,", len(q.SourceKeys)), ",")
+		parts = append(parts, "LOWER(COALESCE(source,'')) IN ("+ph+")")
+		for _, key := range q.SourceKeys {
+			args = append(args, strings.ToLower(strings.TrimSpace(key)))
 		}
+	} else if q.Source != "" && q.Source != "all" {
+		parts = append(parts, "LOWER(COALESCE(source,'')) = ?")
+		args = append(args, strings.ToLower(strings.TrimSpace(q.Source)))
 	}
 	if q.Res != "" && q.Res != "all" {
 		const w = "CAST(substr(res,1,instr(res,'x')-1) AS INTEGER)"

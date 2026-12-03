@@ -34,15 +34,15 @@
         min-height: 100vh; display: grid; grid-template-columns: 216px minmax(0, 1fr);
         background: var(--boot-bg); font-family: Inter, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
       }
-      .boot aside { border-right: 1px solid var(--boot-line); padding: 18px 14px; background: var(--boot-panel); }
-      .boot-brand { display: flex; gap: 10px; align-items: center; margin-bottom: 26px; }
-      .boot-mark { width: 34px; height: 34px; border-radius: 10px; background: url("/api/logo") center/cover no-repeat; }
-      .boot-line { height: 9px; border-radius: 5px; background: color-mix(in srgb, var(--boot-dim) 18%, transparent); }
-      .boot-nav { height: 175px; border-radius: 10px; background: color-mix(in srgb, var(--boot-dim) 8%, transparent); margin-top: 18px; }
-      .boot main { padding: 26px 30px; }
-      .boot-head { height: 58px; margin-bottom: 22px; }
-      .boot-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 20px; }
-      .boot-kpi { height: 68px; border-radius: 12px; border: 1px solid var(--boot-line); background: var(--boot-panel); }
+      .boot aside { border-right: 1px solid var(--boot-line); padding: 14px 10px; background: var(--boot-panel); }
+      .boot-brand { display: flex; gap: 10px; align-items: center; margin-bottom: 22px; }
+      .boot-mark { width: 32px; height: 32px; border-radius: 9px; background: url("/api/logo") center/cover no-repeat; }
+      .boot-line { height: 8px; border-radius: 5px; background: color-mix(in srgb, var(--boot-dim) 18%, transparent); }
+      .boot-nav { height: 220px; border-radius: 9px; background: color-mix(in srgb, var(--boot-dim) 8%, transparent); margin-top: 14px; }
+      .boot main { padding: 20px 24px; }
+      .boot-head { height: 48px; margin-bottom: 18px; }
+      .boot-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 16px; }
+      .boot-kpi { height: 64px; border-radius: 9px; border: 1px solid var(--boot-line); background: var(--boot-panel); }
       .boot-table { height: 390px; border-radius: 14px; border: 1px solid var(--boot-line); background: var(--boot-panel); }
       @keyframes bootpulse { 0%,100% { opacity: .45 } 50% { opacity: .8 } }
       .boot-line, .boot-nav, .boot-kpi, .boot-table { animation: bootpulse 1.4s ease-in-out infinite; }
@@ -59,7 +59,7 @@
         </aside>
         <main>
           <div class="boot-head"><div class="boot-line" style="width:180px;height:16px;margin-bottom:10px"></div><div class="boot-line" style="width:260px"></div></div>
-          <div class="boot-kpis"><div class="boot-kpi"></div><div class="boot-kpi"></div><div class="boot-kpi"></div><div class="boot-kpi"></div><div class="boot-kpi"></div><div class="boot-kpi"></div><div class="boot-kpi"></div></div>
+          <div class="boot-kpis"><div class="boot-kpi"></div><div class="boot-kpi"></div><div class="boot-kpi"></div><div class="boot-kpi"></div></div>
           <div class="boot-table"></div>
         </main>
       </div>

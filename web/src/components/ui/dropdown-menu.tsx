@@ -10,12 +10,12 @@ export const DropdownMenuSeparator = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Separator>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Separator>
 >(({ className, ...props }, ref) => (
-  <DropdownMenuPrimitive.Separator ref={ref} className={cn('my-1 h-px bg-[color:var(--border)]', className)} {...props} />
+  <DropdownMenuPrimitive.Separator ref={ref} className={cn('my-1 h-px bg-border', className)} {...props} />
 ))
 DropdownMenuSeparator.displayName = 'DropdownMenuSeparator'
 
 const itemClass =
-  'relative flex h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-[11px] text-[color:var(--muted)] outline-none data-[highlighted]:bg-[color:var(--surface-3)] data-[highlighted]:text-[color:var(--foreground)] data-[disabled]:pointer-events-none data-[disabled]:opacity-40'
+  'relative flex h-7 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-caption text-muted outline-none data-[highlighted]:bg-surface-3 data-[highlighted]:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-40'
 
 export const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
@@ -44,7 +44,7 @@ export const DropdownMenuSubTrigger = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubTrigger>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubTrigger>
 >(({ className, children, ...props }, ref) => (
-  <DropdownMenuPrimitive.SubTrigger ref={ref} className={cn(itemClass, 'data-[state=open]:bg-[color:var(--surface-3)]', className)} {...props}>
+  <DropdownMenuPrimitive.SubTrigger ref={ref} className={cn(itemClass, 'data-[state=open]:bg-surface-3', className)} {...props}>
     {children}
     <ChevronRight className="ml-auto size-3.5" />
   </DropdownMenuPrimitive.SubTrigger>

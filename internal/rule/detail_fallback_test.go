@@ -2,65 +2,97 @@ package rule
 
 import (
 	"context"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
-	"time"
 )
 
-// 年龄确认/前端渲染类页面：直连 HTML 里没有播放地址，需要用浏览器再渲染一次。
-func TestDetailFallsBackToBrowser(t *testing.T) {
-	if os.Getenv("REELKEEP_BROWSER_TEST") == "" || findBrowser() == "" {
-		t.Skip("需要 REELKEEP_BROWSER_TEST=1 且本机有 Chrome/Edge")
-	}
-	t.Setenv("REELKEEP_BROWSER_DIR", t.TempDir())
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if r.Header.Get("Sec-Fetch-Mode") == "" {
-			fmt.Fprint(w, `<html><body><h2>年龄确认</h2><button>是</button></body></html>`)
-			return
-		}
-		fmt.Fprint(w, `<html><head><script type="application/ld+json">
-{"@context":"https://schema.org","@type":"VideoObject","name":"demo","contentUrl":"https://cdn.example.com/x.mp4"}
-</script></head><body></body></html>`)
-	}))
-	defer srv.Close()
+type fetchFunc func(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error)
 
-	p := &Package{
-		Schema: 1, ID: "agegate", Name: "AgeGate", Version: "1.0.0",
-		BaseURL: srv.URL, Capabilities: []string{"scrape", "detail", "download"},
-		Defaults: Defaults{TimeoutSec: 40},
-		List: List{URL: "/", Item: "div", Fields: map[string]Field{
-			"id": {Selector: "a", Attr: "href", Regex: `video/(\d+)\.htm`},
-		}},
-		Detail: &Detail{URL: "/video/{id}.htm", Fields: map[string]Field{
-			"title":    {JSONLD: "VideoObject.name"},
-			"playable": {JSONLD: "VideoObject.contentUrl"},
-		}},
-		Download: &Download{Kind: "http", URL: "{playable}"},
-	}
-	p.normalize()
-	f, err := NewHTTPFetcher(p, func() string { return "" })
+func (f fetchFunc) Get(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error) {
+	return f(ctx, rawURL, headers)
+}
+
+// TestDetailURLFallbackAndAutoKind 覆盖「先 view 页、再 embed 页」的详情兜底，
+// 以及 kind=auto 按 m3u8 后缀选择 HLS。
+func TestDetailURLFallbackAndAutoKind(t *testing.T) {
+	pkg, err := Parse([]byte(`{
+	  "schema": 1,
+	  "id": "fallback",
+	  "name": "Fallback",
+	  "version": "1.0.0",
+	  "baseUrl": "https://example.com",
+	  "capabilities": ["scrape", "detail", "download"],
+	  "list": {
+	    "url": "/list/{page}",
+	    "pageSize": 10,
+	    "ranks": [{"key": "latest", "label": "最新"}],
+	    "item": "a.card",
+	    "fields": {"id": {"alternatives": [
+	      {"selector": "a", "attr": "href", "regex": "/video/view/(\\d+)"}
+	    ]}}
+	  },
+	  "detail": {
+	    "urls": ["{pageUrl}", "/video/embed/{id}"],
+	    "fields": {"playable": {"alternatives": [
+	      {"raw": true, "regex": "data-src=\"(https?://[^\"]+\\.mp4[^\"]*)\""},
+	      {"raw": true, "regex": "(https?://[^\"']+\\.m3u8[^\"']*)"}
+	    ]}}
+	  },
+	  "download": {"kind": "auto", "url": "{playable}"}
+	}`))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("解析包失败: %v", err)
 	}
-	// 测试用 httptest（127.0.0.1），绕过生产环境的 SSRF 内网拦截。
-	f.client = &http.Client{Transport: &http.Transport{}}
-	defer func() {
-		f.CloseBrowser()
-		time.Sleep(800 * time.Millisecond)
-	}()
-	rs := New(p, f)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	row, err := rs.ScrapeURL(ctx, srv.URL+"/video/7.htm")
+	fetch := fetchFunc(func(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error) {
+		switch {
+		case strings.Contains(rawURL, "/video/embed/"):
+			return []byte(`<script>var u="https://cdn.example.com/v.m3u8?x=1";</script>`), nil
+		default:
+			return []byte(`<html><body>no media</body></html>`), nil
+		}
+	})
+	rs := New(pkg, fetch)
+	row, err := rs.ScrapeURL(context.Background(), "https://example.com/video/view/7")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("链接抓取失败: %v", err)
 	}
-	if !strings.Contains(row.URL, "cdn.example.com/x.mp4") {
-		t.Fatalf("没有从浏览器渲染结果里拿到播放地址: %+v", row)
+	if row.Token != "fallback@7" || row.URL != "https://cdn.example.com/v.m3u8?x=1" {
+		t.Fatalf("兜底结果不对: %+v", row)
+	}
+	if row.DownloadKind != "hls" {
+		t.Fatalf("kind=auto 应识别 m3u8，实际 %q", row.DownloadKind)
+	}
+	spec, err := rs.Resolve(context.Background(), row)
+	if err != nil {
+		t.Fatalf("Resolve 失败: %v", err)
+	}
+	if spec.Mode != "hls" {
+		t.Fatalf("Resolve mode=%q 期望 hls", spec.Mode)
+	}
+}
+
+// TestDetailURLsSkipPageURL 确认没有列表页地址时跳过 {pageUrl} 模板。
+func TestDetailURLsSkipPageURL(t *testing.T) {
+	pkg, err := Parse([]byte(`{
+	  "schema": 1, "id": "urls", "name": "URLs", "version": "1.0.0",
+	  "baseUrl": "https://example.com", "capabilities": ["scrape", "detail"],
+	  "list": {"url": "/list/{page}", "pageSize": 10,
+	    "ranks": [{"key": "latest", "label": "最新"}], "item": "a",
+	    "fields": {"id": {"selector": "a", "attr": "href"}}},
+	  "detail": {"urls": ["{pageUrl}", "/video/embed/{id}"],
+	    "fields": {"playable": {"raw": true, "regex": "(https?://[^\"']+\\.m3u8[^\"']*)"}}}
+	}`))
+	if err != nil {
+		t.Fatalf("解析包失败: %v", err)
+	}
+	urls, err := pkg.DetailURLsFor("7", "")
+	if err != nil {
+		t.Fatalf("DetailURLsFor 失败: %v", err)
+	}
+	if len(urls) != 1 || urls[0] != "https://example.com/video/embed/7" {
+		t.Fatalf("候选详情页不对: %v", urls)
+	}
+	if _, err := pkg.DetailURLsFor("7", "https://example.com/view/7"); err != nil {
+		t.Fatal(err)
 	}
 }

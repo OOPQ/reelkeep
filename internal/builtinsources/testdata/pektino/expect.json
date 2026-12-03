@@ -1,0 +1,8 @@
+{
+  "ids": ["abc", "def"],
+  "detailTitle": "Pektino Fixture A",
+  "playable": "https://video.twimg.com/abc.mp4",
+  "mode": "http",
+  "referer": "",
+  "refreshOn410": false
+}

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/OOPQ/reelkeep/internal/netproxy"
 )
 
 func TestProfileByName(t *testing.T) {
@@ -48,7 +50,7 @@ func TestRenderBrowser(t *testing.T) {
 		List:     List{URL: "/", Item: "div", Fields: map[string]Field{"title": {Selector: "div"}}},
 	}
 	p.normalize()
-	f, err := NewHTTPFetcher(p, func() string { return "" })
+	f, err := NewHTTPFetcher(p, func() netproxy.Config { return netproxy.NewConfig("none", "") })
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,6 @@ func Packages() []*rule.Package {
 		hanime1(),
 		hsex(),
 		pektino(),
-		qiseVideo(),
 		qise(),
 	}
 }
@@ -20,7 +19,6 @@ func IDs() []string {
 		"hanime1",
 		"hsex",
 		"pektino",
-		"qise-video",
 		"qise",
 	}
 }

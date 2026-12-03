@@ -32,6 +32,24 @@ func (f *fakeYt) Resolve(ctx context.Context, r model.Row) (source.DownloadSpec,
 	return source.DownloadSpec{URL: r.URL, Mode: r.DownloadKind}, nil
 }
 
+type fakeWeb struct {
+	row   model.Row
+	err   error
+	calls int
+}
+
+func (f *fakeWeb) ScrapeURL(ctx context.Context, rawURL string) (model.Row, error) {
+	f.calls++
+	if f.err != nil {
+		return model.Row{}, f.err
+	}
+	return f.row, nil
+}
+
+func (f *fakeWeb) Resolve(ctx context.Context, r model.Row) (source.DownloadSpec, error) {
+	return source.DownloadSpec{URL: r.URL, Mode: r.DownloadKind}, nil
+}
+
 func newWithFake(f *fakeYt) *Source {
 	return &Source{y: f, w: &web.Adapter{}}
 }
@@ -71,17 +89,36 @@ func TestKnownSiteYtdlpErrorDoesNotFallBack(t *testing.T) {
 	ConfigureHandoff(true)
 	defer ConfigureHandoff(true)
 	f := &fakeYt{err: errors.New("HTTP Error 412")}
+	w := &fakeWeb{}
+	s := &Source{y: f, w: w}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_, err := newWithFake(f).ScrapeURL(ctx, "https://www.youtube.com/watch?v=abc")
+	_, err := s.ScrapeURL(ctx, "https://www.youtube.com/watch?v=abc")
 	if err == nil || !strings.Contains(err.Error(), "yt-dlp:") {
 		t.Fatalf("热门站失败应直接返回 yt-dlp 的错误: %v", err)
 	}
 	if strings.Contains(err.Error(), "网页解析") {
 		t.Fatalf("热门站失败不应回退网页解析: %v", err)
 	}
-	if f.calls != 1 {
-		t.Fatalf("yt-dlp 应只被调用一次: %d", f.calls)
+	if f.calls != 1 || w.calls != 0 {
+		t.Fatalf("yt-dlp 应只被调用一次、web 不应被调用: yt=%d web=%d", f.calls, w.calls)
+	}
+}
+
+func TestKnownSiteLegacyYtdlpFallsBackToWeb(t *testing.T) {
+	ConfigureHandoff(true)
+	defer ConfigureHandoff(true)
+	f := &fakeYt{err: errors.New("ERROR: PhantomJS not found, Please download it from https://phantomjs.org/download.html")}
+	w := &fakeWeb{row: model.Row{
+		Token: "web@fallback", Source: "web", URL: "https://cdn.example.com/v.mp4", DownloadKind: "http",
+	}}
+	s := &Source{y: f, w: w}
+	row, err := s.ScrapeURL(context.Background(), "https://www.youtube.com/watch?v=abc")
+	if err != nil {
+		t.Fatalf("OpenLoad/PhantomJS 错误应自动回退 web: %v", err)
+	}
+	if row.URL != "https://cdn.example.com/v.mp4" || w.calls != 1 {
+		t.Fatalf("回退结果不对: row=%+v webCalls=%d", row, w.calls)
 	}
 }
 

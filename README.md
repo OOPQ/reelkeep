@@ -4,7 +4,7 @@
 
 **Reelkeep 是 Pektino 的 Go 重写版。** 同一套 React 前端、同一份 SQLite 数据、同一套 `/api/*` 契约；后端从 PowerShell 5.1 换成单二进制 Go，为多端（Windows / macOS / Linux，后续 Android）留出同源代码。
 
-当前状态：**P0–P6 已完成**。可以打开任意文件夹作为项目、切换最近项目、桌面新窗口/浏览器新实例、导入媒体、浏览台账、封面/缩略图、时间轴快照、播放、榜单/链接抓取、刷新地址、下载（多连接分片 / HTTP 续传 / HLS）、扫盘自动绑定、查重（可选 Czkawka CLI）；Windows 安装器、macOS dmg、Linux deb 与五平台 CI 可用，Windows 自动更新已接入，代码签名仍为 TODO。
+当前版本：**1.4.1**（2026-12-01）。P0–P6 已完成：可以打开任意文件夹作为项目、切换最近项目、桌面新窗口/浏览器新实例、导入媒体、浏览台账、封面/缩略图、时间轴快照、播放、榜单/链接抓取、刷新地址、下载（多连接分片 / HTTP 续传 / HLS）、扫盘自动绑定、查重（可选 Czkawka CLI）；Windows 安装器、macOS dmg、Linux deb 与五平台 CI 可用，Windows 自动更新已接入，代码签名仍为 TODO。
 
 ![设置：内置解析器与运行状态](docs/screenshots/settings.png)
 
@@ -92,9 +92,10 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 
 ## 内置解析器
 
-内置站点解析器（Pektino、Hsex、Qise、Qise 单视频、Hanime1）全部在 `internal/builtinsources` 里用 Go 定义，随程序编译，不写入用户目录，也不支持从外部导入 JSON 或 `.rkx`。
+内置站点解析器（Pektino、Hsex、Qise、Hanime1）全部在 `internal/builtinsources` 里用 Go 定义，随程序编译，不写入用户目录，也不支持从外部导入 JSON 或 `.rkx`。Qise 已把同站的「视频区」和「单视频」合并为一个解析器（39 个榜单，旧 `qise-video` id 仍可解析旧台账/任务）。
 
 - **设置 → 内置解析器**：查看状态、启用/禁用、测试、配置登录凭据。
+- 真实站点冒烟：`.\scripts\test-sources.ps1 -Only qise`（隔离项目与独立 `%APPDATA%`，每个榜单抓 1 条；退出码 2 表示有榜单失败）。
 - 解析器的列表/详情/下载规则由 `internal/rule` 统一执行；新增站点需要改代码并发布版本，不再有在线源索引或源包市场。
 - 旧版本留在 `%APPDATA%\Reelkeep\sources` 的源包不会被加载，也不会自动删除；确认不需要后可手动清理。
 - 旧外部源创建的榜单会在升级后自动停用，历史快照和已入库条目保留。
@@ -139,7 +140,7 @@ sudo dpkg -i reelkeep_<版本>_amd64.deb
 |---|---|---|
 | Pektino | 日/周/月/总榜 | http（twimg 不带 Referer） |
 | Hsex | 最新/最热/周/月榜 | HLS（需 ffmpeg；默认跟随系统代理） |
-| Qise / Qise 单视频 | 视频区 / 单视频 | http 签名 mp4（登录后高清/会员） |
+| Qise / 91 | 视频区 + 单视频（39 个榜单） | mp4 走 http、m3u8 走 HLS（登录后高清/会员） |
 | Hanime1 | 最新/排行/分类 | http |
 
 ### 需要登录的源
@@ -331,6 +332,7 @@ configs/sources.json    web/other 等通用链接解析器的启用/能力清单
 - 一个内核、多个壳：桌面/服务器只是启动方式不同，业务逻辑零复制
 - 前端只认统一 schema 与 `/api/*`，不写 `if (source === 'qise')`
 - 媒体流走同进程 `http.ServeContent`，支持 Range / HEAD，只监听回环并校验进程内 key
+- 外部源导入层已在 1.4.1 移除；站点解析器只来自 `internal/builtinsources`，新增站点走代码和版本发布
 
 ## 与旧版的数据契约
 
@@ -344,12 +346,14 @@ configs/sources.json    web/other 等通用链接解析器的启用/能力清单
 - 扫盘按 token / MediaUID / source_id / 直链文件名匹配；迅雷等工具存成 `ABC.mp4` 也能绑定，旧的 local 重复行会在扫描时自动合并
 - HTTP 契约冻结在 [docs/api-contract.md](docs/api-contract.md)（25 项验收 + 金标字段 + 诊断基线）
 
-## 开发
+## 开发与交接
+
+新对话/新协作者先读 [AGENTS.md](AGENTS.md)；完整约定、验证矩阵、发布流程和踩坑见 [docs/development.md](docs/development.md)。
 
 ```powershell
 go test ./...                              # 单元测试（纯 Go，CGO_ENABLED=0）
 go vet ./...
-gofmt -l .
+gofmt -l cmd internal desktop
 
 cd web; pnpm install; pnpm build           # 重新构建前端（产物在 web/dist）
 cd web; pnpm test                          # 前端单元测试
@@ -369,7 +373,7 @@ cd ..
 
 Playwright E2E 使用仓库内 `.tmp-e2e*` 隔离项目，只写入合成的 `sample.mp4`，不读取真实项目数据库、媒体或 Cookie；默认使用系统 Chrome，不额外下载浏览器。
 
-CI（`.github/workflows/ci.yml`）：Linux 跑测试；五个平台出 CLI；Windows 出桌面版 + NSIS 安装器；macOS 出 `.app/.dmg`；Linux 出 `.deb`（amd64/arm64）；配置 `WINDOWS_PFX_BASE64` 后自动签名；推 `v*` tag 自动发布 Release。
+CI（`.github/workflows/ci.yml`）：Linux 跑 Go 测试/vet 和前端构建；五个平台出 CLI；Windows 出桌面版 + NSIS 安装器；macOS 出 `.app/.dmg`；Linux 出 `.deb`（amd64/arm64）；配置 `WINDOWS_PFX_BASE64` 后自动签名；推 `v*` tag 自动发布 Release。Vitest 与 Playwright 目前是本地发布前门禁，不在 CI 中跑。
 
 ## 路线图
 

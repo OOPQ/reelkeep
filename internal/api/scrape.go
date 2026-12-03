@@ -14,20 +14,30 @@ import (
 // handleScrape 启动一次抓取任务。
 func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Source      string            `json:"source"`
-		ListSource  string            `json:"listSource"`
-		Rank        string            `json:"rank"`
-		URL         string            `json:"url"`
-		URLs        []string          `json:"urls"`
-		Picks       map[string]string `json:"picks"`
-		Pages       []int             `json:"pages"`
-		Limit       int               `json:"limit"`
-		Skip        int               `json:"skip"`
-		SkipDeleted *bool             `json:"skipDeleted"`
-		Incremental *bool             `json:"incremental"`
+		Source          string   `json:"source"`
+		ListSource      string   `json:"listSource"`
+		Rank            string   `json:"rank"`
+		URL             string   `json:"url"`
+		URLs            []string `json:"urls"`
+		AllowWeb        bool     `json:"allowWeb"`
+		Pages           []int    `json:"pages"`
+		Limit           int      `json:"limit"`
+		Skip            int      `json:"skip"`
+		DetailWorkers   int      `json:"detailWorkers"`
+		IncrementalDays int      `json:"incrementalDays"`
+		SkipDeleted     *bool    `json:"skipDeleted"`
+		Incremental     *bool    `json:"incremental"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		badJSON(w)
+		return
+	}
+	if body.DetailWorkers < 0 || body.DetailWorkers > 16 {
+		badCode(w, errInvalidWorkers, "详情并发必须在 0–16 之间")
+		return
+	}
+	if body.IncrementalDays < 0 || body.IncrementalDays > 30 {
+		badCode(w, errInvalidDays, "增量天数必须在 0–30 之间")
 		return
 	}
 	urls := normalizeLinkURLs(body.URL, body.URLs)
@@ -36,7 +46,7 @@ func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 			bad(w, "一次最多抓取 50 个链接")
 			return
 		}
-		targets, jobSource, err := s.resolveLinkTargets(urls, body.Source)
+		targets, jobSource, err := s.resolveLinkTargets(urls, body.Source, body.AllowWeb)
 		if err != nil {
 			bad(w, err.Error())
 			return
@@ -60,7 +70,7 @@ func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 		}
 		s.job = j
 		s.jobMu.Unlock()
-		go s.runScrapeURLs(ctx, j, targets, skipDeleted, body.Picks)
+		go s.runScrapeURLs(ctx, j, targets, skipDeleted)
 		s.logbuf.Add("scrape", fmt.Sprintf("开始链接抓取 %d 条", len(urls)))
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": j.info()})
 		return
@@ -104,6 +114,7 @@ func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithCancel(context.Background())
 		j := &scrapeJob{
 			Source: body.ListSource, Rank: body.Rank, Pages: pages, Limit: body.Limit, Skip: body.Skip,
+			DetailWorkers: body.DetailWorkers, IncrementalDays: body.IncrementalDays,
 			Total: body.Limit, Running: true, Started: time.Now(), Phase: "list", Cancel: cancel,
 		}
 		s.jobMu.Lock()
@@ -173,6 +184,7 @@ func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(context.Background())
 	j := &scrapeJob{
 		Source: body.Source, Rank: body.Rank, Pages: pages, Limit: body.Limit, Skip: body.Skip, Total: body.Limit,
+		DetailWorkers: body.DetailWorkers, IncrementalDays: body.IncrementalDays,
 		Running: true, Started: time.Now(), Phase: "list", Cancel: cancel,
 	}
 	s.jobMu.Lock()
@@ -198,10 +210,18 @@ func (s *Server) runScrape(ctx context.Context, j *scrapeJob, src source.Source,
 	runID := time.Now().Format("20060102-150405") + "-" + sanitizeName(j.Source) + "-" + sanitizeName(j.Rank)
 	j.logf("run=%s source=%s rank=%s pages=%v limit=%d skip=%d", runID, j.Source, j.Rank, j.Pages, j.Limit, j.Skip)
 
-	// 增量：最近 3 天抓过的条目不再请求详情页，只更新列表字段。
+	// 增量：最近 N 天抓过的条目不再请求详情页，只更新列表字段。
+	// 窗口优先用请求参数，其次是解析器声明，最后回退 3 天。
 	var known map[string]bool
 	if incremental {
-		cutoff := time.Now().AddDate(0, 0, -3).Format("2006-01-02 15:04:05")
+		days := j.IncrementalDays
+		if days <= 0 {
+			days = 3
+			if m, ok := s.reg.Manifest(j.Source); ok && m.IncrementalDays > 0 {
+				days = m.IncrementalDays
+			}
+		}
+		cutoff := time.Now().AddDate(0, 0, -days).Format("2006-01-02 15:04:05")
 		s.mu.RLock()
 		known = make(map[string]bool, len(s.rows))
 		for i := range s.rows {
@@ -211,18 +231,24 @@ func (s *Server) runScrape(ctx context.Context, j *scrapeJob, src source.Source,
 			}
 		}
 		s.mu.RUnlock()
-		j.logf("增量：%d 条最近抓过，跳过详情", len(known))
+		j.logf("增量：%d 条最近 %d 天抓过，跳过详情", len(known), days)
 	}
 
 	var rows []model.Row
+	report := &source.ScrapeReport{}
+	j.mu.Lock()
+	j.Report = report
+	j.mu.Unlock()
 	err := src.Scrape(ctx, source.ScrapeRequest{
-		Rank:        j.Rank,
-		Pages:       j.Pages,
-		Limit:       j.Limit,
-		Skip:        j.Skip,
-		PageSize:    50,
-		Incremental: incremental,
-		KnownTokens: known,
+		Rank:          j.Rank,
+		Pages:         j.Pages,
+		Limit:         j.Limit,
+		Skip:          j.Skip,
+		PageSize:      50,
+		Incremental:   incremental,
+		KnownTokens:   known,
+		DetailWorkers: j.DetailWorkers,
+		Report:        report,
 		Progress: func(phase string, done, total int) {
 			j.setPhase(phase)
 			j.progress(done, total)
@@ -234,6 +260,9 @@ func (s *Server) runScrape(ctx context.Context, j *scrapeJob, src source.Source,
 		j.mu.Unlock()
 		return nil
 	})
+	if empty := report.EmptyFields(); len(empty) > 0 {
+		j.logf("字段诊断：空字段 %v", empty)
+	}
 	if err != nil {
 		j.logf("抓取失败: %v", err)
 		s.writeScrapeDiag(runID, j, rows, "failed", err.Error(), 0, 0, 0)

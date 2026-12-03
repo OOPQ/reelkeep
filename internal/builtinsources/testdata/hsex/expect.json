@@ -1,0 +1,8 @@
+{
+  "ids": ["201", "202"],
+  "detailTitle": "Hsex Fixture A",
+  "playable": "https://cdn.hdcdn.store/201/index.m3u8",
+  "mode": "hls",
+  "referer": "https://hsex.icu/",
+  "refreshOn410": true
+}

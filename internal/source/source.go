@@ -63,6 +63,10 @@ type Manifest struct {
 	// ListURL/ListLimit 让配置里的 yt-dlp 列表源无需写代码即可注册。
 	ListURL   string `json:"listUrl,omitempty"`
 	ListLimit int    `json:"listLimit,omitempty"`
+	// DownloadModes 是该源能产出的下载方式（http/hls/ytdlp），用于 UI 与诊断。
+	DownloadModes []string `json:"downloadModes,omitempty"`
+	// IncrementalDays 是增量抓取窗口；0 表示使用应用默认值。
+	IncrementalDays int `json:"incrementalDays,omitempty"`
 }
 
 // ScrapeRequest 是一次抓取的参数（对应旧版 options）。
@@ -83,17 +87,30 @@ type ScrapeRequest struct {
 	KnownTokens map[string]bool
 	// DetailWorkers 覆盖解析器里的详情并发数（0 = 用解析器默认）。
 	DetailWorkers int
+	// Report 收集本轮诊断（可为 nil）。
+	Report *ScrapeReport
 }
 
 // DownloadSpec 是解析后的可下载地址。
 type DownloadSpec struct {
-	URL     string
-	Mode    string // http | hls
+	URL  string
+	Mode string // http | hls | ytdlp；空值按 http 处理
+	// Engine 是实际执行下载的引擎：native（默认）| ytdlp。
+	// 为空时由 Mode 推导；ytdlp 引擎使用 PageURL 重新解析，不依赖会过期的直链。
+	Engine string
+	// Quality 是 yt-dlp 画质上限（best/2160/1440/1080/720/480），空表示跟随设置。
+	Quality string
+	// Subtitles 是 yt-dlp 要下载的字幕语言；空表示关闭。
+	Subtitles []string
+	// PageURL 是页面地址，yt-dlp 引擎用它重新解析。
+	PageURL string
 	Headers map[string]string
 	// RefreshOn410 为 true 时，下载器遇到 410 应先重新解析一次源地址再重试。
 	RefreshOn410 bool
 	// UseAuth 为 true 时，下载器应带上该源保存的登录凭据（Cookie）。
 	UseAuth bool
+	// Candidates 是解析地址失败时的有序回退地址（可选，原生 HTTP/HLS 使用）。
+	Candidates []string
 }
 
 // Source 是所有源都必须实现的接口。
@@ -156,6 +173,8 @@ type Registry struct {
 	listDyn   map[string]ListSource
 	manifests []Manifest
 	extra     []Manifest
+	// aliases 把旧源 id 指到合并后的新源（只影响 Get/Manifest，不新增 UI 条目）。
+	aliases map[string]string
 }
 
 // manifestFile 是 sources.json 的原始形状；Manifest 里 Output 字段标了 "-"，
@@ -254,6 +273,7 @@ func NewRegistry(configPath string) (*Registry, error) {
 	return &Registry{
 		ctors: map[string]func() Source{}, dynamic: map[string]Source{},
 		listCtors: map[string]func() ListSource{}, listDyn: map[string]ListSource{},
+		aliases:   map[string]string{},
 		manifests: out,
 	}, nil
 }
@@ -263,6 +283,7 @@ func EmptyRegistry() *Registry {
 	return &Registry{
 		ctors: map[string]func() Source{}, dynamic: map[string]Source{},
 		listCtors: map[string]func() ListSource{}, listDyn: map[string]ListSource{},
+		aliases: map[string]string{},
 	}
 }
 
@@ -504,6 +525,16 @@ func sourceRank(key string) int {
 }
 
 // Enabled 返回已启用的源（通用源 + 内置解析器，按 order 排序）。
+// AllManifests 返回包含禁用项的清单，供链接匹配判断“站点已知但源已停用”。
+func (r *Registry) AllManifests() []Manifest {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]Manifest, 0, len(r.manifests)+len(r.extra))
+	out = append(out, r.manifests...)
+	out = append(out, r.extra...)
+	return out
+}
+
 func (r *Registry) Enabled() []Manifest {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -535,25 +566,62 @@ func (r *Registry) Enabled() []Manifest {
 	return all
 }
 
-// Get 按 id 取适配器（先构造函数，再运行时挂载）。
+// RegisterAlias 把旧源 id 指到合并后的新源；只影响查找，不影响 UI 列表。
+func (r *Registry) RegisterAlias(alias, target string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	alias = strings.ToLower(strings.TrimSpace(alias))
+	target = strings.ToLower(strings.TrimSpace(target))
+	if alias == "" || target == "" || alias == target {
+		return
+	}
+	if r.aliases == nil {
+		r.aliases = map[string]string{}
+	}
+	r.aliases[alias] = target
+}
+
+// Aliases 返回旧源 id → 新源 id 的副本；调用方可以安全修改返回值。
+func (r *Registry) Aliases() map[string]string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make(map[string]string, len(r.aliases))
+	for k, v := range r.aliases {
+		out[k] = v
+	}
+	return out
+}
+
+// Get 按 id 取适配器（先构造函数，再运行时挂载，最后旧 id 别名）。
 func (r *Registry) Get(id string) (Source, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	key := strings.ToLower(id)
+	return r.get(strings.ToLower(id), 0)
+}
+
+func (r *Registry) get(key string, depth int) (Source, bool) {
 	if ctor, ok := r.ctors[key]; ok {
 		return ctor(), true
 	}
 	if src, ok := r.dynamic[key]; ok {
 		return src, true
 	}
+	if depth < 4 {
+		if target, ok := r.aliases[key]; ok {
+			return r.get(target, depth+1)
+		}
+	}
 	return nil, false
 }
 
-// Manifest 按 id 取清单项（运行时挂载优先，其次配置清单）。
+// Manifest 按 id 取清单项（运行时挂载优先，其次配置清单，最后旧 id 别名）。
 func (r *Registry) Manifest(id string) (Manifest, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	key := strings.ToLower(id)
+	return r.manifest(strings.ToLower(id), 0)
+}
+
+func (r *Registry) manifest(key string, depth int) (Manifest, bool) {
 	for _, m := range r.extra {
 		if m.Key == key {
 			return m, true
@@ -562,6 +630,11 @@ func (r *Registry) Manifest(id string) (Manifest, bool) {
 	for _, m := range r.manifests {
 		if m.Key == key {
 			return m, true
+		}
+	}
+	if depth < 4 {
+		if target, ok := r.aliases[key]; ok {
+			return r.manifest(target, depth+1)
 		}
 	}
 	return Manifest{}, false

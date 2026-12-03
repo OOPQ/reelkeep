@@ -40,6 +40,21 @@ func TestFreshDatabaseRecordsSchemaVersion(t *testing.T) {
 			t.Fatalf("table %s missing", table)
 		}
 	}
+	// v2 必须在新建库上也补出画质列。
+	var quality int
+	if err := st.DB().QueryRow(`SELECT COUNT(*) FROM pragma_table_info('download_tasks') WHERE name='quality'`).Scan(&quality); err != nil {
+		t.Fatal(err)
+	}
+	if quality != 1 {
+		t.Fatal("download_tasks.quality 未创建")
+	}
+	var autoMode int
+	if err := st.DB().QueryRow(`SELECT COUNT(*) FROM pragma_table_info('rank_charts') WHERE name='auto_mode'`).Scan(&autoMode); err != nil {
+		t.Fatal(err)
+	}
+	if autoMode != 1 {
+		t.Fatal("rank_charts.auto_mode 未创建")
+	}
 }
 
 func TestReopenDoesNotReplayMigrations(t *testing.T) {
@@ -64,7 +79,7 @@ func TestReopenDoesNotReplayMigrations(t *testing.T) {
 	if err := st.DB().QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if rows != 1 || version != CurrentSchemaVersion() {
+	if rows != len(migrations) || version != CurrentSchemaVersion() {
 		t.Fatalf("重开后迁移记录 = %d 条 / v%d", rows, version)
 	}
 }
@@ -159,7 +174,7 @@ func TestLegacyDatabaseAddsColumnsWithoutLosingRows(t *testing.T) {
 	for _, c := range []struct{ table, column string }{
 		{"items", "uid"}, {"items", "file_added_at"}, {"items", "engine"}, {"items", "origin"},
 		{"collections", "color"}, {"collections", "cover_token"},
-		{"download_tasks", "files"}, {"download_tasks", "name"},
+		{"download_tasks", "files"}, {"download_tasks", "name"}, {"download_tasks", "quality"},
 		{"deleted_tokens", "uid"},
 	} {
 		var n int

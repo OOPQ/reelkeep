@@ -96,8 +96,8 @@ export function ColumnResizeHandle({
       <span
         className={
           active
-            ? 'h-full w-px bg-[color:var(--primary)]'
-            : 'h-1/2 w-px bg-[color:var(--border)] transition-colors hover:bg-[color:var(--primary)]'
+            ? 'h-full w-px bg-primary'
+            : 'h-1/2 w-px bg-[color:var(--border)] transition-colors hover:bg-primary'
         }
       />
     </span>

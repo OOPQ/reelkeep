@@ -50,13 +50,13 @@ func TestFieldHelpers(t *testing.T) {
 }
 
 func TestFieldSourceHelpers(t *testing.T) {
-	if got := jsonLD("VideoObject.name"); got != (rule.Field{JSONLD: "VideoObject.name"}) {
+	if got := jsonLD("VideoObject.name"); !reflect.DeepEqual(got, rule.Field{JSONLD: "VideoObject.name"}) {
 		t.Fatalf("jsonLD = %+v", got)
 	}
-	if got := jsonPath("$.data.url"); got != (rule.Field{JSONPath: "$.data.url"}) {
+	if got := jsonPath("$.data.url"); !reflect.DeepEqual(got, rule.Field{JSONPath: "$.data.url"}) {
 		t.Fatalf("jsonPath = %+v", got)
 	}
-	if got := rawRegex(`data-src="([^"]+)"`); got != (rule.Field{Raw: true, Regex: `data-src="([^"]+)"`}) {
+	if got := rawRegex(`data-src="([^"]+)"`); !reflect.DeepEqual(got, rule.Field{Raw: true, Regex: `data-src="([^"]+)"`}) {
 		t.Fatalf("rawRegex = %+v", got)
 	}
 }
@@ -85,7 +85,7 @@ func TestHeaders(t *testing.T) {
 }
 
 func TestPackagesStableOrder(t *testing.T) {
-	want := []string{"hanime1", "hsex", "pektino", "qise-video", "qise"}
+	want := []string{"hanime1", "hsex", "pektino", "qise"}
 	got := make([]string, 0, len(Packages()))
 	for _, pkg := range Packages() {
 		got = append(got, pkg.ID)

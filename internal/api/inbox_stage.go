@@ -10,6 +10,11 @@ import (
 
 // stageRows 把抓取结果写入待入库，不修改台账。
 func (s *Server) stageRows(rows []model.Row, kind, batchID, batchName, chartID, chartKey string) (staged, skipped int, err error) {
+	items, skipped, err := s.stageInboxItems(rows, kind, batchID, batchName, chartID, chartKey)
+	return len(items), skipped, err
+}
+
+func (s *Server) stageInboxItems(rows []model.Row, kind, batchID, batchName, chartID, chartKey string) (saved []model.InboxItem, skipped int, err error) {
 	if batchID == "" {
 		batchID = time.Now().Format("20060102-150405")
 	}
@@ -41,11 +46,11 @@ func (s *Server) stageRows(rows []model.Row, kind, batchID, batchName, chartID, 
 		})
 	}
 	if len(items) == 0 {
-		return 0, skipped, nil
+		return nil, skipped, nil
 	}
-	saved, err := s.st.UpsertInboxItems(items)
+	saved, err = s.st.UpsertInboxItems(items)
 	if err != nil {
-		return 0, skipped, err
+		return nil, skipped, err
 	}
 	for _, it := range saved {
 		if it.UID != "" {
@@ -56,5 +61,5 @@ func (s *Server) stageRows(rows []model.Row, kind, batchID, batchName, chartID, 
 	case s.coverWake <- struct{}{}:
 	default:
 	}
-	return len(saved), skipped, nil
+	return saved, skipped, nil
 }

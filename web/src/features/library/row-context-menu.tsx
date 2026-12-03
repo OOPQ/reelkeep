@@ -34,11 +34,12 @@ export type RowMenuActions = {
   copy: (row: Row, kind?: CopyKind) => void
   reveal: (row: Row) => void
   markDone: (row: Row) => void
-  removeFromCollection?: (row: Row) => void
+  removeFromScope?: (row: Row) => void
+  removeFromScopeLabel?: string
 }
 
 const itemClass =
-  'relative flex h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-[11px] text-[color:var(--muted)] outline-none data-[highlighted]:bg-[color:var(--surface-3)] data-[highlighted]:text-[color:var(--foreground)] data-[disabled]:pointer-events-none data-[disabled]:opacity-40'
+  'relative flex h-8 cursor-pointer select-none items-center gap-2 rounded-md px-2.5 text-caption text-muted outline-none data-[highlighted]:bg-surface-3 data-[highlighted]:text-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-40'
 
 export function RowContextMenu({
   row,
@@ -70,7 +71,7 @@ export function RowContextMenu({
             <Download className="size-3.5" /> 下载
           </ContextMenuPrimitive.Item>
           <ContextMenuPrimitive.Item className={itemClass} onSelect={() => actions.fav(row)}>
-            <Heart className={cn('size-3.5', row.fav === '1' && 'fill-current text-[color:var(--danger)]')} />
+            <Heart className={cn('size-3.5', row.fav === '1' && 'fill-current text-danger')} />
             {row.fav === '1' ? '取消收藏' : '收藏'}
           </ContextMenuPrimitive.Item>
           <ContextMenuPrimitive.Item className={itemClass} onSelect={() => actions.collection(row)}>
@@ -79,9 +80,9 @@ export function RowContextMenu({
           <ContextMenuPrimitive.Item className={itemClass} onSelect={() => actions.tag(row)}>
             <ListPlus className="size-3.5" /> 编辑标签
           </ContextMenuPrimitive.Item>
-          {actions.removeFromCollection ? (
-            <ContextMenuPrimitive.Item className={itemClass} onSelect={() => actions.removeFromCollection!(row)}>
-              <X className="size-3.5" /> 移出合集
+          {actions.removeFromScope ? (
+            <ContextMenuPrimitive.Item className={itemClass} onSelect={() => actions.removeFromScope!(row)}>
+              <X className="size-3.5" /> {actions.removeFromScopeLabel || '移出合集'}
             </ContextMenuPrimitive.Item>
           ) : null}
           <ContextMenuPrimitive.Sub>
@@ -93,7 +94,7 @@ export function RowContextMenu({
               <ContextMenuPrimitive.SubContent className="ui-popover min-w-[110px] p-1" style={{ zIndex: 46 }}>
                 {[1, 2, 3, 4, 5].map(n => (
                   <ContextMenuPrimitive.Item key={n} className={itemClass} onSelect={() => actions.rate(row, n)}>
-                    <Star className={cn('size-3.5', Number(row.rating) >= n && 'fill-current text-[color:var(--warning)]')} /> {n} 星
+                    <Star className={cn('size-3.5', Number(row.rating) >= n && 'fill-current text-warning')} /> {n} 星
                   </ContextMenuPrimitive.Item>
                 ))}
                 <ContextMenuPrimitive.Item className={itemClass} onSelect={() => actions.rate(row, 0)}>
@@ -140,7 +141,7 @@ export function RowContextMenu({
             <FolderOpen className="size-3.5" /> 定位文件
           </ContextMenuPrimitive.Item>
           <ContextMenuPrimitive.Separator className="my-1 h-px bg-[color:var(--border)]" />
-          <ContextMenuPrimitive.Item className={cn(itemClass, 'text-[color:var(--danger)]')} onSelect={() => actions.recycle(row)}>
+          <ContextMenuPrimitive.Item className={cn(itemClass, 'text-danger')} onSelect={() => actions.recycle(row)}>
             <Trash2 className="size-3.5" /> 移入回收站
           </ContextMenuPrimitive.Item>
         </ContextMenuPrimitive.Content>

@@ -8,8 +8,25 @@ export type Chart = {
   sourceId?: string
   chartKey?: string
   origin?: string
+  autoMode?: 'off' | 'inbox' | 'download'
   enabled: boolean
   favorite?: boolean
+  deleted?: boolean
+}
+
+export type ChartProbeEntry = {
+  rank: number
+  title?: string
+  token: string
+  pageUrl?: string
+  coverUrl?: string
+}
+
+export type ChartProbeResult = {
+  ok: boolean
+  entries?: ChartProbeEntry[]
+  total?: number
+  error?: string
 }
 
 export type ChartEntry = {
@@ -33,7 +50,7 @@ export type Snapshot = {
 
 export type ChartInfo = { chart: Chart; latest?: Snapshot; providers?: string[]; sourceLabel?: string; pageUrl?: string }
 
-export type LatestResponse = { ok: boolean; snapshot: Snapshot | null; total?: number }
+export type LatestResponse = { ok: boolean; snapshot: Snapshot | null; total?: number; snapshotTotal?: number }
 
 export type PlatformInfo = {
   id: string

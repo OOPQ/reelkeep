@@ -22,6 +22,24 @@ func TestLoadSettingsWithBOM(t *testing.T) {
 	if s.Proxy != "http://127.0.0.1:7890" || s.Concurrent != 4 || s.FFmpegPath != `D:\ffmpeg.exe` {
 		t.Fatalf("BOM 配置没读对: %+v", s)
 	}
+	if s.ProxyMode != "manual" {
+		t.Fatalf("旧配置有 proxy 时应推断为 manual: %+v", s)
+	}
+}
+
+func TestProxyModeRoundTrip(t *testing.T) {
+	p := ForRoot(t.TempDir())
+	if err := p.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"system", "none", "manual"} {
+		if err := SaveSettings(p, Settings{ProxyMode: mode, Proxy: "http://127.0.0.1:7890"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := LoadSettings(p); got.ProxyMode != mode {
+			t.Fatalf("proxyMode %q 未持久化: %+v", mode, got)
+		}
+	}
 }
 
 func TestSettingsYtDlpRoundTrip(t *testing.T) {

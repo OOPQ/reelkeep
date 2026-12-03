@@ -10,6 +10,7 @@ import (
 // Tags 返回全部标签及数量。
 func (s *Store) Tags() ([]model.Collection, error) {
 	rows, err := s.db.Query(`SELECT t.id, COALESCE(t.name,''), COALESCE(t.color,''),
+		COALESCE(t.created_at,''), COALESCE(t.updated_at,''),
 		(SELECT COUNT(*) FROM item_tags it WHERE it.tag_id = t.id)
 		FROM tags t ORDER BY t.id`)
 	if err != nil {
@@ -19,7 +20,7 @@ func (s *Store) Tags() ([]model.Collection, error) {
 	var out []model.Collection
 	for rows.Next() {
 		var c model.Collection
-		if err := rows.Scan(&c.ID, &c.Name, &c.Color, &c.Count); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Color, &c.CreatedAt, &c.UpdatedAt, &c.Count); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -116,11 +117,15 @@ func (s *Store) AddToTag(id int64, tokens []string) error {
 			return err
 		}
 	}
+	if _, err := tx.Exec("UPDATE tags SET updated_at = ? WHERE id = ?", now, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
 func (s *Store) RemoveFromTag(id int64, tokens []string) error {
 	tokens = s.ResolveTokens(tokens)
+	now := time.Now().Format("2006-01-02 15:04:05")
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -131,16 +136,20 @@ func (s *Store) RemoveFromTag(id int64, tokens []string) error {
 			return err
 		}
 	}
+	if _, err := tx.Exec("UPDATE tags SET updated_at = ? WHERE id = ?", now, id); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
 func (s *Store) MergeTag(source, target int64) error {
+	now := time.Now().Format("2006-01-02 15:04:05")
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO item_tags(tag_id, token, added_at)
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO item_tags(tag_id, token, item_uid, added_at)
 		SELECT ?, token, item_uid, added_at FROM item_tags WHERE tag_id = ?`, target, source); err != nil {
 		return err
 	}
@@ -148,6 +157,9 @@ func (s *Store) MergeTag(source, target int64) error {
 		return err
 	}
 	if _, err := tx.Exec("DELETE FROM tags WHERE id = ?", source); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE tags SET updated_at = ? WHERE id = ?", now, target); err != nil {
 		return err
 	}
 	return tx.Commit()

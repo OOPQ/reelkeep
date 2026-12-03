@@ -28,8 +28,10 @@ type AuditReport = {
 
 const AUDIT_LABEL: Record<string, string> = {
   done_item_without_file: '已完成但缺少文件',
-  added_inbox_missing_item: '待入库已入库但条目缺失',
-  stale_pending_inbox: '待入库停留过久',
+  added_inbox_missing_item: '采集箱已入库但条目缺失',
+  pending_inbox_has_item: '采集箱待确认但媒体库已有条目',
+  added_item_without_download: '媒体库条目没有文件也没有下载任务',
+  stale_pending_inbox: '采集箱停留过久',
   done_download_missing_item: '下载完成但条目缺失',
   stale_downloading_task: '下载任务卡住',
   orphan_item_tag: '标签关联失效',
@@ -50,14 +52,14 @@ const ISSUE_LABEL: Record<HealthIssue['issue'], string> = {
 }
 
 const ISSUE_CLASS: Record<HealthIssue['issue'], string> = {
-  missing: 'border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--danger)_8%,transparent)] text-[color:var(--danger)]',
-  unreadable: 'border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--danger)_8%,transparent)] text-[color:var(--danger)]',
-  zero: 'border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--danger)_8%,transparent)] text-[color:var(--danger)]',
-  extension: 'border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] text-[color:var(--warning)]',
-  size_mismatch: 'border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] text-[color:var(--warning)]',
-  unplayable: 'border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--danger)_8%,transparent)] text-[color:var(--danger)]',
-  broken: 'border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--danger)_8%,transparent)] text-[color:var(--danger)]',
-  bad_extension: 'border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] text-[color:var(--warning)]',
+  missing: 'tone-danger',
+  unreadable: 'tone-danger',
+  zero: 'tone-danger',
+  extension: 'tone-warning',
+  size_mismatch: 'tone-warning',
+  unplayable: 'tone-danger',
+  broken: 'tone-danger',
+  bad_extension: 'tone-warning',
 }
 
 export function HealthPage() {
@@ -179,24 +181,24 @@ export function HealthPage() {
   }
 
   return (
-    <div className="space-y-3 p-4">
-      <div className="flex flex-wrap items-start gap-3 rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3.5 py-3">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-start gap-3 rounded-card border border-border bg-surface px-3.5 py-3">
         <div className="flex min-w-0 items-start gap-2.5">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-2)] text-[color:var(--primary-2)]">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-surface-2 text-primary">
             <HeartPulse className="size-4" />
           </span>
           <div>
-            <div className="text-[12px] font-medium">媒体体检</div>
-            <div className="mt-0.5 text-[9.5px] text-[color:var(--subtle)]">
+            <div className="text-body font-medium">媒体体检</div>
+            <div className="mt-0.5 text-meta text-subtle">
               检查缺失文件、0 字节、异常扩展名、大小不一致；深度检测会调用 ffprobe 验证视频流。
             </div>
           </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 text-[9.5px] text-[color:var(--muted)]">
+          <label className="flex items-center gap-1.5 text-meta text-muted">
             <Checkbox checked={deep} onCheckedChange={v => setDeep(v === true)} /> 深度检测（慢）
           </label>
-          <label className="flex items-center gap-1.5 text-[9.5px] text-[color:var(--muted)]">
+          <label className="flex items-center gap-1.5 text-meta text-muted">
             <Checkbox checked={czkawka} onCheckedChange={v => setCzkawka(v === true)} /> Czkawka 损坏/扩展名
           </label>
           <Button size="sm" onClick={() => void scan()} disabled={busy === 'scan'}>
@@ -208,13 +210,13 @@ export function HealthPage() {
 
       <Card className="p-3">
         <div className="flex flex-wrap items-start gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-2)] text-[color:var(--primary-2)]">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-surface-2 text-primary">
             <ShieldCheck className="size-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="text-[12px] font-medium">数据维护审计</div>
-            <div className="mt-0.5 text-[9.5px] text-[color:var(--subtle)]">
-              检查待入库、下载、标签、合集、榜单和封面之间的跨表关联；不会修改数据。
+            <div className="text-body font-medium">数据维护审计</div>
+            <div className="mt-0.5 text-meta text-subtle">
+              检查采集箱、媒体库、下载任务、标签、合集、榜单和封面之间的跨表关联；不会修改数据。
             </div>
           </div>
           <Button size="sm" variant="outline" onClick={() => void runAudit()} disabled={auditBusy}>
@@ -225,25 +227,25 @@ export function HealthPage() {
         {audit ? (
           <div className="mt-3 space-y-1.5">
             {audit.issues.filter(issue => issue.count > 0).length === 0 ? (
-              <div className="flex items-center gap-2 rounded-lg border border-[color:color-mix(in_srgb,var(--success)_28%,var(--border))] bg-[color:color-mix(in_srgb,var(--success)_6%,transparent)] px-2.5 py-2 text-[10px] text-[color:var(--success)]">
+              <div className="flex items-center gap-2 rounded-lg border border-success-soft-border bg-success-soft px-2.5 py-2 text-meta text-success">
                 <ShieldCheck className="size-3.5" /> 未发现跨表关联问题 · {audit.generatedAt}
               </div>
             ) : (
               audit.issues.filter(issue => issue.count > 0).map(issue => (
-                <div key={issue.key} className="rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)]/60 px-2.5 py-2">
+                <div key={issue.key} className="rounded-lg border border-border bg-surface-2/60 px-2.5 py-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[10.5px] font-medium">{AUDIT_LABEL[issue.key] || issue.key}</span>
-                    <span className={`rounded-full border px-1.5 py-0.5 text-[8px] ${
+                    <span className="text-meta font-medium">{AUDIT_LABEL[issue.key] || issue.key}</span>
+                    <span className={`rounded-full border px-1.5 py-0.5 text-meta ${
                       issue.severity === 'error'
-                        ? 'border-[color:color-mix(in_srgb,var(--danger)_35%,var(--border))] text-[color:var(--danger)]'
-                        : 'border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] text-[color:var(--warning)]'
+                        ? 'border-danger-soft-border text-danger'
+                        : 'border-warning-soft-border text-warning'
                     }`}>
                       {issue.count} 条
                     </span>
                   </div>
-                  <div className="mt-1 text-[9px] text-[color:var(--muted)]">{issue.detail}</div>
+                  <div className="mt-1 text-meta text-muted">{issue.detail}</div>
                   {issue.samples?.length ? (
-                    <div className="mt-1 truncate font-mono text-[8.5px] text-[color:var(--subtle)]" title={issue.samples.join(', ')}>
+                    <div className="mt-1 truncate font-mono text-meta text-subtle" title={issue.samples.join(', ')}>
                       {issue.samples.join(' · ')}
                     </div>
                   ) : null}
@@ -251,15 +253,15 @@ export function HealthPage() {
               ))
             )}
             {audit.warnings?.length ? (
-              <div className="text-[9px] leading-4 text-[color:var(--warning)]">{audit.warnings.join('；')}</div>
+              <div className="text-meta leading-4 text-warning">{audit.warnings.join('；')}</div>
             ) : null}
           </div>
         ) : null}
       </Card>
 
       {report?.warnings?.length ? (
-        <div className="rounded-[var(--radius-card)] border border-[color:color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_8%,transparent)] px-3.5 py-2.5 text-[10px] leading-5 text-[color:var(--muted)]">
-          {report.warnings.map((w, i) => <div key={i} className="flex items-start gap-1.5"><CircleAlert className="mt-1 size-3 shrink-0 text-[color:var(--warning)]" />{w}</div>)}
+        <div className="rounded-card border border-warning-soft-border bg-warning-soft px-3.5 py-2.5 text-meta leading-5 text-muted">
+          {report.warnings.map((w, i) => <div key={i} className="flex items-start gap-1.5"><CircleAlert className="mt-1 size-3 shrink-0 text-warning" />{w}</div>)}
         </div>
       ) : null}
 
@@ -275,15 +277,15 @@ export function HealthPage() {
 
       {!report ? (
         <Card className="p-10 text-center">
-          <HeartPulse className="mx-auto size-7 text-[color:var(--subtle)]" />
-          <div className="mt-2 text-[12px] font-medium">还没有体检结果</div>
-          <div className="mt-1 text-[10px] leading-5 text-[color:var(--subtle)]">点击「开始体检」检查台账和实际文件是否一致。</div>
+          <HeartPulse className="mx-auto size-7 text-subtle" />
+          <div className="mt-2 text-body font-medium">还没有体检结果</div>
+          <div className="mt-1 text-meta leading-5 text-subtle">点击「开始体检」检查台账和实际文件是否一致。</div>
         </Card>
       ) : issues.length === 0 ? (
         <Card className="p-10 text-center">
-          <HeartPulse className="mx-auto size-7 text-[color:var(--success)]" />
-          <div className="mt-2 text-[12px] font-medium">{orphans.length ? '台账内文件正常' : '没有发现问题'}</div>
-          <div className="mt-1 text-[10px] text-[color:var(--subtle)]">
+          <HeartPulse className="mx-auto size-7 text-success" />
+          <div className="mt-2 text-body font-medium">{orphans.length ? '台账内文件正常' : '没有发现问题'}</div>
+          <div className="mt-1 text-meta text-subtle">
             检查了 {report.checked} 个文件{orphans.length ? `，另有 ${orphans.length} 个未入台账文件` : ''}。
           </div>
         </Card>
@@ -292,29 +294,29 @@ export function HealthPage() {
           {issues.map(issue => (
             <Card key={`${issue.token}-${issue.issue}`} className="p-3">
               <div className="flex gap-2.5">
-                <CoverImage token={issue.token} full alt={issue.title || issue.token} className="h-[58px] w-[44px] shrink-0 rounded-md" />
+                <CoverImage token={issue.token} full alt={issue.title || issue.token} fit="contain" className="h-[58px] w-[44px] shrink-0 rounded-md bg-surface-2" />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button type="button" onClick={() => openPreview(issue)} className="min-w-0 truncate text-left text-[11px] font-medium hover:text-[color:var(--primary-2)]">
+                    <button type="button" onClick={() => openPreview(issue)} className="min-w-0 truncate text-left text-caption font-medium hover:text-primary">
                       {issue.title || issue.token}
                     </button>
-                    <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[8px] ${ISSUE_CLASS[issue.issue]}`}>{ISSUE_LABEL[issue.issue]}</span>
+                    <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-meta ${ISSUE_CLASS[issue.issue]}`}>{ISSUE_LABEL[issue.issue]}</span>
                   </div>
-                  <div className="mt-0.5 truncate font-mono text-[9px] text-[color:var(--subtle)]" title={issue.filePath}>{issue.filePath || issue.fileName}</div>
-                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[9px] text-[color:var(--muted)]">
+                  <div className="mt-0.5 truncate font-mono text-meta text-subtle" title={issue.filePath}>{issue.filePath || issue.fileName}</div>
+                  <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-meta text-muted">
                     <span>{issue.detail}</span>
                     {issue.actualSize > 0 ? <span>实际 {formatBytes(issue.actualSize)}</span> : null}
                     {issue.dbSize > 0 ? <span>台账 {formatBytes(issue.dbSize)}</span> : null}
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
                     {issue.issue !== 'missing' && issue.issue !== 'unplayable' ? (
-                      <button type="button" onClick={() => openPreview(issue)} className="inline-flex items-center gap-1 text-[9px] text-[color:var(--primary-2)] hover:underline"><Eye className="size-3" /> 预览</button>
+                      <button type="button" onClick={() => openPreview(issue)} className="inline-flex items-center gap-1 text-meta text-primary hover:underline"><Eye className="size-3" /> 预览</button>
                     ) : null}
-                    <button type="button" onClick={() => void reveal(issue)} className="inline-flex items-center gap-1 text-[9px] text-[color:var(--subtle)] hover:text-[color:var(--foreground)]"><FolderOpen className="size-3" /> 定位</button>
+                    <button type="button" onClick={() => void reveal(issue)} className="inline-flex items-center gap-1 text-meta text-subtle hover:text-foreground"><FolderOpen className="size-3" /> 定位</button>
                     {issue.issue === 'size_mismatch' ? (
-                      <button type="button" onClick={() => void refresh(issue)} disabled={busy === `refresh-${issue.token}`} className="inline-flex items-center gap-1 text-[9px] text-[color:var(--primary-2)] hover:underline disabled:opacity-50"><RefreshCw className={`size-3 ${busy === `refresh-${issue.token}` ? 'animate-spin' : ''}`} /> 刷新文件信息</button>
+                      <button type="button" onClick={() => void refresh(issue)} disabled={busy === `refresh-${issue.token}`} className="inline-flex items-center gap-1 text-meta text-primary hover:underline disabled:opacity-50"><RefreshCw className={`size-3 ${busy === `refresh-${issue.token}` ? 'animate-spin' : ''}`} /> 刷新文件信息</button>
                     ) : null}
-                    <button type="button" onClick={() => void recycle(issue)} disabled={busy === `delete-${issue.token}`} className="ml-auto inline-flex items-center gap-1 text-[9px] text-[color:var(--danger)] hover:underline disabled:opacity-50"><Trash2 className="size-3" /> 移入回收站</button>
+                    <button type="button" onClick={() => void recycle(issue)} disabled={busy === `delete-${issue.token}`} className="ml-auto inline-flex items-center gap-1 text-meta text-danger hover:underline disabled:opacity-50"><Trash2 className="size-3" /> 移入回收站</button>
                   </div>
                 </div>
               </div>
@@ -327,8 +329,8 @@ export function HealthPage() {
         <Card className="p-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-medium">未入台账文件 {orphans.length} 个</div>
-              <div className="mt-0.5 text-[9px] leading-5 text-[color:var(--subtle)]">
+              <div className="text-caption font-medium">未入台账文件 {orphans.length} 个</div>
+              <div className="mt-0.5 text-meta leading-5 text-subtle">
                 这些文件在媒体目录里，但台账没有对应行；导入后可正常预览、打标签和移入回收站。
               </div>
             </div>
@@ -337,14 +339,14 @@ export function HealthPage() {
               导入全部到台账
             </Button>
           </div>
-          <div className="mt-2 max-h-[240px] overflow-auto rounded-lg border border-[color:var(--border)]">
+          <div className="mt-2 max-h-[240px] overflow-auto rounded-lg border border-border">
             {orphans.map(item => (
-              <div key={item.path} className="flex items-center gap-2 border-b border-[color:var(--border)] px-2.5 py-2 text-[9px] last:border-0">
+              <div key={item.path} className="flex items-center gap-2 border-b border-border px-2.5 py-2 text-meta last:border-0">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[10px] text-[color:var(--foreground)]" title={item.name}>{item.name}</div>
-                  <div className="mt-0.5 truncate font-mono text-[8.5px] text-[color:var(--subtle)]" title={item.path}>{item.path}</div>
+                  <div className="truncate text-meta text-foreground" title={item.name}>{item.name}</div>
+                  <div className="mt-0.5 truncate font-mono text-meta text-subtle" title={item.path}>{item.path}</div>
                 </div>
-                <span className="shrink-0 text-[color:var(--muted)]">{formatBytes(item.size)}</span>
+                <span className="shrink-0 text-muted">{formatBytes(item.size)}</span>
               </div>
             ))}
           </div>
@@ -356,9 +358,9 @@ export function HealthPage() {
 
 function Stat({ label, value, tone }: { label: string; value: number; tone?: 'success' | 'warning' | 'danger' }) {
   return (
-    <div className="rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)] px-3 py-2">
-      <div className="text-[9px] text-[color:var(--subtle)]">{label}</div>
-      <div className={`mt-0.5 text-[18px] font-semibold tabular-nums ${tone === 'success' ? 'text-[color:var(--success)]' : tone === 'warning' ? 'text-[color:var(--warning)]' : tone === 'danger' ? 'text-[color:var(--danger)]' : ''}`}>{value}</div>
+    <div className="rounded-card border border-border bg-surface px-3 py-2">
+      <div className="text-meta text-subtle">{label}</div>
+      <div className={`mt-0.5 text-title font-semibold tabular-nums ${tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : tone === 'danger' ? 'text-danger' : ''}`}>{value}</div>
     </div>
   )
 }

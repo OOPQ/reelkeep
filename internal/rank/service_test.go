@@ -96,7 +96,7 @@ func TestServiceSnapshotAndDiff(t *testing.T) {
 		t.Fatalf("diff = %+v", diff.Entries)
 	}
 
-	if ok, err := svc.Delete("fake-chart", true); err != nil || !ok {
+	if ok, err := svc.Delete("fake-chart", false); err != nil || !ok {
 		t.Fatalf("delete ok=%v err=%v", ok, err)
 	}
 	if err := svc.EnsureCharts([]model.RankChart{chart}); err != nil {

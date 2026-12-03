@@ -134,7 +134,7 @@ func (s *Server) handleCollectionsWrite(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case "merge":
 		if body.ID <= 0 || body.TargetID <= 0 || body.ID == body.TargetID {
-			bad(w, "合并标签参数不正确")
+			bad(w, "合并合集参数不正确")
 			return
 		}
 		if err := s.st.MergeCollection(body.ID, body.TargetID); err != nil {

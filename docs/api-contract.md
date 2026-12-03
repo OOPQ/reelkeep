@@ -18,13 +18,15 @@
 `GET /api/state` 顶层字段：
 
 ```
-ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, media, resume, metrics
+ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, sourceCatalog, media, resume, metrics
 ```
 
 - 首次请求（不带 `rowsRev`）返回 `rows`
 - 带 `rowsRev=<当前值>` 且台账没变时不返回 `rows`
 - 台账变化后 `rowsRev` 前进并重新返回 `rows`
 - `rows[]` 的 34 个字段见 `internal/api/testdata/row_keys.golden`
+- `settings` 增加 `ytDlpQuality/ytDlpSubtitles/ytDlpSubtitleLangs`；`download.items[]` 增加 `engine/mode/phase/quality`（只读）
+- `sourceCatalog` 是来源选择器的统一目录：`[{key,label,kind,enabled,capabilities?,ranks?,aliases?}]`。`kind` 为 `builtin | provider | internal`；`aliases` 指向合并后的 canonical key。它是只读元数据，不含各来源的台账数量；前端用 `rows` 计算去重后的数量。
 
 `GET /api/events`：SSE，`Content-Type: text/event-stream`，首包 `event: hello`。
 
@@ -56,7 +58,23 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 
 ### Schema 版本
 
-启动时按 `schema_migrations` 表顺序执行迁移；每个版本在独立事务内完成。版本 1 是当前全量 schema 的幂等基线，后续只追加新版本，不再改写版本 1。迁移失败会回滚并阻止启动，不进入半迁移状态。
+启动时按 `schema_migrations` 表顺序执行迁移；每个版本在独立事务内完成。版本 1 是全量 schema 的幂等基线，版本 2 追加 `download_tasks.quality`，版本 3 追加 `rank_charts.auto_mode`；后续只追加新版本，不再改写旧版本。迁移失败会回滚并阻止启动，不进入半迁移状态。
+
+## 源 / 下载引擎错误码
+
+除通用 `invalid_request/invalid_json` 外，源相关端点会返回以下稳定 `code`：
+
+| code | 含义 |
+|---|---|
+| `source_challenge` | 被反爬挑战页拦截 |
+| `source_blocked` | 403/429/503 风控 |
+| `source_auth_required` | 需要登录；yt-dlp 引擎不会注入源 Cookie |
+| `source_network` / `source_failed` | 网络异常 / 其他抓取失败 |
+| `invalid_quality` / `invalid_engine` | 画质或引擎枚举不合法 |
+| `invalid_detail_workers` / `invalid_incremental_days` | 抓取参数越界 |
+| `ytdlp_drm` / `ytdlp_auth` / `ytdlp_blocked` / `ytdlp_unsupported` / `ytdlp_missing` | yt-dlp 解析失败分类 |
+
+`/api/download` 的队列项新增只读字段：`engine`（native/ytdlp）、`mode`、`phase`（extracting/downloading/merging）、`quality`。
 
 ## 路由表
 
@@ -66,7 +84,9 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 |---|---|---|
 | GET | `/` | SPA 入口（含 Reelkeep 标题） |
 | GET | `/assets/*` | 前端静态资源；拒绝 `..` |
-| GET | `/api/state` | 台账 + 统计 + 设置 |
+| GET | `/api/state` | 台账 + 统计 + 设置 + 来源目录 |
+| GET | `/api/rows` | 服务端分页/筛选；`source` 接受 canonical key/别名（大小写不敏感），`unknown` 表示空来源 |
+| GET | `/api/rows/tokens` | 当前筛选下的全部 token（预览翻页） |
 | GET | `/api/tasks` | 统一任务读模型（任务中心） |
 | GET | `/api/tasks/events` | 任务 SSE（`event: tasks`） |
 | GET | `/api/events` | SSE |
@@ -94,8 +114,9 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | POST | `/api/watched` | 已看/待看 |
 | POST | `/api/delete` | 移入回收站/删除 |
 | POST | `/api/restore` | 从回收站恢复 |
-| GET/POST | `/api/collections` | 合集 |
-| POST | `/api/config` | 代理/并发（1–16）/ffmpeg/yt-dlp/cookies.txt 路径/JS runtime |
+| GET/POST | `/api/collections` | 合集；`GET` 返回 `count/coverToken/createdAt/updatedAt`，`POST` 支持 create/rename/color/merge/delete/cover/add/remove |
+| GET/POST | `/api/tags` | 标签；`GET` 返回 `count/createdAt/updatedAt`，`POST` 支持 create/rename/color/merge/delete/add/remove |
+| POST | `/api/config` | 代理（`proxyMode=system/none/manual` + `proxy`）/并发（1–16）/ffmpeg/yt-dlp/cookies.txt 路径/JS runtime/画质/字幕 |
 | POST | `/api/project/import` | 扫描 `media/` 补条目 |
 | POST | `/api/project/open` | 打开项目目录（拉起资源管理器） |
 | POST | `/api/import/local` | 外部文件夹导入 |
@@ -104,8 +125,8 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/download` | 队列快照；`download.paused` 必存在 |
-| POST | `/api/download` | 入队；全部失败时 `ok:false` |
+| GET | `/api/download` | 队列快照；`download.paused` 必存在；items 含 `engine/mode/phase/quality` |
+| POST | `/api/download` | 入队；可选 `quality`（best/2160/1440/1080/720/480）与 `engine`（auto/native/ytdlp）；全部失败时 `ok:false` |
 | POST | `/api/download/pause` | 全局/单条暂停；空闲时 `ok:true,count:0` |
 | POST | `/api/download/cancel` | 取消 |
 | POST | `/api/download/clear-done` | 清理完成 |
@@ -128,26 +149,32 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/inbox?status=&kind=&source=&q=&offset=&limit=` | 统一待入库列表 |
-| GET | `/api/inbox/summary` | 待入库状态统计 |
-| POST | `/api/inbox/apply` | 将待入库项写入台账 |
+| GET | `/api/inbox?status=&kind=&source=&q=&offset=&limit=` | 采集箱列表；条目含 `downloadState/fileState` |
+| GET | `/api/inbox/summary` | 采集箱状态统计 |
+| POST | `/api/inbox/apply` | 将采集箱项写入台账；`download=true` 时同时入下载队列 |
 | POST | `/api/inbox/status` | 恢复/忽略/标记失败 |
-| DELETE | `/api/inbox/items` | 删除待入库项 |
-| GET | `/api/sources` | 内置解析器列表摘要 |
+| DELETE | `/api/inbox/items` | 删除采集箱项 |
+| GET | `/api/sources` | 内置解析器列表摘要；每项含 `downloadModes/lastLatencyMs/healthAt/stats` |
 | GET | `/api/list-sources` | v2 列表源摘要（旧源以 legacy 形态出现） |
 | GET | `/api/providers` | Provider 引擎状态 + 列表源摘要 |
-| GET | `/api/charts` | 榜单定义 + 最近快照摘要；`pageUrl` 是给人看的榜单页面（yt-dlp/内置解析器推导，B站回退到排行榜总页） |
+| POST | `/api/sources/health` | 健康检查（GET baseUrl）；body `{id?}`，返回每源 `ok/latencyMs/checkedAt/code/error` |
+| GET | `/api/charts` | 榜单定义 + 最近快照摘要；`pageUrl` 是给人看的榜单页面（yt-dlp/内置解析器推导，B站回退到排行榜总页）；`includeDeleted=1` 时额外返回 `chart.deleted=true` 的已删除榜单 |
+| GET | `/api/charts?includeDeleted=1` | 正常榜单 + 用户删除的榜单；`chart.deleted` 标记是否在“已删除”中 |
 | GET | `/api/platforms?q=&offset=&limit=&installed=1` | 产品级全量平台目录；`installed=1` 只看已引入 |
 | POST | `/api/platforms/{id}/install` | 引入平台；chart 模式创建默认榜单，link 模式只启用链接 |
 | DELETE | `/api/platforms/{id}` | 取消平台引入标记，不删除已有榜单 |
 | GET | `/api/chart-catalog?q=` | 可枚举榜单目录，支持模糊搜索 |
 | POST | `/api/charts` | 新增自定义 Bilibili/yt-dlp/源 rank 榜单 |
+| POST | `/api/charts/test` | 添加前测试抓取：body 同创建，返回前 5 条样例；不写榜单/快照 |
 | POST | `/api/charts/{id}/fetch` | 抓取一次榜单，写入不可变快照 |
-| POST | `/api/charts/{id}/toggle` | 启用/停用榜单 |
+| POST | `/api/charts/{id}/ingest` | 将快照前 N 条或单条 token 入库；`download=true` 时同时入下载队列 |
+| POST | `/api/charts/{id}/auto` | 设置抓取后自动策略：`off/inbox/download` |
 | POST | `/api/charts/{id}/favorite` | 收藏/取消收藏榜单 |
 | POST | `/api/charts/{id}/rename` | 榜单改名 |
 | POST | `/api/charts/{id}/clear` | 清空榜单历史快照 |
-| DELETE | `/api/charts/{id}?purge=1` | 软删除榜单并清空快照 |
+| POST | `/api/charts/{id}/restore` | 从“已删除”恢复榜单；恢复后保持停用 |
+| DELETE | `/api/charts/{id}` | 软删除：移到“已删除”，保留历史快照 |
+| DELETE | `/api/charts/{id}?purge=1` | 彻底删除榜单定义、快照和条目，不可恢复 |
 | GET | `/api/charts/{id}/latest?offset=&limit=&status=` | 最近一次快照的分页条目；`status` 可筛选 `new/pending/queued/added/recycled/deleted/ignored/failed` |
 | GET | `/api/charts/{id}/snapshots` | 历史快照摘要 |
 | GET | `/api/charts/{id}/diff` | 两次快照的涨跌/新上榜/掉榜 |
@@ -155,17 +182,20 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | POST | `/api/charts/{id}/import` | `/stage` 的兼容别名（不再直接写 items） |
 | POST | `/api/charts/{id}/inbox` | 把单条榜单条目加入待入库 |
 | POST | `/api/sources/enable` | 启用/禁用内置解析器 |
-| POST | `/api/sources/test` | 抓取预览 |
-| POST | `/api/sources/test-all` | 测试内置解析器的全部榜单 |
+| POST | `/api/sources/test` | 抓取预览；失败时 `code` 为 `source_*` |
+| POST | `/api/sources/test-all` | 测试全部榜单；每条结果含 `latencyMs/code`、`resolveURL`、`contentType`、`mediaOK`、`mediaError` |
 | GET/POST | `/api/sources/auth*` | 手动 Cookie / 状态 / 测试 |
-| GET | `/api/ytdlp` | 本机 yt-dlp 是否可用、路径、版本、检测到的 JS runtime |
+| GET | `/api/ytdlp` | 本机 yt-dlp 是否可用、路径、版本、检测到的 JS runtime、`qualities`、字幕能力 |
 | POST | `/api/ytdlp/install` | 下载并校验 yt-dlp 到工具目录 |
-| POST | `/api/scrape` | 榜单抓取；`{url}` / `{urls}` 为链接抓取（批量）；`source=ytdlp` 可强制通用解析；`listSource` 走 v2 列表源 + Provider 详情 |
+| POST | `/api/scrape` | 榜单抓取；`{url}` / `{urls}` 为链接抓取（批量，自动选择内置源/yt-dlp；`allowWeb=true` 才允许网页兜底）；`source` 仅兼容显式指定；`listSource` 走 v2 列表源 + Provider 详情；可选 `detailWorkers`（1–16）、`incrementalDays`（0–30） |
+| POST | `/api/linkgrabber/preview` | 链接预览；自动解析并返回 `source/sourceLabel/engine/site` 与自动选中的播放地址，不写台账；默认不使用网页兜底 |
 | POST | `/api/refresh-url` | 重新解析播放地址（≤20 条） |
 | GET | `/api/diagnostics/scrape` | 抓取诊断列表 |
 | GET | `/api/diagnostics/scrape/file?run=&name=` | 诊断文件 |
 
-`/api/sources` 只返回随程序编译的内置解析器（`origin: "builtin"`），支持测试、启用/禁用和登录凭据；不再提供导入、导出、删除、版本回滚或在线索引端点。
+`/api/sources` 只返回随程序编译的内置解析器（`origin: "builtin"`），支持测试、启用/禁用和登录凭据；不再提供导入、导出、删除、版本回滚或在线索引端点。`qise-video` 已合并进 `qise`，旧源 id 由注册表别名解析，不会再出现在列表里。
+
+来源筛选：`/api/rows?source=<key>` 会按 `sourceCatalog.aliases` 展开（`qise` 同时匹配旧 `qise-video`），大小写不敏感；`source=other` 只匹配真正的 `other`，不再隐式包含 `local`/`web`；空来源用 `unknown` 表示。
 
 ### 查重
 
@@ -210,6 +240,9 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | `TestAPIErrorEnvelopeHasCodeAndRequestID` | 错误响应含 `code/message/retryable/requestId`，且保留 `error` |
 | `TestFreshDatabaseRecordsSchemaVersion` / `TestFailedMigrationRollsBack` | schema 版本记录与迁移事务回滚 |
 | `TestTaskProjectionAndActiveFilter` | 抓取/榜单/查重/转码/工具任务统一投影 |
+| `TestBuiltinFixtures` / `TestPektinoResolvePost` | 4 个内置源的列表/详情/resolve 离线回放（qise 覆盖视频区/单视频两套版式） |
+| `TestApplyYtDlpProgressAggregatesSplitFormats` | yt-dlp 分轨进度聚合不倒退 |
+| `TestFreshDatabaseRecordsSchemaVersion` / `TestLegacyDatabaseAddsColumnsWithoutLosingRows` | schema v2 画质列与旧库升级 |
 | `TestMaintenanceOverviewEndpoint` | 存储治理概览字段与媒体/库统计 |
 | `TestStructuredLogsAndDiagnostics` | 结构化日志过滤、诊断快照、诊断导出 |
 | `TestTaskEventsStream` | 任务 SSE 首包与 JSON 载荷 |

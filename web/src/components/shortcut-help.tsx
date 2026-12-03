@@ -2,11 +2,19 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 
 const GROUPS = [
   {
+    title: '全局',
+    items: [
+      ['Ctrl / Cmd + K', '打开命令面板'],
+      ['Ctrl / Cmd + N', '获取数据'],
+      ['?', '显示快捷键说明'],
+    ],
+  },
+  {
     title: '媒体库',
     items: [
       ['R', '连续随机抽卡'],
-      ['Ctrl / Cmd + K', '打开命令面板'],
-      ['?', '显示快捷键说明'],
+      ['/', '聚焦当前页搜索'],
+      ['Esc', '关闭弹窗 / 清空选择'],
     ],
   },
   {
@@ -20,7 +28,6 @@ const GROUPS = [
       ['M', '静音 / 取消静音'],
       ['1–5', '评分'],
       ['0', '清除评分'],
-      ['Esc', '关闭浮窗 / 返回'],
     ],
   },
 ]
@@ -30,9 +37,9 @@ export function ShortcutHelp({ open, onOpenChange }: { open: boolean; onOpenChan
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         title="快捷键"
-        description="媒体库和播放器快捷键会避开输入框"
-        className="w-[min(520px,calc(100vw-40px))]"
-        onOpenAutoFocus={e => e.preventDefault()}
+        description="输入框内不会触发全局快捷键"
+        size="md"
+        onOpenAutoFocus={event => event.preventDefault()}
       >
         <div className="grid gap-4 p-4 sm:grid-cols-2">
           {GROUPS.map(group => (
@@ -40,9 +47,11 @@ export function ShortcutHelp({ open, onOpenChange }: { open: boolean; onOpenChan
               <div className="ui-field-label mb-2">{group.title}</div>
               <div className="space-y-1.5">
                 {group.items.map(([key, label]) => (
-                  <div key={`${group.title}-${key}`} className="flex items-center justify-between gap-3 text-[10px]">
-                    <span className="text-[color:var(--muted)]">{label}</span>
-                    <kbd className="rounded border border-[color:var(--border)] bg-[color:var(--surface-2)] px-1.5 py-0.5 font-mono text-[9px] text-[color:var(--foreground)]">{key}</kbd>
+                  <div key={`${group.title}-${key}`} className="flex items-center justify-between gap-3 text-caption">
+                    <span className="text-muted">{label}</span>
+                    <kbd className="rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-meta text-foreground">
+                      {key}
+                    </kbd>
                   </div>
                 ))}
               </div>

@@ -85,6 +85,13 @@ CREATE INDEX IF NOT EXISTS idx_rank_entries_uid ON rank_entries(uid);
 			}
 		}
 	}
+	if has, err := hasColumn(q, "rank_charts", "auto_mode"); err != nil {
+		return err
+	} else if !has {
+		if _, err := q.Exec(`ALTER TABLE rank_charts ADD COLUMN auto_mode TEXT NOT NULL DEFAULT 'off'`); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -96,26 +103,63 @@ func (s *Store) SaveRankChart(c model.RankChart) error {
 	if c.Kind == "" {
 		c.Kind = "numeric"
 	}
+	if strings.TrimSpace(c.AutoMode) == "" {
+		if old, ok, err := s.GetRankChart(c.ID); err == nil && ok {
+			c.AutoMode = old.AutoMode
+		}
+	}
+	saveMode := normalizeAutoMode(c.AutoMode)
 	_, err := s.db.Exec(`INSERT INTO rank_charts
-		(id,name,provider,engine,kind,period,region,category,url_template,config,source_id,chart_key,origin,enabled,favorite,hidden,deleted,created_at,updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		(id,name,provider,engine,kind,period,region,category,url_template,config,source_id,chart_key,origin,auto_mode,enabled,favorite,hidden,deleted,created_at,updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		  name=excluded.name, provider=excluded.provider, engine=excluded.engine,
 		  kind=excluded.kind, period=excluded.period, region=excluded.region,
 		  category=excluded.category, url_template=excluded.url_template,
 		  config=excluded.config, source_id=excluded.source_id, chart_key=excluded.chart_key,
-		  origin=excluded.origin, enabled=excluded.enabled, favorite=excluded.favorite, hidden=excluded.hidden,
+		  origin=excluded.origin, auto_mode=excluded.auto_mode,
+		  enabled=excluded.enabled, favorite=excluded.favorite, hidden=excluded.hidden,
 		  deleted=excluded.deleted,
 		  updated_at=excluded.updated_at`,
 		c.ID, c.Name, c.Provider, c.Engine, c.Kind, c.Period, c.Region, c.Category,
-		c.URLTemplate, c.Config, c.SourceID, c.ChartKey, c.Origin,
+		c.URLTemplate, c.Config, c.SourceID, c.ChartKey, c.Origin, saveMode,
 		boolInt(c.Enabled), boolInt(c.Favorite), boolInt(c.Hidden), boolInt(c.Deleted), now, now)
 	return err
 }
 
+func normalizeAutoMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "inbox", "download":
+		return strings.ToLower(strings.TrimSpace(mode))
+	default:
+		return "off"
+	}
+}
+
+// SetRankChartAutoMode 更新榜单抓取后的自动处理模式。
+func (s *Store) SetRankChartAutoMode(id, mode string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE rank_charts SET auto_mode=?, updated_at=? WHERE id=?`,
+		normalizeAutoMode(mode), time.Now().Format("2006-01-02 15:04:05"), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 func (s *Store) ListRankCharts() ([]model.RankChart, error) {
-	rows, err := s.db.Query(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,source_id,chart_key,origin,enabled,favorite,hidden,deleted,created_at,updated_at
-		FROM rank_charts WHERE hidden=0 ORDER BY name, id`)
+	return s.listRankCharts(`WHERE hidden=0 ORDER BY name, id`)
+}
+
+// ListRankChartsIncludingDeleted 返回正常榜单 + 用户删除的榜单。
+// 只被 source 临时隐藏（deleted=0）的榜单仍然不返回。
+func (s *Store) ListRankChartsIncludingDeleted() ([]model.RankChart, error) {
+	return s.listRankCharts(`WHERE hidden=0 OR deleted=1 ORDER BY name, id`)
+}
+
+func (s *Store) listRankCharts(where string) ([]model.RankChart, error) {
+	rows, err := s.db.Query(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,source_id,chart_key,origin,auto_mode,enabled,favorite,hidden,deleted,created_at,updated_at
+		FROM rank_charts ` + where)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +169,7 @@ func (s *Store) ListRankCharts() ([]model.RankChart, error) {
 		var c model.RankChart
 		var enabled, favorite, hidden, deleted int
 		if err := rows.Scan(&c.ID, &c.Name, &c.Provider, &c.Engine, &c.Kind, &c.Period,
-			&c.Region, &c.Category, &c.URLTemplate, &c.Config, &c.SourceID, &c.ChartKey, &c.Origin,
+			&c.Region, &c.Category, &c.URLTemplate, &c.Config, &c.SourceID, &c.ChartKey, &c.Origin, &c.AutoMode,
 			&enabled, &favorite, &hidden, &deleted, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -141,9 +185,9 @@ func (s *Store) ListRankCharts() ([]model.RankChart, error) {
 func (s *Store) GetRankChart(id string) (model.RankChart, bool, error) {
 	var c model.RankChart
 	var enabled, favorite, hidden, deleted int
-	err := s.db.QueryRow(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,source_id,chart_key,origin,enabled,favorite,hidden,deleted,created_at,updated_at
+	err := s.db.QueryRow(`SELECT id,name,provider,engine,kind,period,region,category,url_template,config,source_id,chart_key,origin,auto_mode,enabled,favorite,hidden,deleted,created_at,updated_at
 		FROM rank_charts WHERE id=?`, id).Scan(&c.ID, &c.Name, &c.Provider, &c.Engine, &c.Kind,
-		&c.Period, &c.Region, &c.Category, &c.URLTemplate, &c.Config, &c.SourceID, &c.ChartKey, &c.Origin, &enabled, &favorite, &hidden, &deleted, &c.CreatedAt, &c.UpdatedAt)
+		&c.Period, &c.Region, &c.Category, &c.URLTemplate, &c.Config, &c.SourceID, &c.ChartKey, &c.Origin, &c.AutoMode, &enabled, &favorite, &hidden, &deleted, &c.CreatedAt, &c.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return c, false, nil
 	}
@@ -157,30 +201,55 @@ func (s *Store) GetRankChart(id string) (model.RankChart, bool, error) {
 	return c, true, nil
 }
 
-// DeleteRankChart 软删除：隐藏并停用；purge=true 时同时清空快照。
+// DeleteRankChart 软删除：从正常列表移入“已删除”，保留快照供恢复；
+// purge=true 时彻底删除榜单定义和全部快照。
 func (s *Store) DeleteRankChart(id string, purge bool) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE rank_charts SET hidden=1, enabled=0, deleted=1, updated_at=? WHERE id=?`,
-		time.Now().Format("2006-01-02 15:04:05"), id)
-	if err != nil {
-		return false, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return false, nil
-	}
+	now := time.Now().Format("2006-01-02 15:04:05")
+
 	if purge {
+		res, err := tx.Exec(`DELETE FROM rank_charts WHERE id=?`, id)
+		if err != nil {
+			return false, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return false, nil
+		}
 		if _, err := tx.Exec(`DELETE FROM rank_entries WHERE snapshot_id IN (SELECT id FROM rank_snapshots WHERE chart_id=?)`, id); err != nil {
 			return false, err
 		}
 		if _, err := tx.Exec(`DELETE FROM rank_snapshots WHERE chart_id=?`, id); err != nil {
 			return false, err
 		}
+		return true, tx.Commit()
+	}
+
+	res, err := tx.Exec(`UPDATE rank_charts
+		SET hidden=1, deleted=1, enabled=0, favorite=0, updated_at=?
+		WHERE id=? AND deleted=0`, now, id)
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, nil
 	}
 	return true, tx.Commit()
+}
+
+// RestoreRankChart 把用户删除的榜单恢复到正常列表；恢复后保持停用，避免自动抓取。
+func (s *Store) RestoreRankChart(id string) (bool, error) {
+	res, err := s.db.Exec(`UPDATE rank_charts
+		SET hidden=0, deleted=0, enabled=0, updated_at=?
+		WHERE id=? AND deleted=1`, time.Now().Format("2006-01-02 15:04:05"), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
 }
 
 // ClearRankSnapshots 只清空榜单历史，保留榜单定义。

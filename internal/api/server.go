@@ -664,6 +664,7 @@ func (s *Server) settingsPayload() map[string]any {
 	s.mu.RUnlock()
 	return map[string]any{
 		"proxy":               cfg.Proxy,
+		"proxyMode":           cfg.ProxyMode,
 		"concurrent":          cfg.Concurrent,
 		"ffmpegPath":          cfg.FFmpegPath,
 		"retryCount":          cfg.RetryCount,
@@ -695,12 +696,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/chart-catalog", s.handleChartCatalog)
 	mux.HandleFunc("GET /api/chart-catalog/discover", s.handleChartDiscover)
 	mux.HandleFunc("POST /api/charts", s.handleChartCreate)
+	mux.HandleFunc("POST /api/charts/test", s.handleChartTest)
 	mux.HandleFunc("POST /api/charts/{id}/fetch", s.handleChartFetch)
 	mux.HandleFunc("POST /api/charts/{id}/stage", s.handleChartImport)
 	mux.HandleFunc("POST /api/charts/{id}/import", s.handleChartImport)
-	mux.HandleFunc("POST /api/charts/{id}/toggle", s.handleChartToggle)
+	mux.HandleFunc("POST /api/charts/{id}/ingest", s.handleChartIngest)
 	mux.HandleFunc("POST /api/charts/{id}/favorite", s.handleChartFavorite)
+	mux.HandleFunc("POST /api/charts/{id}/auto", s.handleChartAuto)
 	mux.HandleFunc("POST /api/charts/{id}/rename", s.handleChartRename)
+	mux.HandleFunc("POST /api/charts/{id}/restore", s.handleChartRestore)
 	mux.HandleFunc("POST /api/charts/{id}/clear", s.handleChartClear)
 	mux.HandleFunc("DELETE /api/charts/{id}", s.handleChartDelete)
 	mux.HandleFunc("POST /api/charts/{id}/inbox", s.handleChartInbox)
@@ -804,6 +808,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/sources/enable", s.handleSourceEnable)
 	mux.HandleFunc("POST /api/sources/test", s.handleSourceTest)
 	mux.HandleFunc("POST /api/sources/test-all", s.handleSourceTestAll)
+	mux.HandleFunc("POST /api/sources/health", s.handleSourceHealth)
 	mux.HandleFunc("GET /api/sources/auth", s.handleSourceAuth)
 	mux.HandleFunc("POST /api/sources/auth", s.handleSourceAuthSave)
 	mux.HandleFunc("POST /api/sources/auth/clear", s.handleSourceAuthClear)

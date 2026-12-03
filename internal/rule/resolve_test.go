@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/OOPQ/reelkeep/internal/model"
 )
 
 type fakePostFetcher struct {
@@ -18,6 +20,40 @@ func (f *fakePostFetcher) Get(context.Context, string, map[string]string) ([]byt
 func (f *fakePostFetcher) Post(_ context.Context, _ string, _ map[string]string, body string) ([]byte, error) {
 	f.got = body
 	return f.body, nil
+}
+
+func TestResolveFallsBackPageURLToDirectMedia(t *testing.T) {
+	p := &Package{
+		Schema: 1, ID: "pektino", Name: "Pektino", Version: "1.0.0",
+		BaseURL: "https://pektino.com", Capabilities: []string{"scrape", "download"},
+		Resolve: &Resolve{
+			URL:       "https://pektino.com/api/media",
+			Method:    "POST",
+			Body:      `{"url":"{pageUrl}"}`,
+			OnlyHosts: []string{"x.com", "twitter.com"},
+			Fields: map[string]Field{
+				"playable": {JSONPath: "$.data.url"},
+			},
+		},
+		Download: &Download{Kind: "http", URL: "{playable}"},
+	}
+	p.normalize()
+	f := &fakePostFetcher{body: []byte(`{"data":{"url":"https://video.twimg.com/v.mp4"}}`)}
+	rs := New(p, f)
+	spec, err := rs.Resolve(context.Background(), model.Row{
+		URL:      "https://x.com/u/status/123",
+		PageURL:  "https://pektino.com/zh-CN/movie/123",
+		SourceID: "123",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.URL != "https://video.twimg.com/v.mp4" || spec.Mode != "http" {
+		t.Fatalf("spec = %+v", spec)
+	}
+	if f.got != `{"url":"https://x.com/u/status/123"}` {
+		t.Fatalf("POST body = %q", f.got)
+	}
 }
 
 func TestScrapeViaResolve(t *testing.T) {

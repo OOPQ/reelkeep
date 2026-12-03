@@ -18,7 +18,7 @@ export function IconButton({
   className,
   ...props
 }: IconButtonProps) {
-  const sizeClass = size === 'sm' ? 'size-7 rounded-lg' : size === 'lg' ? 'size-[46px] rounded-xl' : 'size-[34px]'
+  const sizeClass = size === 'sm' ? 'size-7 rounded-lg' : size === 'lg' ? 'size-9 rounded-lg' : 'size-8'
   return (
     <Tooltip content={label}>
       <Button
@@ -27,8 +27,8 @@ export function IconButton({
         size="icon"
         aria-label={label}
         className={cn(
-          'border-[color:var(--border)] bg-[linear-gradient(180deg,var(--surface-3),var(--surface-2))] text-[color:var(--muted)] hover:text-[color:var(--foreground)]',
-          tone === 'danger' && 'text-[color:var(--danger)] hover:border-[color:color-mix(in_srgb,var(--danger)_45%,var(--border))] hover:bg-[color:color-mix(in_srgb,var(--danger)_10%,var(--surface-2))]',
+          'bg-surface-2 text-muted hover:text-foreground',
+          tone === 'danger' && 'text-danger hover:border-danger-soft-border hover:bg-danger-soft',
           sizeClass,
           className,
         )}

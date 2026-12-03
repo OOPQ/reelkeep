@@ -19,6 +19,16 @@ const (
 	errTools          = "tool_install_failed"
 	errForbidden      = "forbidden"
 	errInternal       = "internal"
+
+	// 源与下载引擎的稳定错误码。
+	errInvalidQuality  = "invalid_quality"
+	errInvalidEngine   = "invalid_engine"
+	errInvalidWorkers  = "invalid_detail_workers"
+	errInvalidDays     = "invalid_incremental_days"
+	errSourceAuth      = "source_auth_required"
+	errSourceBlocked   = "source_blocked"
+	errSourceChallenge = "source_challenge"
+	errYtDlpMissing    = "ytdlp_missing"
 )
 
 // writeAPIError 是统一错误响应入口。

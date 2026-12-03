@@ -10,9 +10,9 @@ func pektino() *rule.Package {
 		Schema:       1,
 		ID:           "pektino",
 		Name:         "Pektino",
-		Version:      "1.0.2",
+		Version:      "1.1.0",
 		Author:       "reelkeep",
-		Description:  "Pektino 日榜/周榜/月榜/总榜。列表页 HTML 卡片 50 条/页；详情页读 schema.org VideoObject，直接给 mp4；video.twimg.com 不带第三方 Referer。",
+		Description:  "Pektino 日榜/周榜/月榜/总榜。列表页 HTML 卡片 50 条/页；详情页优先提取 schema.org VideoObject 和页面内 video.twimg.com mp4；video.twimg.com 不带第三方 Referer。",
 		BaseURL:      "https://pektino.com",
 		Hosts:        []string{"video.twimg.com", "pbs.twimg.com"},
 		LinkHosts:    []string{"x.com", "twitter.com"},
@@ -41,7 +41,16 @@ func pektino() *rule.Package {
 			Fields: map[string]rule.Field{
 				"cover":    jsonLD("VideoObject.thumbnailUrl"),
 				"duration": jsonLD("VideoObject.duration"),
-				"playable": jsonLD("VideoObject.contentUrl"),
+				"playable": {Alternatives: []rule.Field{
+					// 页面可能在脚本/JSON-LD 中直接给 video.twimg.com 的 mp4；优先它，
+					// 避免 contentUrl 被改成播放页或图片后误当成下载地址。
+					rawRegex(`https://video\.twimg\.com/[^"'\s<>\\]+\.mp4[^"'\s<>\\]*`),
+					jsonLD("VideoObject.contentUrl"),
+					field("video[src]", attr("src"), absolute()),
+					field("source[src]", attr("src"), absolute()),
+					field("meta[property='og:video']", attr("content"), absolute()),
+					field("meta[name='twitter:player:stream']", attr("content"), absolute()),
+				}},
 				"title":    jsonLD("VideoObject.name"),
 				"uploaded": jsonLD("VideoObject.uploadDate"),
 				"views":    jsonLD("VideoObject.interactionStatistic[0].userInteractionCount"),

@@ -21,7 +21,7 @@ func TestScrapeURLPage(t *testing.T) {
 <meta property="og:title" content="My Video">
 <meta property="og:image" content="/cover.jpg">
 <meta property="video:duration" content="125">
-</head><body><video><source src="//cdn.example.com/v.mp4"></video></body></html>`), nil
+</head><body><video poster="/cover.jpg"><source src="//cdn.example.com/v.mp4"></video></body></html>`), nil
 	}
 	a := &Adapter{}
 	row, err := a.ScrapeURL(context.Background(), "https://example.com/watch/1")
@@ -305,8 +305,11 @@ func TestPickCandidatePrefersPosterMatch(t *testing.T) {
 	if row.URL != "https://cdn.example.com/real/master.m3u8" {
 		t.Fatalf("应选 poster 与封面一致的正片，而不是广告: %q", row.URL)
 	}
-	if !strings.Contains(row.Extra, "mediaCandidates") || !strings.Contains(row.Extra, "ads.example/preroll.mp4") {
-		t.Fatalf("候选列表应带上广告地址，便于换一个: %s", row.Extra)
+	if !strings.Contains(row.Extra, "mediaCandidates") || !strings.Contains(row.Extra, "master.m3u8") {
+		t.Fatalf("候选列表应只包含可信正片: %s", row.Extra)
+	}
+	if strings.Contains(row.Extra, "ads.example/preroll.mp4") {
+		t.Fatalf("广告地址不应进入可自动选择的候选: %s", row.Extra)
 	}
 }
 

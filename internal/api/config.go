@@ -12,6 +12,8 @@ import (
 
 	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/download"
+	"github.com/OOPQ/reelkeep/internal/netproxy"
+	"github.com/OOPQ/reelkeep/internal/source"
 	autosource "github.com/OOPQ/reelkeep/internal/source/auto"
 	websource "github.com/OOPQ/reelkeep/internal/source/web"
 	"github.com/OOPQ/reelkeep/internal/ytdlp"
@@ -22,11 +24,17 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	defer s.cfgMu.Unlock()
 	var body struct {
 		Proxy               *string   `json:"proxy"`
+		ProxyMode           *string   `json:"proxyMode"`
 		Concurrent          *int      `json:"concurrent"`
 		FFmpegPath          *string   `json:"ffmpegPath"`
 		YtDlpPath           *string   `json:"ytDlpPath"`
 		YtDlpCookies        *string   `json:"ytDlpCookies"`
 		YtDlpJSRuntime      *string   `json:"ytDlpJsRuntime"`
+		YtDlpImpersonate    *string   `json:"ytDlpImpersonate"`
+		YtDlpCookiesBrowser *string   `json:"ytDlpCookiesFromBrowser"`
+		YtDlpQuality        *string   `json:"ytDlpQuality"`
+		YtDlpSubtitles      *bool     `json:"ytDlpSubtitles"`
+		YtDlpSubtitleLangs  *string   `json:"ytDlpSubtitleLangs"`
 		RetryCount          *int      `json:"retryCount"`
 		RetryDelay          *int      `json:"retryDelay"`
 		HTTPLimitKB         *int      `json:"httpLimitKB"`
@@ -54,6 +62,16 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	cfg := s.settings
 	s.mu.Unlock()
 
+	if body.ProxyMode != nil {
+		mode := strings.ToLower(strings.TrimSpace(*body.ProxyMode))
+		switch mode {
+		case "system", "none", "manual":
+			cfg.ProxyMode = mode
+		default:
+			bad(w, "代理模式只支持 system / none / manual")
+			return
+		}
+	}
 	if body.Proxy != nil {
 		p := strings.TrimSpace(*body.Proxy)
 		if p != "" {
@@ -70,6 +88,17 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		cfg.Proxy = p
+	}
+	if cfg.ProxyMode == "" {
+		if cfg.Proxy != "" {
+			cfg.ProxyMode = "manual"
+		} else {
+			cfg.ProxyMode = "system"
+		}
+	}
+	if cfg.ProxyMode == "manual" && cfg.Proxy == "" {
+		bad(w, "手动代理模式需要填写代理地址")
+		return
 	}
 	if body.Concurrent != nil {
 		if *body.Concurrent < 1 || *body.Concurrent > 16 {
@@ -124,6 +153,33 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		cfg.YtDlpJSRuntime = p
+	}
+	if body.YtDlpImpersonate != nil {
+		cfg.YtDlpImpersonate = strings.TrimSpace(*body.YtDlpImpersonate)
+	}
+	if body.YtDlpCookiesBrowser != nil {
+		cfg.YtDlpCookiesFromBrowser = strings.TrimSpace(*body.YtDlpCookiesBrowser)
+	}
+	if body.YtDlpQuality != nil {
+		q := strings.ToLower(strings.TrimSpace(*body.YtDlpQuality))
+		if q == "" {
+			q = "best"
+		}
+		if !source.ValidQuality(q) {
+			badCode(w, "invalid_quality", "画质只支持 best/2160/1440/1080/720/480")
+			return
+		}
+		cfg.YtDlpQuality = source.NormalizeQuality(q)
+	}
+	if body.YtDlpSubtitles != nil {
+		cfg.YtDlpSubtitles = *body.YtDlpSubtitles
+	}
+	if body.YtDlpSubtitleLangs != nil {
+		langs := ytdlp.SubtitleLangs(*body.YtDlpSubtitleLangs)
+		if len(langs) == 0 {
+			langs = []string{"zh", "en"}
+		}
+		cfg.YtDlpSubtitleLangs = strings.Join(langs, ",")
 	}
 	if body.YtDlpHandoff != nil {
 		v := *body.YtDlpHandoff
@@ -247,20 +303,23 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	s.settings = cfg
 	s.rev++
 	s.mu.Unlock()
+	proxyCfg := netproxy.NewConfig(cfg.ProxyMode, cfg.Proxy)
 	if s.srcMgr != nil {
-		s.srcMgr.SetProxy(cfg.Proxy)
+		s.srcMgr.SetProxy(proxyCfg)
 	}
-	websource.Configure(cfg.Proxy)
+	websource.Configure(proxyCfg)
 	if c := s.ytClient(); c != nil {
 		c.SetPath(cfg.YtDlpPath)
-		c.SetProxy(cfg.Proxy)
+		c.SetProxyConfig(proxyCfg)
 		c.SetCookies(cfg.YtDlpCookies)
 		c.SetJSRuntime(cfg.YtDlpJSRuntime)
+		c.SetImpersonate(cfg.YtDlpImpersonate)
+		c.SetCookiesFromBrowser(cfg.YtDlpCookiesFromBrowser)
 	}
 	s.applyDownloadSettings(cfg)
-	s.logbuf.Add("config", fmt.Sprintf("代理=%s 并发=%d", cfg.Proxy, cfg.Concurrent))
+	s.logbuf.Add("config", fmt.Sprintf("代理模式=%s 代理=%s 并发=%d", cfg.ProxyMode, cfg.Proxy, cfg.Concurrent))
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "proxy": cfg.Proxy, "concurrent": cfg.Concurrent,
+		"ok": true, "proxy": cfg.Proxy, "proxyMode": cfg.ProxyMode, "concurrent": cfg.Concurrent,
 	})
 }
 
@@ -277,20 +336,25 @@ func (s *Server) applyDownloadSettings(cfg config.Settings) {
 		return
 	}
 	s.dl.SetSettings(download.Settings{
-		Concurrent:          cfg.Concurrent,
-		FFmpeg:              cfg.FFmpegPath,
-		YtDlp:               cfg.YtDlpPath,
-		YtDlpCookies:        cfg.YtDlpCookies,
-		YtDlpJSRuntime:      cfg.YtDlpJSRuntime,
-		Proxy:               cfg.Proxy,
-		RetryCount:          cfg.RetryCount,
-		RetryDelay:          time.Duration(cfg.RetryDelay) * time.Second,
-		TorrentLimitKB:      cfg.TorrentLimitKB,
-		HTTPLimitKB:         cfg.HTTPLimitKB,
-		HTTPConnections:     cfg.HTTPConnections,
-		PerSourceConcurrent: cfg.PerSourceConcurrent,
-		TorrentBackend:      cfg.TorrentBackend,
-		QbtURL:              cfg.QbtURL, QbtUser: cfg.QbtUser, QbtPass: cfg.QbtPass,
+		Concurrent:              cfg.Concurrent,
+		FFmpeg:                  cfg.FFmpegPath,
+		YtDlp:                   cfg.YtDlpPath,
+		YtDlpCookies:            cfg.YtDlpCookies,
+		YtDlpJSRuntime:          cfg.YtDlpJSRuntime,
+		YtDlpImpersonate:        cfg.YtDlpImpersonate,
+		YtDlpCookiesFromBrowser: cfg.YtDlpCookiesFromBrowser,
+		YtDlpQuality:            cfg.YtDlpQuality,
+		YtDlpSubtitles:          cfg.YtDlpSubtitles,
+		YtDlpSubtitleLangs:      cfg.YtDlpSubtitleLangs,
+		Proxy:                   netproxy.NewConfig(cfg.ProxyMode, cfg.Proxy),
+		RetryCount:              cfg.RetryCount,
+		RetryDelay:              time.Duration(cfg.RetryDelay) * time.Second,
+		TorrentLimitKB:          cfg.TorrentLimitKB,
+		HTTPLimitKB:             cfg.HTTPLimitKB,
+		HTTPConnections:         cfg.HTTPConnections,
+		PerSourceConcurrent:     cfg.PerSourceConcurrent,
+		TorrentBackend:          cfg.TorrentBackend,
+		QbtURL:                  cfg.QbtURL, QbtUser: cfg.QbtUser, QbtPass: cfg.QbtPass,
 	})
 }
 

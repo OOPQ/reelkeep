@@ -7,33 +7,40 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/OOPQ/reelkeep/internal/source"
 )
 
 // scrapeJob 是一次抓取任务（同一时间只允许一个）。
 type scrapeJob struct {
-	mu          sync.Mutex
-	Source      string
-	Rank        string
-	Pages       []int
-	Limit       int
-	Skip        int
-	TargetURL   string
-	TargetURLs  []string
-	Running     bool
-	Started     time.Time
-	Finished    time.Time
-	Phase       string
-	Done        int
-	Total       int
-	Added       int
-	Updated     int
-	Staged      int
-	Skipped     int
-	Failed      int
-	AddedTokens []string
-	Err         string
-	Logs        []string
-	Cancel      context.CancelFunc
+	mu     sync.Mutex
+	Source string
+	Rank   string
+	Pages  []int
+	Limit  int
+	Skip   int
+	// DetailWorkers/IncrementalDays 是本次抓取的范围参数（0 = 用默认值）。
+	DetailWorkers   int
+	IncrementalDays int
+	TargetURL       string
+	TargetURLs      []string
+	Running         bool
+	Started         time.Time
+	Finished        time.Time
+	Phase           string
+	Done            int
+	Total           int
+	Added           int
+	Updated         int
+	Staged          int
+	Skipped         int
+	Failed          int
+	AddedTokens     []string
+	Err             string
+	Logs            []string
+	Cancel          context.CancelFunc
+	// Report 是本轮抓取的字段诊断（可为 nil）。
+	Report *source.ScrapeReport
 }
 
 func (j *scrapeJob) logf(format string, args ...any) {

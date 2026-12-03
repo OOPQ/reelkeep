@@ -36,9 +36,6 @@ func (p *Package) normalize() {
 	if p.Defaults.MaxBytes <= 0 {
 		p.Defaults.MaxBytes = 8 << 20
 	}
-	if p.List.PageStart <= 0 {
-		p.List.PageStart = 1
-	}
 	if p.List.PageSize <= 0 {
 		p.List.PageSize = 24
 	}

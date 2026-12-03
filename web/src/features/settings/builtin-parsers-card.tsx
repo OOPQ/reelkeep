@@ -11,6 +11,7 @@ import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { OverflowTags } from '@/components/ui/overflow-tags'
 import { ApiError } from '@/components/api-error'
 
 type Rank = { key: string; label: string; group?: string }
@@ -25,8 +26,12 @@ type RankTestResult = {
   coverOK?: boolean
   resolveOK?: boolean
   mode?: string
+  latencyMs?: number
+  code?: string
   error?: string
 }
+
+type SourceStats = { ok: number; blocked: number; challenge: number; failed: number }
 
 type SourceItem = {
   id: string
@@ -45,6 +50,10 @@ type SourceItem = {
   lastRunAt?: string
   lastRunOk?: boolean
   lastError?: string
+  downloadModes?: string[]
+  stats?: SourceStats
+  lastLatencyMs?: number
+  healthAt?: string
 }
 
 type PreviewRow = {
@@ -135,8 +144,25 @@ export function BuiltinParsersCard() {
     }
   }
 
-  const testAll = async (item: SourceItem) => {
-    setBusy('testall:' + item.id)
+  const health = async (item: SourceItem) => {
+    setBusy('health:' + item.id)
+    try {
+      const r = await post<{
+        ok: boolean
+        items?: { id: string; ok: boolean; latencyMs?: number; code?: string; error?: string }[]
+      }>('/api/sources/health', { id: item.id })
+      const it = r.items?.find(x => x.id === item.id)
+      if (it?.ok) toast.success(`健康检查通过：${it.latencyMs ?? 0} ms`)
+      else toast.error(it?.error || '健康检查失败')
+      await refresh()
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const testAll = async (item: SourceItem) => {    setBusy('testall:' + item.id)
     try {
       const r = await post<{
         ok: boolean
@@ -256,21 +282,18 @@ export function BuiltinParsersCard() {
     <Card className="p-4 min-[1100px]:col-span-2">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-2">
-          <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-[color:var(--border)] text-[color:var(--primary-2)]">
+          <span className="grid size-7 shrink-0 place-items-center rounded-lg border border-border text-primary">
             <Plug className="size-3.5" />
           </span>
           <div>
-            <div className="text-[11.5px] font-semibold">内置解析器</div>
-            <div className="text-[9.5px] text-[color:var(--subtle)]">
+            <div className="text-caption font-semibold">内置解析器</div>
+            <div className="text-meta text-subtle">
               随程序编译，无需安装；这里只管理启停、测试和登录凭据。
             </div>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Link to="/platforms" className="text-[9.5px] text-[color:var(--primary-2)] hover:underline">
-            平台管理 →
-          </Link>
-          <Link to="/diagnostics" className="text-[9.5px] text-[color:var(--primary-2)] hover:underline">
+          <Link to="/diagnostics" className="text-meta text-primary hover:underline">
             解析引擎 →
           </Link>
           <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={query.isFetching}>
@@ -292,11 +315,11 @@ export function BuiltinParsersCard() {
       ) : (
         <div className="mt-3 grid gap-2">
           {items.map(item => (
-            <div key={item.id} className="rounded-[9px] border border-[color:var(--border)] bg-[color:var(--surface-2)] p-3">
+            <div key={item.id} className="rounded-control border border-border bg-surface-2 p-3">
               <div className="flex flex-wrap items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[12px] font-semibold">{item.name}</span>
+                    <span className="text-body font-semibold">{item.name}</span>
                     <Badge tone="muted">{item.id}</Badge>
                     <Badge tone="muted">v{item.version}</Badge>
                     {item.enabled ? <Badge tone="ok">启用</Badge> : <Badge tone="bad">已禁用</Badge>}
@@ -310,18 +333,33 @@ export function BuiltinParsersCard() {
                     ) : null}
                   </div>
                   {item.description ? (
-                    <div className="mt-1 text-[10px] leading-relaxed text-[color:var(--muted)]">{item.description}</div>
+                    <div className="mt-1 text-meta leading-relaxed text-muted">{item.description}</div>
                   ) : null}
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {item.capabilities.map(c => (
                       <Badge key={c} tone="muted">{CAP_LABEL[c] || c}</Badge>
                     ))}
-                    {item.ranks.map(r => (
-                      <Badge key={r.key} tone="muted">{r.label}</Badge>
+                    {item.downloadModes?.map(m => (
+                      <Badge key={'dm-' + m} tone="muted">下载 {m}</Badge>
                     ))}
                   </div>
+                  {item.ranks.length ? (
+                    <div className="mt-1 flex min-w-0 items-center gap-1.5">
+                      <span className="shrink-0 text-meta text-subtle">榜单</span>
+                      <OverflowTags
+                        className="flex-1"
+                        items={item.ranks.map(r => ({ key: r.key, label: r.label }))}
+                      />
+                    </div>
+                  ) : null}
                   {item.lastError ? (
-                    <div className="mt-1 line-clamp-2 text-[9.5px] text-[color:var(--danger)]">{item.lastError}</div>
+                    <div className="mt-1 line-clamp-2 text-meta text-danger">{item.lastError}</div>
+                  ) : null}
+                  {item.healthAt ? (
+                    <div className="mt-1 text-meta text-subtle">
+                      健康：{item.lastLatencyMs ?? 0} ms · {item.healthAt}
+                      {item.stats ? ` · 请求成功 ${item.stats.ok} / 失败 ${item.stats.failed} / 拦截 ${item.stats.blocked}` : ''}
+                    </div>
                   ) : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -333,6 +371,9 @@ export function BuiltinParsersCard() {
                   />
                   <Button size="sm" variant="outline" onClick={() => void test(item)} disabled={busy !== null || !item.enabled}>
                     {busy === 'test:' + item.id ? '测试中…' : '测试'}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void health(item)} disabled={busy !== null || !item.enabled}>
+                    {busy === 'health:' + item.id ? '检查中…' : '健康检查'}
                   </Button>
                   {item.ranks.length > 1 ? (
                     <Button size="sm" variant="outline" onClick={() => void testAll(item)} disabled={busy !== null || !item.enabled}>
@@ -349,10 +390,10 @@ export function BuiltinParsersCard() {
               </div>
 
               {authFor === item.id ? (
-                <div className="mt-3 rounded-[9px] border border-[color:var(--border)] bg-[color:var(--background-2)] p-3">
+                <div className="mt-3 rounded-control border border-border bg-background-2 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-[10.5px] font-medium">
-                      <LogIn className="size-3.5 text-[color:var(--primary-2)]" />
+                    <div className="flex items-center gap-1.5 text-meta font-medium">
+                      <LogIn className="size-3.5 text-primary" />
                       登录 {item.name}
                     </div>
                     {item.loginUrl ? (
@@ -361,7 +402,7 @@ export function BuiltinParsersCard() {
                           href={item.loginUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[10px] text-[color:var(--primary-2)] underline underline-offset-2"
+                          className="inline-flex items-center gap-1 text-meta text-primary underline underline-offset-2"
                         >
                           打开登录页 <ExternalLink className="size-3" />
                         </a>
@@ -373,7 +414,7 @@ export function BuiltinParsersCard() {
                       </div>
                     ) : null}
                   </div>
-                  <div className="mt-1 text-[9.5px] leading-relaxed text-[color:var(--subtle)]">
+                  <div className="mt-1 text-meta leading-relaxed text-subtle">
                     桌面端点「应用内登录」后关闭窗口会自动读取并保存 Cookie；已保存凭据时，重新登录后点「读取 Cookie」覆盖。凭据只保存在本机，不会写进日志。
                   </div>
                   <textarea
@@ -385,9 +426,9 @@ export function BuiltinParsersCard() {
                     spellCheck={false}
                     autoComplete="off"
                     placeholder="PHPSESSID=...; token=..."
-                    className="mt-2 h-[72px] w-full resize-y rounded-[9px] border border-[color:var(--border)] bg-[color:var(--surface-2)] p-2.5 font-mono text-[10px] leading-relaxed outline-none placeholder:text-[color:var(--subtle)] focus:border-[color:var(--border-strong)]"
+                    className="mt-2 h-[72px] w-full resize-y rounded-control border border-border bg-surface-2 p-2.5 font-mono text-meta leading-relaxed outline-none placeholder:text-subtle focus:border-border-strong"
                   />
-                  {authMsg ? <div className="mt-1.5 text-[9.5px] text-[color:var(--muted)]">{authMsg}</div> : null}
+                  {authMsg ? <div className="mt-1.5 text-meta text-muted">{authMsg}</div> : null}
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <Button size="sm" onClick={() => void saveAuth(item)} disabled={authBusy}>
                       {authBusy ? '处理中…' : '保存并测试'}
@@ -408,21 +449,21 @@ export function BuiltinParsersCard() {
                     </Button>
                   </div>
                   {item.authConfigured && item.authUpdatedAt ? (
-                    <div className="mt-1.5 text-[9px] text-[color:var(--subtle)]">已保存：{item.authUpdatedAt}</div>
+                    <div className="mt-1.5 text-meta text-subtle">已保存：{item.authUpdatedAt}</div>
                   ) : null}
                 </div>
               ) : null}
 
               {preview?.id === item.id ? (
-                <div className="mt-3 overflow-hidden rounded-[9px] border border-[color:var(--border)]">
-                  <div className="border-b border-[color:var(--border)] bg-[color:var(--surface-2)] px-2.5 py-1.5 text-[9.5px] text-[color:var(--subtle)]">
+                <div className="mt-3 overflow-hidden rounded-control border border-border">
+                  <div className="border-b border-border bg-surface-2 px-2.5 py-1.5 text-meta text-subtle">
                     预览（不写库）· {preview.rows.length} 条
                   </div>
                   {preview.rows.map(row => (
-                    <div key={row.token} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_70px] items-center gap-2 border-b border-[color:var(--border)] px-2.5 py-1.5 last:border-b-0">
-                      <span className="truncate font-mono text-[9.5px]" title={row.token}>{row.token}</span>
-                      <span className="truncate text-[10px]" title={row.title}>{row.title || '—'}</span>
-                      <span className="text-right font-mono text-[9.5px] text-[color:var(--subtle)]">{row.duration || '—'}</span>
+                    <div key={row.token} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_70px] items-center gap-2 border-b border-border px-2.5 py-1.5 last:border-b-0">
+                      <span className="truncate font-mono text-meta" title={row.token}>{row.token}</span>
+                      <span className="truncate text-meta" title={row.title}>{row.title || '—'}</span>
+                      <span className="text-right font-mono text-meta text-subtle">{row.duration || '—'}</span>
                     </div>
                   ))}
                 </div>
@@ -436,25 +477,26 @@ export function BuiltinParsersCard() {
         <DialogContent
           title={`全部榜单测试 · ${rankReport?.name || ''}`}
           description="每个榜单抓 1 条验证列表页和详情页；不写台账。"
-          className="w-[min(680px,calc(100vw-40px))]"
+          size="md"
         >
           <div className="max-h-[60vh] overflow-auto p-3">
-            <div className="mb-2 text-[10px] text-[color:var(--muted)]">
+            <div className="mb-2 text-meta text-muted">
               通过 {rankReport?.results.filter(r => r.ok).length || 0} / {rankReport?.results.length || 0}
             </div>
             {rankReport?.results.map(r => (
-              <div key={r.rank} className="border-b border-[color:var(--border)] py-2 text-[10px] last:border-b-0">
+              <div key={r.rank} className="border-b border-border py-2 text-meta last:border-b-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="w-48 shrink-0 truncate font-medium" title={`${r.rank} · ${r.label}`}>{r.label || r.rank}</span>
                   <Badge tone={r.ok ? 'ok' : 'bad'}>{r.ok ? '通过' : '失败'}</Badge>
-                  <span className="text-[9px] text-[color:var(--subtle)]">列表 {r.count} 条</span>
-                  <span className={cn('text-[9px]', r.detailOK ? 'text-[color:var(--success)]' : 'text-[color:var(--danger)]')}>详情 {r.detailOK ? '✓' : '✗'}</span>
-                  <span className={cn('text-[9px]', r.coverOK ? 'text-[color:var(--success)]' : 'text-[color:var(--warning)]')}>封面 {r.coverOK ? '✓' : '✗'}</span>
-                  <span className={cn('text-[9px]', r.resolveOK ? 'text-[color:var(--success)]' : 'text-[color:var(--danger)]')}>解析 {r.resolveOK ? '✓' : '✗'}</span>
-                  {r.mode ? <span className="text-[9px] text-[color:var(--subtle)]">{r.mode}</span> : null}
+                  <span className="text-meta text-subtle">列表 {r.count} 条</span>
+                  <span className={cn('text-meta', r.detailOK ? 'text-success' : 'text-danger')}>详情 {r.detailOK ? '✓' : '✗'}</span>
+                  <span className={cn('text-meta', r.coverOK ? 'text-success' : 'text-warning')}>封面 {r.coverOK ? '✓' : '✗'}</span>
+                  <span className={cn('text-meta', r.resolveOK ? 'text-success' : 'text-danger')}>解析 {r.resolveOK ? '✓' : '✗'}</span>
+                  {r.mode ? <span className="text-meta text-subtle">{r.mode}</span> : null}
+                  {typeof r.latencyMs === 'number' ? <span className="text-meta text-subtle">{r.latencyMs} ms</span> : null}
                 </div>
-                {r.error ? <div className="mt-1 line-clamp-2 text-[9px] text-[color:var(--danger)]" title={r.error}>{r.error}</div> : null}
-                {r.listURL ? <div className="mt-0.5 truncate font-mono text-[8.5px] text-[color:var(--subtle)]" title={r.listURL}>{r.listURL}</div> : null}
+                {r.error ? <div className="mt-1 line-clamp-2 text-meta text-danger" title={r.error}>{r.error}</div> : null}
+                {r.listURL ? <div className="mt-0.5 truncate font-mono text-meta text-subtle" title={r.listURL}>{r.listURL}</div> : null}
               </div>
             ))}
           </div>

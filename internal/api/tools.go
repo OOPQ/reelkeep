@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/OOPQ/reelkeep/internal/config"
+	"github.com/OOPQ/reelkeep/internal/netproxy"
 	"github.com/OOPQ/reelkeep/internal/proc"
 	"github.com/OOPQ/reelkeep/internal/ytdlp"
 )
@@ -31,6 +32,7 @@ type toolStatus struct {
 	Path            string       `json:"path"`
 	Version         string       `json:"version"`
 	Source          string       `json:"source"`
+	Channel         string       `json:"channel,omitempty"`
 	Latest          string       `json:"latest,omitempty"`
 	UpdateAvailable bool         `json:"updateAvailable"`
 	Busy            bool         `json:"busy"`
@@ -50,15 +52,16 @@ type toolJob struct {
 }
 
 type toolState struct {
-	mu          sync.Mutex
-	statuses    map[string]*toolStatus
-	checkedAt   time.Time
-	job         toolJob
-	cancel      context.CancelFunc
-	latestAt    time.Time
-	latest      string
-	checking    bool
-	initialized bool
+	mu            sync.Mutex
+	statuses      map[string]*toolStatus
+	checkedAt     time.Time
+	job           toolJob
+	cancel        context.CancelFunc
+	latestAt      time.Time
+	latest        string
+	latestChannel string
+	checking      bool
+	initialized   bool
 }
 
 func newToolState() *toolState {
@@ -165,16 +168,20 @@ func (s *Server) refreshToolStatus(ctx context.Context) {
 	set(toolFFmpeg, "FFmpeg", ffmpegPath, ffmpegVersion, ffmpegErr)
 	set(toolFFprobe, "ffprobe", ffprobePath, ffprobeVersion, ffprobeErr)
 	set(toolYtDlp, "yt-dlp", ytPath, ytVersion, ytErr)
-	if st := s.tools.statuses[toolYtDlp]; st.Installed && st.Version == "" {
-		// Some PyInstaller builds fail to report --version in a restricted
-		// launcher, but still work for parsing. Do not show a scary error for
-		// an otherwise present executable.
-		st.Error = ""
+	ytChannel := toolChannel(ytVersion)
+	if st := s.tools.statuses[toolYtDlp]; st != nil {
+		st.Channel = ytChannel
 	}
 	if s.tools.latest != "" {
 		st := s.tools.statuses[toolYtDlp]
 		st.Latest = s.tools.latest
 		st.UpdateAvailable = st.Installed && st.Version != "" && !sameToolVersion(st.Version, st.Latest)
+	}
+	if st := s.tools.statuses[toolYtDlp]; st.Installed && st.Version == "" {
+		// Some PyInstaller builds fail to report --version in a restricted
+		// launcher, but still work for parsing. Do not show a scary error for
+		// an otherwise present executable.
+		st.Error = ""
 	}
 	if st := s.tools.statuses[toolFFmpeg]; st.Installed {
 		st.UpdateAvailable = !s.tools.statuses[toolFFprobe].Installed
@@ -187,7 +194,7 @@ func (s *Server) refreshToolStatus(ctx context.Context) {
 			}
 		}
 	}
-	stale := time.Since(s.tools.latestAt) > 6*time.Hour
+	stale := time.Since(s.tools.latestAt) > 6*time.Hour || s.tools.latestChannel != defaultYtdlpChannel
 	checking := s.tools.checking
 	s.tools.mu.Unlock()
 
@@ -196,10 +203,24 @@ func (s *Server) refreshToolStatus(ctx context.Context) {
 	}
 }
 
+const (
+	defaultYtdlpChannel = "nightly"
+)
+
 func sameToolVersion(a, b string) bool {
 	a = strings.TrimPrefix(strings.TrimSpace(a), "v")
 	b = strings.TrimPrefix(strings.TrimSpace(b), "v")
 	return a != "" && a == b
+}
+
+// toolChannel 从 yt-dlp 版本号判断更新通道。nightly 版本通常比 stable
+// 多一段构建时间（2026.11.24.232653），stable 只有日期（2026.11.23）。
+func toolChannel(version string) string {
+	v := strings.TrimPrefix(strings.TrimSpace(version), "v")
+	if strings.Count(v, ".") >= 3 {
+		return "nightly"
+	}
+	return "stable"
 }
 
 func (s *Server) checkYtDlpLatest() {
@@ -215,11 +236,12 @@ func (s *Server) checkYtDlpLatest() {
 	s.tools.mu.Unlock()
 
 	s.mu.RLock()
-	proxy := s.settings.Proxy
+	proxy := netproxy.NewConfig(s.settings.ProxyMode, s.settings.Proxy).Effective().URLString()
 	s.mu.RUnlock()
+	channel := defaultYtdlpChannel
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	latest, err := ytdlp.LatestVersion(ctx, proxy)
+	latest, err := ytdlp.LatestVersionChannel(ctx, proxy, channel)
 
 	s.tools.mu.Lock()
 	defer s.tools.mu.Unlock()
@@ -229,7 +251,9 @@ func (s *Server) checkYtDlpLatest() {
 		return
 	}
 	s.tools.latest = latest
+	s.tools.latestChannel = channel
 	if st := s.tools.statuses[toolYtDlp]; st != nil {
+		st.Channel = channel
 		st.Latest = latest
 		st.UpdateAvailable = st.Installed && st.Version != "" && !sameToolVersion(st.Version, latest)
 	}
@@ -305,8 +329,9 @@ func (s *Server) handleToolsStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleToolsInstall(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Tools []string `json:"tools"`
-		Force bool     `json:"force"`
+		Tools   []string `json:"tools"`
+		Force   bool     `json:"force"`
+		Channel string   `json:"channel"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		badJSON(w)
@@ -318,6 +343,9 @@ func (s *Server) handleToolsInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	s.refreshToolStatus(r.Context())
 	s.tools.mu.Lock()
+	if body.Channel == "" {
+		body.Channel = defaultYtdlpChannel
+	}
 	if s.tools.job.Running {
 		s.tools.mu.Unlock()
 		bad(w, "工具正在安装或更新，请稍候")
@@ -381,7 +409,7 @@ func (s *Server) handleToolsInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	s.tools.mu.Unlock()
 
-	go s.runToolsInstall(ctx, ids, body.Force)
+	go s.runToolsInstall(ctx, ids, body.Force, body.Channel)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "started": true, "tools": ids})
 }
 
@@ -402,9 +430,9 @@ func (s *Server) handleToolsCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func (s *Server) runToolsInstall(ctx context.Context, ids []string, force bool) {
+func (s *Server) runToolsInstall(ctx context.Context, ids []string, force bool, channel string) {
 	s.mu.RLock()
-	proxy := s.settings.Proxy
+	proxy := netproxy.NewConfig(s.settings.ProxyMode, s.settings.Proxy).Effective().URLString()
 	s.mu.RUnlock()
 	var firstErr error
 	for i, id := range ids {
@@ -418,7 +446,7 @@ func (s *Server) runToolsInstall(ctx context.Context, ids []string, force bool) 
 		switch id {
 		case toolYtDlp:
 			var path string
-			path, err = ytdlp.InstallWithProgress(ctx, proxy, func(done, total int64, _ string) {
+			path, err = ytdlp.InstallChannelWithProgress(ctx, proxy, channel, func(done, total int64, _ string) {
 				pct := int64(0)
 				if total > 0 {
 					pct = done * 100 / total

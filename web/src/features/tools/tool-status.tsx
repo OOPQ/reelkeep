@@ -20,6 +20,7 @@ export type ToolInfo = {
   path: string
   version: string
   source: string
+  channel?: string
   latest?: string
   updateAvailable: boolean
   busy: boolean
@@ -62,8 +63,8 @@ export function useToolStatus() {
   })
 }
 
-async function installTools(tools: string[], force: boolean) {
-  return post<{ ok: boolean; error?: string; started?: boolean; already?: boolean }>('/api/tools/install', { tools, force })
+async function installTools(tools: string[], force: boolean, channel?: string) {
+  return post<{ ok: boolean; error?: string; started?: boolean; already?: boolean }>('/api/tools/install', { tools, force, ...(channel ? { channel } : {}) })
 }
 
 async function cancelTools() {
@@ -94,10 +95,10 @@ function ToolProgressBar({ job }: { job: ToolJob }) {
   const pct = job.total > 0 ? Math.min(100, Math.round((job.done / job.total) * 100)) : 0
   return (
     <div className="mt-2">
-      <div className="h-1.5 overflow-hidden rounded-full bg-[color:color-mix(in_srgb,var(--foreground)_8%,transparent)]">
-        <div className={job.total > 0 ? 'h-full rounded-full bg-[color:var(--primary)] transition-[width]' : 'h-full w-1/3 animate-pulse rounded-full bg-[color:var(--primary)]'} style={job.total > 0 ? { width: `${pct}%` } : undefined} />
+      <div className="h-1.5 overflow-hidden rounded-full bg-surface-3">
+        <div className={job.total > 0 ? 'h-full rounded-full bg-primary transition-[width]' : 'h-full w-1/3 animate-pulse rounded-full bg-primary'} style={job.total > 0 ? { width: `${pct}%` } : undefined} />
       </div>
-      <div className="mt-1 flex justify-between text-[9px] text-[color:var(--subtle)]">
+      <div className="mt-1 flex justify-between text-meta text-subtle">
         <span>{job.stage || '安装中…'}</span>
         <span>{job.total > 0 ? `${pct}%` : ''}</span>
       </div>
@@ -155,21 +156,21 @@ export function ToolSetupBanner() {
   }
 
   return (
-    <div className="mx-4 mt-2 flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-[color:color-mix(in_srgb,var(--warning)_32%,var(--border))] bg-[color:color-mix(in_srgb,var(--warning)_6%,transparent)] px-3 py-2 text-[10px]">
-      <ShieldCheck className="size-3.5 shrink-0 text-[color:var(--warning)]" />
-      <span className="min-w-0 flex-1 text-[color:var(--muted)]">{label}</span>
+    <div className="mx-4 mt-2 flex flex-wrap items-center gap-2 rounded-card border border-warning-soft-border bg-warning-soft px-3 py-2 text-meta">
+      <ShieldCheck className="size-3.5 shrink-0 text-warning" />
+      <span className="min-w-0 flex-1 text-muted">{label}</span>
       {running ? (
         <>
           <span className="w-28"><ToolProgressBar job={data!.job} /></span>
-          <button type="button" className="text-[9px] text-[color:var(--subtle)] hover:text-[color:var(--danger)]" onClick={() => void cancelTools()}>取消</button>
+          <button type="button" className="text-meta text-subtle hover:text-danger" onClick={() => void cancelTools()}>取消</button>
         </>
       ) : (
-        <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" onClick={() => void run()} disabled={busy}>
+        <Button size="sm" variant="outline" className="h-6 px-2 text-meta" onClick={() => void run()} disabled={busy}>
           {busy ? <RefreshCw className="size-3 animate-spin" /> : <Download className="size-3" />}
           {update ? '一键更新' : '一键安装'}
         </Button>
       )}
-      <button type="button" aria-label="关闭工具提示" className="rounded p-1 text-[color:var(--subtle)] hover:text-[color:var(--foreground)]" onClick={() => setDismissed(true)}>
+      <button type="button" aria-label="关闭工具提示" className="rounded p-1 text-subtle hover:text-foreground" onClick={() => setDismissed(true)}>
         <X className="size-3.5" />
       </button>
     </div>
@@ -184,10 +185,10 @@ export function ToolSettingsCard() {
   const order = ['yt-dlp', 'ffmpeg', 'ffprobe']
   const running = Boolean(data?.job.running)
 
-  const install = async (ids: string[], force: boolean) => {
+  const install = async (ids: string[], force: boolean, channel?: string) => {
     setBusy(true)
     try {
-      const r = await installTools(ids, force)
+      const r = await installTools(ids, force, channel)
       if (!r.ok) throw new Error(r.error || '安装启动失败')
       await refetch()
       void qc.invalidateQueries({ queryKey: ['state'] })
@@ -213,12 +214,12 @@ export function ToolSettingsCard() {
   return (
     <Card className="p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="grid size-8 place-items-center rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] text-[color:var(--primary-2)]">
+        <span className="grid size-8 place-items-center rounded-lg border border-border bg-surface-2 text-primary">
           <ShieldCheck className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="text-[12px] font-medium">外部工具</div>
-          <div className="text-[9px] text-[color:var(--subtle)]">按需下载，不会打进安装包；缺失时解析或下载会提示一键安装。</div>
+          <div className="text-body font-medium">外部工具</div>
+          <div className="text-meta text-subtle">按需下载，不会打进安装包；缺失时解析或下载会提示一键安装。</div>
         </div>
         <Button size="sm" variant="outline" onClick={() => void refetch()} disabled={isFetching || running}>
           <RefreshCw className={isFetching ? 'size-3 animate-spin' : 'size-3'} /> 检查
@@ -230,17 +231,17 @@ export function ToolSettingsCard() {
           const tool = tools[id]
           if (!tool) return null
           return (
-            <div key={id} className="flex flex-wrap items-center gap-2 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)]/60 px-2.5 py-2">
-              <span className="w-16 text-[10.5px] font-medium">{tool.label}</span>
+            <div key={id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-2/60 px-2.5 py-2">
+              <span className="w-16 text-meta font-medium">{tool.label}</span>
               <Badge tone={tool.installed ? 'ok' : 'bad'}>
                 {tool.installed ? (tool.version ? `v${tool.version}` : '已安装') : '未安装'}
               </Badge>
-              <span className="min-w-0 flex-1 truncate font-mono text-[8.5px] text-[color:var(--subtle)]" title={tool.path}>
+              <span className="min-w-0 flex-1 truncate font-mono text-meta text-subtle" title={tool.path}>
                 {tool.path || tool.error || '—'}
               </span>
-              <span className="text-[8.5px] text-[color:var(--subtle)]">{sourceLabel(tool.source)}</span>
+              <span className="text-meta text-subtle">{sourceLabel(tool.source)}</span>
               {id !== 'ffprobe' ? (
-                <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" onClick={() => void pick(id)}>
+                <Button size="sm" variant="outline" className="h-6 px-2 text-meta" onClick={() => void pick(id)}>
                   <FolderOpen className="size-3" /> 选择文件
                 </Button>
               ) : null}
@@ -254,13 +255,16 @@ export function ToolSettingsCard() {
           {running ? <RefreshCw className="size-3 animate-spin" /> : <Download className="size-3" />} 一键安装缺失工具
         </Button>
         <Button size="sm" variant="outline" onClick={() => void install(['yt-dlp'], true)} disabled={busy || running}>
-          <Download className="size-3" /> 更新 yt-dlp
+          <Download className="size-3" /> 更新 yt-dlp（nightly）
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => void install(['yt-dlp'], true, 'stable')} disabled={busy || running}>
+          <Download className="size-3" /> 切换到 stable
         </Button>
         <Button size="sm" variant="outline" onClick={() => void install(['ffmpeg'], true)} disabled={busy || running}>
           <Download className="size-3" /> 修复 FFmpeg
         </Button>
       </div>
-      {data?.job.error ? <div className="mt-2 text-[9px] text-[color:var(--danger)]">{data.job.error}</div> : null}
+      {data?.job.error ? <div className="mt-2 text-meta text-danger">{data.job.error}</div> : null}
     </Card>
   )
 }

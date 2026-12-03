@@ -8,6 +8,8 @@ import (
 
 	"github.com/andybalholm/cascadia"
 	"github.com/theory/jsonpath"
+
+	"github.com/OOPQ/reelkeep/internal/source"
 )
 
 var (
@@ -113,6 +115,9 @@ func (p *Package) Validate() []error {
 	if p.List.PageSize < 1 || p.List.PageSize > 200 {
 		add("list.pageSize", "必须在 1–200 之间")
 	}
+	if p.List.IncrementalDays < 0 || p.List.IncrementalDays > 30 {
+		add("list.incrementalDays", "必须在 0–30 天之间（0 表示用默认值）")
+	}
 	seenRank := map[string]bool{}
 	for i, r := range p.List.Ranks {
 		if !rankPattern.MatchString(r.Key) {
@@ -151,10 +156,24 @@ func (p *Package) Validate() []error {
 
 	// detail
 	if p.Detail != nil {
-		if strings.TrimSpace(p.Detail.URL) == "" {
+		if strings.TrimSpace(p.Detail.URL) == "" && len(p.Detail.URLs) == 0 {
 			add("detail.url", "不能为空")
-		} else {
+		}
+		if p.Detail.URL != "" && len(p.Detail.URLs) > 0 {
+			add("detail.urls", "url 与 urls 不能同时设置")
+		}
+		if p.Detail.URL != "" {
 			checkTemplate(&errs, "detail.url", p.Detail.URL)
+		}
+		if len(p.Detail.URLs) > 4 {
+			add("detail.urls", "最多 4 个候选详情页")
+		}
+		for i, u := range p.Detail.URLs {
+			if strings.TrimSpace(u) == "" {
+				add(fmt.Sprintf("detail.urls[%d]", i), "不能为空")
+				continue
+			}
+			checkTemplate(&errs, fmt.Sprintf("detail.urls[%d]", i), u)
 		}
 		errs = append(errs, validateFields("detail.fields", p.Detail.Fields, "detail")...)
 		if !caps["detail"] {
@@ -166,8 +185,26 @@ func (p *Package) Validate() []error {
 
 	// download
 	if p.Download != nil {
-		if p.Download.Kind != "http" && p.Download.Kind != "hls" {
-			add("download.kind", "只能是 http 或 hls")
+		switch strings.ToLower(strings.TrimSpace(p.Download.Kind)) {
+		case "http", "hls", "auto":
+		default:
+			add("download.kind", "只支持 http / hls / auto")
+		}
+		switch strings.ToLower(strings.TrimSpace(p.Download.Engine)) {
+		case "", "auto", "native", "ytdlp":
+		default:
+			add("download.engine", "只支持 auto / native / ytdlp")
+		}
+		if q := strings.TrimSpace(p.Download.Quality); q != "" && !source.ValidQuality(q) {
+			add("download.quality", "只支持 best / 2160 / 1440 / 1080 / 720 / 480")
+		}
+		if len(p.Download.SubtitleLangs) > 8 {
+			add("download.subtitleLangs", "最多 8 种语言")
+		}
+		for i, lang := range p.Download.SubtitleLangs {
+			if strings.TrimSpace(lang) == "" {
+				add(fmt.Sprintf("download.subtitleLangs[%d]", i), "不能为空")
+			}
 		}
 		if p.Download.URL != "" {
 			checkTemplate(&errs, "download.url", p.Download.URL)
@@ -186,13 +223,6 @@ func (p *Package) Validate() []error {
 			}
 			if r.Action != "refreshDetail" {
 				add("download.onStatus."+status+".action", "目前只支持 refreshDetail")
-			}
-		}
-		for i, c := range p.Download.Candidates {
-			if strings.TrimSpace(c.URL) == "" {
-				add(fmt.Sprintf("download.candidates[%d].url", i), "不能为空")
-			} else {
-				checkTemplate(&errs, fmt.Sprintf("download.candidates[%d].url", i), c.URL)
 			}
 		}
 		if !caps["download"] {
@@ -230,79 +260,99 @@ func (p *Package) Validate() []error {
 }
 
 func validateFields(prefix string, fields map[string]Field, mode string) []error {
+	if len(fields) == 0 {
+		return []error{fmt.Errorf("%s: 至少定义一个字段", prefix)}
+	}
 	var errs []error
-	add := func(path, format string, args ...any) {
+	for name, f := range fields {
+		errs = append(errs, validateField(prefix+"."+name, f, mode)...)
+	}
+	return errs
+}
+
+// validateField 校验单个取值器；alternatives 会递归校验每个候选。
+func validateField(path string, f Field, mode string) []error {
+	var errs []error
+	add := func(format string, args ...any) {
 		errs = append(errs, fmt.Errorf("%s: %s", path, fmt.Sprintf(format, args...)))
 	}
-	if len(fields) == 0 {
-		add(prefix, "至少定义一个字段")
+	if len(f.Alternatives) > 0 {
+		if f.Selector != "" || f.JSONPath != "" || f.JSONLD != "" || f.Raw {
+			add("alternatives 不能和 selector/jsonPath/jsonld/raw 同时设置")
+		}
+		if f.Attr != "" || f.Text || f.HTML || f.Regex != "" || f.Absolute || f.Trim != nil || f.Default != "" {
+			add("alternatives 的 attr/text/regex/absolute/default 必须写在每个候选里")
+		}
+		if len(f.Alternatives) > 8 {
+			add("alternatives 最多 8 个")
+		}
+		for i, alt := range f.Alternatives {
+			errs = append(errs, validateField(fmt.Sprintf("%s.alternatives[%d]", path, i), alt, mode)...)
+		}
 		return errs
 	}
-	for name, f := range fields {
-		path := prefix + "." + name
-		src := 0
-		if f.Selector != "" {
-			src++
+	src := 0
+	if f.Selector != "" {
+		src++
+	}
+	if f.JSONPath != "" {
+		src++
+	}
+	if f.JSONLD != "" {
+		src++
+	}
+	if f.Raw {
+		src++
+	}
+	if src != 1 {
+		add("selector / jsonPath / jsonld / raw 必须且只能有一个")
+		return errs
+	}
+	switch {
+	case f.Selector != "":
+		if mode == "json" {
+			add("JSON 列表里不能用 selector")
 		}
-		if f.JSONPath != "" {
-			src++
+		if _, err := cascadia.Parse(f.Selector); err != nil {
+			add("CSS 选择器不合法：%v", err)
 		}
-		if f.JSONLD != "" {
-			src++
+		if f.Attr != "" && f.Text {
+			add("attr 与 text 不能同时设置")
 		}
-		if f.Raw {
-			src++
+	case f.JSONPath != "":
+		if mode == "html" || mode == "detail" {
+			add("HTML 页面里不能用 jsonPath（详情页可用 jsonld）")
 		}
-		if src != 1 {
-			add(path, "selector / jsonPath / jsonld / raw 必须且只能有一个")
-			continue
+		if _, err := jsonpath.Parse(f.JSONPath); err != nil {
+			add("JSONPath 不合法（RFC 9535）：%v", err)
 		}
-		switch {
-		case f.Selector != "":
-			if mode == "json" {
-				add(path, "JSON 列表里不能用 selector")
-			}
-			if _, err := cascadia.Parse(f.Selector); err != nil {
-				add(path, "CSS 选择器不合法：%v", err)
-			}
-			if f.Attr != "" && f.Text {
-				add(path, "attr 与 text 不能同时设置")
-			}
-		case f.JSONPath != "":
-			if mode == "html" || mode == "detail" {
-				add(path, "HTML 页面里不能用 jsonPath（详情页可用 jsonld）")
-			}
-			if _, err := jsonpath.Parse(f.JSONPath); err != nil {
-				add(path, "JSONPath 不合法（RFC 9535）：%v", err)
-			}
-		case f.JSONLD != "":
-			if !jsonldPattern.MatchString(f.JSONLD) {
-				add(path, "jsonld 路径不合法，例如 VideoObject.duration 或 VideoObject.interactionStatistic[0].userInteractionCount")
-			}
-			if f.Attr != "" || f.Text || f.HTML {
-				add(path, "jsonld 不能和 attr/text/html 组合")
-			}
-		case f.Raw:
-			if mode == "json" {
-				add(path, "JSON 列表里不能用 raw")
-			}
-			if f.Regex == "" {
-				add(path, "raw 必须配合 regex（对整页 HTML 做匹配）")
-			}
-			if f.Attr != "" || f.Text || f.HTML || f.Selector != "" {
-				add(path, "raw 不能和 selector/attr/text/html 组合")
-			}
+	case f.JSONLD != "":
+		if !jsonldPattern.MatchString(f.JSONLD) {
+			add("jsonld 路径不合法，例如 VideoObject.duration 或 VideoObject.interactionStatistic[0].userInteractionCount")
 		}
-		if f.Attr != "" && f.Selector == "" {
-			add(path, "attr 只能和 selector 一起用")
+		if f.Attr != "" || f.Text || f.HTML {
+			add("jsonld 不能和 attr/text/html 组合")
 		}
-		if f.HTML && f.Attr != "" {
-			add(path, "html 与 attr 不能同时设置")
+	case f.Raw:
+		if mode == "json" {
+			add("JSON 列表里不能用 raw")
 		}
-		if f.Regex != "" {
-			if _, err := regexp.Compile(f.Regex); err != nil {
-				add(path, "regex 不合法：%v", err)
-			}
+		if f.Regex == "" {
+			add("raw 必须配合 regex（对整页 HTML 做匹配）")
+		}
+		if f.Attr != "" || f.Text || f.HTML || f.Selector != "" {
+			add("raw 不能和 selector/attr/text/html 组合")
+		}
+	}
+	if f.Attr != "" && f.Selector == "" {
+		add("attr 只能和 selector 一起用")
+	}
+	if f.HTML && f.Attr != "" {
+		add("html 与 attr 不能同时设置")
+	}
+	if f.Regex != "" {
+		if _, err := regexp.Compile(f.Regex); err != nil {
+			add("regex 不合法：%v", err)
 		}
 	}
 	return errs

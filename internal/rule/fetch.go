@@ -69,7 +69,8 @@ type HTTPFetcher struct {
 
 	render     string
 	tlsProfile string
-	proxyFn    func() string
+	proxyFn    func() netproxy.Config
+	allowProxy bool
 
 	tlsMu     sync.Mutex
 	tlsClient any // *tlsclient client，按 profile+代理 缓存
@@ -95,8 +96,8 @@ func (f *HTTPFetcher) pkgID() string {
 // SetCookieProvider 注入登录 Cookie 提供者（来自加密凭据存储）。
 func (f *HTTPFetcher) SetCookieProvider(fn func() string) { f.cookieFn = fn }
 
-// NewHTTPFetcher 按解析器定义构建抓取器。proxyFn 返回显式代理（空表示不指定）。
-func NewHTTPFetcher(p *Package, proxyFn func() string) (*HTTPFetcher, error) {
+// NewHTTPFetcher 按解析器定义构建抓取器。proxyFn 返回当前代理设置。
+func NewHTTPFetcher(p *Package, proxyFn func() netproxy.Config) (*HTTPFetcher, error) {
 	u, err := url.Parse(p.BaseURL)
 	if err != nil || u.Hostname() == "" {
 		return nil, fmt.Errorf("baseUrl 不合法: %q", p.BaseURL)
@@ -114,6 +115,7 @@ func NewHTTPFetcher(p *Package, proxyFn func() string) (*HTTPFetcher, error) {
 		render:     strings.ToLower(strings.TrimSpace(p.Defaults.Render)),
 		tlsProfile: strings.ToLower(strings.TrimSpace(p.Defaults.TLSProfile)),
 		proxyFn:    proxyFn,
+		allowProxy: !strings.EqualFold(p.Defaults.Proxy, "none"),
 		sourceID:   p.ID,
 		bs:         &browserState{},
 	}
@@ -145,19 +147,14 @@ func NewHTTPFetcher(p *Package, proxyFn func() string) (*HTTPFetcher, error) {
 	}
 	// 代理每个请求动态决定：UI 里改设置后不需要重建所有源。
 	tr.Proxy = func(req *http.Request) (*url.URL, error) {
-		raw := ""
+		if strings.EqualFold(p.Defaults.Proxy, "none") {
+			return nil, nil
+		}
+		cfg := netproxy.Config{}
 		if proxyFn != nil {
-			raw = strings.TrimSpace(proxyFn())
+			cfg = proxyFn()
 		}
-		if raw != "" {
-			return url.Parse(raw)
-		}
-		if !strings.EqualFold(p.Defaults.Proxy, "none") {
-			if pu, err := netproxy.RequestProxy("", req); err == nil && pu != nil {
-				return pu, nil
-			}
-		}
-		return nil, nil
+		return cfg.Effective().ProxyFor(req)
 	}
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{
@@ -308,6 +305,42 @@ func (f *HTTPFetcher) Get(ctx context.Context, rawURL string, headers map[string
 		return b, nil
 	}
 	return nil, lastErr
+}
+
+// ProbeMedia 只取媒体响应的 Content-Type 和开头字节，用来判断地址是否真的是视频。
+// 用 Range: bytes=0-0，不下载正片；网络错误交给调用方决定是否继续信任原地址。
+func (f *HTTPFetcher) ProbeMedia(ctx context.Context, rawURL string) (string, []byte, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := f.checkURL(u); err != nil {
+		return "", nil, err
+	}
+	if err := f.limiter.Wait(ctx, u.Hostname()); err != nil {
+		return "", nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", nil, err
+	}
+	req.Header.Set("User-Agent", f.ua)
+	req.Header.Set("Range", "bytes=0-0")
+	if f.useCookie(u.Hostname()) {
+		if c := sanitizeCookie(f.cookieFn()); c != "" {
+			req.Header.Set("Cookie", c)
+		}
+	}
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return "", nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
+		return resp.Header.Get("Content-Type"), nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	head, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return resp.Header.Get("Content-Type"), head, nil
 }
 
 // browserFallback 用真实浏览器再过一次；失败时返回带 ErrChallenge 的错误。
@@ -481,6 +514,9 @@ type FixtureFetcher struct {
 	ListURL string
 	List    []byte
 	Detail  []byte
+	// PostURL/PostResponse 用于回放第三方解析接口（如 pektino 的 X 链接解析）。
+	PostURL      string
+	PostResponse []byte
 }
 
 // Get 按 URL 返回样本：列表页优先，其余视为详情页。
@@ -497,41 +533,34 @@ func (f *FixtureFetcher) Get(ctx context.Context, rawURL string, headers map[str
 	return nil, fmt.Errorf("fixture 没有对应响应: %s", rawURL)
 }
 
-// effectiveProxy 返回本次实际会用的代理：显式设置优先，其次是 system 的环境变量。
-func effectiveProxy(p *Package, proxyFn func() string) string {
-	if proxyFn != nil {
-		if raw := strings.TrimSpace(proxyFn()); raw != "" {
-			return raw
-		}
+// Post 回放解析接口的 POST 响应。
+func (f *FixtureFetcher) Post(ctx context.Context, rawURL string, headers map[string]string, body string) ([]byte, error) {
+	if f.PostResponse == nil {
+		return nil, fmt.Errorf("fixture 没有 POST 响应: %s", rawURL)
 	}
+	return f.PostResponse, nil
+}
+
+// effectiveProxy 返回本次实际会用的代理：显式设置优先，其次是系统代理。
+func effectiveProxy(p *Package, proxyFn func() netproxy.Config) netproxy.Effective {
 	if strings.EqualFold(p.Defaults.Proxy, "none") {
-		return ""
+		return netproxy.Config{Mode: "none"}.Effective()
 	}
-	return netproxy.URL("")
+	cfg := netproxy.Config{}
+	if proxyFn != nil {
+		cfg = proxyFn()
+	}
+	return cfg.Effective()
 }
 
 // isProxyAddr 判断这次拨号是不是在连本地代理。
-func isProxyAddr(addr, rawProxy string) bool {
-	if rawProxy == "" {
-		return false
-	}
-	pu, err := url.Parse(rawProxy)
-	if err != nil || pu.Host == "" {
-		return false
-	}
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return false
-	}
-	ph, pp := pu.Hostname(), pu.Port()
-	if pp == "" {
-		if strings.EqualFold(pu.Scheme, "https") {
-			pp = "443"
-		} else {
-			pp = "80"
+func isProxyAddr(addr string, eff netproxy.Effective) bool {
+	for _, pu := range []*url.URL{eff.HTTP, eff.HTTPS} {
+		if pu != nil && netproxy.IsProxyAddr(addr, pu) {
+			return true
 		}
 	}
-	return strings.EqualFold(host, ph) && port == pp
+	return false
 }
 
 // ---------- 登录凭据 ----------

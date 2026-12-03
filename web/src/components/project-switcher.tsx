@@ -33,11 +33,11 @@ export function ProjectSwitcher({
     let alive = true
     setLoading(true)
     fetch('/api/projects', { cache: 'no-store' })
-      .then(r => r.json())
-      .then((d: ProjectsData) => {
+      .then(response => response.json())
+      .then((result: ProjectsData) => {
         if (!alive) return
-        setData(d)
-        setPath(p => p || d.current?.path || '')
+        setData(result)
+        setPath(current => current || result.current?.path || '')
       })
       .catch(() => {})
       .finally(() => {
@@ -64,8 +64,8 @@ export function ProjectSwitcher({
       }
       toast.success('已在新窗口打开项目')
       onOpenChange(false)
-    } catch (err) {
-      toast.error((err as Error).message)
+    } catch (error) {
+      toast.error((error as Error).message)
     } finally {
       setBusy('')
     }
@@ -75,8 +75,8 @@ export function ProjectSwitcher({
     try {
       await post('/api/project/open', {})
       toast.success('已打开当前项目文件夹')
-    } catch (err) {
-      toast.error((err as Error).message)
+    } catch (error) {
+      toast.error((error as Error).message)
     }
   }
 
@@ -84,8 +84,8 @@ export function ProjectSwitcher({
     try {
       const result = await post<{ ok: boolean; path?: string; error?: string }>('/api/desktop/pick-folder', {})
       if (result.path) setPath(result.path)
-    } catch (err) {
-      toast.error((err as Error).message)
+    } catch (error) {
+      toast.error((error as Error).message)
     }
   }
 
@@ -96,49 +96,45 @@ export function ProjectSwitcher({
       <DialogContent
         title="项目"
         description="每个项目是一个独立文件夹；切换项目会打开一个新窗口/实例"
-        className="w-[min(680px,calc(100vw-48px))]"
+        size="lg"
       >
         <div className="space-y-3 p-3">
           <div className="flex gap-2">
             <Input
               value={path}
-              onChange={e => setPath(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter') void openProject(path)
+              onChange={event => setPath(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter') void openProject(path)
               }}
               placeholder="项目文件夹路径，例如 D:\Reelkeep\我的项目"
-              className="h-9 font-mono text-[11px]"
+              className="font-mono"
             />
             {data?.desktop ? (
-              <Button variant="outline" onClick={() => void pickFolder()} className="h-9 shrink-0">
+              <Button variant="outline" onClick={() => void pickFolder()} className="shrink-0">
                 <FolderOpen className="size-4" />
                 浏览…
               </Button>
             ) : null}
-            <Button
-              onClick={() => void openProject(path)}
-              disabled={!!busy}
-              className="h-9 shrink-0"
-            >
+            <Button onClick={() => void openProject(path)} disabled={Boolean(busy)} className="shrink-0">
               {busy ? <Loader2 className="size-4 animate-spin" /> : <FolderOpen className="size-4" />}
               打开 / 新建
             </Button>
           </div>
 
           <div className="flex items-center justify-between pt-1">
-            <div className="text-[9px] tracking-[.9px] text-[color:var(--subtle)]">最近项目</div>
-            <Button variant="ghost" size="sm" className="h-7 text-[10px]" onClick={() => void revealCurrent()}>
+            <div className="text-meta tracking-[.6px] text-subtle">最近项目</div>
+            <Button variant="ghost" size="sm" onClick={() => void revealCurrent()}>
               <HardDrive className="size-3.5" />
               在资源管理器中打开当前项目
             </Button>
           </div>
 
-          <div className="max-h-[320px] space-y-1 overflow-auto">
+          <div className="ui-scroll max-h-[320px] space-y-1 overflow-auto">
             {loading && recent.length === 0 ? (
-              <div className="px-3 py-6 text-center text-[10px] text-[color:var(--subtle)]">读取项目列表…</div>
+              <div className="px-3 py-6 text-center text-meta text-subtle">读取项目列表…</div>
             ) : null}
             {!loading && recent.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[color:var(--border)] px-4 py-8 text-center text-[10px] leading-6 text-[color:var(--subtle)]">
+              <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-meta leading-6 text-subtle">
                 还没有最近项目。填一个文件夹路径，打开或新建一个项目。
               </div>
             ) : null}
@@ -146,22 +142,22 @@ export function ProjectSwitcher({
               <button
                 key={item.path}
                 type="button"
-                disabled={!!busy}
+                disabled={Boolean(busy)}
                 onClick={() => void openProject(item.path)}
                 className={cn(
                   'flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors disabled:opacity-60',
                   item.current
-                    ? 'border-[color:var(--border-strong)] bg-[color:var(--surface-2)]'
-                    : 'border-transparent hover:bg-[color:var(--surface-2)]',
+                    ? 'border-border-strong bg-surface-2'
+                    : 'border-transparent hover:bg-surface-2',
                 )}
               >
-                <FolderOpen className="size-4 shrink-0 text-[color:var(--accent)]" />
+                <FolderOpen className="size-4 shrink-0 text-primary" />
                 <div className="min-w-0 flex-1">
-                  <b className="block truncate text-[12px] font-medium">{item.name}</b>
-                  <small className="block truncate font-mono text-[9.5px] text-[color:var(--subtle)]">{item.path}</small>
+                  <b className="block truncate text-caption font-medium">{item.name}</b>
+                  <small className="block truncate font-mono text-meta text-subtle">{item.path}</small>
                 </div>
                 {item.current ? (
-                  <span className="shrink-0 rounded-full border border-[color:var(--border)] px-2 py-0.5 text-[9px] text-[color:var(--subtle)]">
+                  <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-meta text-subtle">
                     当前
                   </span>
                 ) : null}
@@ -170,7 +166,7 @@ export function ProjectSwitcher({
             ))}
           </div>
 
-          <p className="text-[9.5px] leading-5 text-[color:var(--subtle)]">
+          <p className="text-meta leading-5 text-subtle">
             新建时填一个空文件夹；非空且不是 Reelkeep 项目的目录会被拒绝。项目数据包含 project.json、data/ 与 media/。
           </p>
         </div>

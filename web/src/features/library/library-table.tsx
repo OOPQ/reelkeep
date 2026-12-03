@@ -40,7 +40,8 @@ type Props = {
 }
 
 const COL_ORDER: TableColKey[] = ['cover', 'title', 'tags', 'rank', 'duration', 'res', 'size', 'views', 'likes', 'rating', 'first_seen', 'file_added_at', 'status']
-const COVER_ASPECT = 64 / 86
+// 表格封面和「获取」榜单条目一致：16:9 + contain + 模糊底。
+const COVER_ASPECT = 16 / 9
 const SORTABLE: Partial<Record<TableColKey, SortKey>> = {
   title: 'title',
   rank: 'rank',
@@ -58,7 +59,7 @@ const COL_LABEL: Record<TableColKey, string> = {
 }
 
 const DEFAULT_COL_WIDTH: Record<TableColKey, number> = {
-  cover: 84,
+  cover: 216,
   title: 320,
   tags: 170,
   rank: 64,
@@ -104,7 +105,7 @@ function ResizeHandle({ col }: { col: TableColKey }) {
         window.addEventListener('pointermove', move)
         window.addEventListener('pointerup', up)
       }}
-      className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize select-none hover:bg-[color:var(--primary)]/30"
+      className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize select-none hover:bg-primary/30"
     />
   )
 }
@@ -128,7 +129,7 @@ function SortHead({
       <button
         type="button"
         onClick={() => onSort(key)}
-        className={cn('inline-flex items-center gap-1 text-[9.5px] tracking-[.4px] text-[color:var(--subtle)] hover:text-[color:var(--foreground)]', active && 'text-[color:var(--foreground)]')}
+        className={cn('inline-flex items-center gap-1 text-meta tracking-[.4px] text-subtle hover:text-foreground', active && 'text-foreground')}
       >
         {COL_LABEL[col]}
         {active ? (
@@ -144,7 +145,7 @@ function SortHead({
 
 function StaticHead({ col }: { col: TableColKey }) {
   return (
-    <th className="relative px-2 py-2 text-left text-[9.5px] tracking-[.4px] text-[color:var(--subtle)]">
+    <th className="relative px-2 py-2 text-left text-meta tracking-[.4px] text-subtle">
       {COL_LABEL[col]}
       <ResizeHandle col={col} />
     </th>
@@ -191,7 +192,7 @@ export function LibraryTable({
   const coverWidth = visible.includes('cover') ? (tableCols.cover?.width || defaultColWidth('cover')) : 0
   // 封面列变宽时，行高跟着封面一起长，详情/标签等列不会被压扁。
   const rowHeight = coverWidth > 0
-    ? Math.max(112, Math.round((coverWidth - 16) / COVER_ASPECT + 20))
+    ? Math.max(96, Math.round((coverWidth - 16) / COVER_ASPECT + 20))
     : 112
   const minWidth = (multi ? 40 : 0) + visible.reduce((sum, key) => sum + (tableCols[key]?.width || defaultColWidth(key)), 0) + 104
   const colSpan = visible.length + (multi ? 1 : 0) + 1
@@ -235,8 +236,8 @@ export function LibraryTable({
       <RowContextMenu key={row.token} row={row} actions={menu}>
         <tr
           className={cn(
-            'group border-b border-[color:color-mix(in_srgb,var(--border)_65%,transparent)] transition-colors last:border-0 hover:bg-[color:color-mix(in_srgb,var(--primary)_4%,transparent)]',
-            isSelected && 'bg-[color:color-mix(in_srgb,var(--primary)_6%,transparent)]',
+            'group border-b border-border transition-colors last:border-0 hover:bg-primary-soft',
+            isSelected && 'bg-primary-soft',
             multi && 'cursor-pointer',
           )}
           style={virtual ? { height: rowHeight } : undefined}
@@ -256,18 +257,18 @@ export function LibraryTable({
           ) : null}
           {visible.includes('cover') ? (
             <td className="px-2 py-2.5">
-              <button type="button" onClick={activate} className="block w-full" aria-label="打开预览">
-                <HoverPreview token={row.token} cover={row.cover} preview={row.preview} media={media} full alt={rowTitle(row)} className="aspect-[64/86] w-full rounded-[7px]" />
+              <button type="button" onClick={activate} className="block w-full" aria-label="打开预览" data-cover-fit="contain">
+                <HoverPreview token={row.token} cover={row.cover} preview={row.preview} media={media} full alt={rowTitle(row)} fit="contain" backdrop className="aspect-video w-full rounded-[7px]" />
               </button>
             </td>
           ) : null}
           {visible.includes('title') ? (
             <td className="max-w-0 px-2 py-2.5">
               <button type="button" onClick={activate} className="block max-w-full text-left">
-                <div className="truncate text-[11.5px] font-medium text-[color:var(--foreground)] hover:text-[color:var(--primary-2)]">
+                <div className="truncate text-caption font-medium text-foreground hover:text-primary">
                   {row.title?.trim() || row.token}
                 </div>
-                <div className="mt-0.5 truncate text-[9.5px] text-[color:var(--subtle)]">
+                <div className="mt-0.5 truncate text-meta text-subtle">
                   <span className="ui-mono">{row.title?.trim() ? row.token : row.source || row.site || '—'}</span>
                   <span className="mx-1.5 opacity-40">·</span>
                   {formatDate(row.first_seen)}
@@ -281,12 +282,8 @@ export function LibraryTable({
                 {(row.tags || []).slice(0, 4).map(tag => (
                   <span
                     key={tag.id}
-                    className="inline-flex min-w-0 max-w-[72px] shrink-0 items-center gap-1 rounded-[5px] border px-1.5 py-[2px] text-[8px] leading-none"
-                    style={{
-                      borderColor: `color-mix(in srgb, ${tag.color || 'var(--primary)'} 32%, transparent)`,
-                      background: `color-mix(in srgb, ${tag.color || 'var(--primary)'} 11%, transparent)`,
-                      color: tag.color || 'var(--primary-2)',
-                    }}
+                    className="tag-chip inline-flex min-w-0 max-w-[72px] shrink-0 items-center gap-1 rounded-[5px] border px-1.5 py-[2px] text-meta leading-none"
+                    style={{ '--tag-color': tag.color || 'var(--primary)' } as React.CSSProperties}
                     title={tag.name}
                   >
                     <span className="size-1 shrink-0 rounded-full bg-current opacity-75" />
@@ -294,25 +291,25 @@ export function LibraryTable({
                   </span>
                 ))}
                 {(row.tags?.length || 0) > 4 ? (
-                  <span className="shrink-0 rounded-[5px] border border-[color:var(--border)] bg-[color:var(--surface-2)] px-1.5 py-[2px] text-[8px] leading-none text-[color:var(--subtle)]">
+                  <span className="shrink-0 rounded-[5px] border border-border bg-surface-2 px-1.5 py-[2px] text-meta leading-none text-subtle">
                     +{(row.tags?.length || 0) - 4}
                   </span>
                 ) : null}
-                {!row.tags?.length ? <span className="text-[9px] text-[color:var(--subtle)]">—</span> : null}
+                {!row.tags?.length ? <span className="text-meta text-subtle">—</span> : null}
               </div>
             </td>
           ) : null}
-          {visible.includes('rank') ? <td className="px-2 py-2.5 text-[color:var(--muted)]">{row.rank || '—'}</td> : null}
-          {visible.includes('duration') ? <td className="px-2 py-2.5 text-[color:var(--muted)]">{row.duration || '—'}</td> : null}
-          {visible.includes('res') ? <td className="px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{row.res || '—'}</td> : null}
-          {visible.includes('size') ? <td className="whitespace-nowrap px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{Number(row.file_size) > 0 ? formatBytes(Number(row.file_size)) : '—'}</td> : null}
-          {visible.includes('views') ? <td className="px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{formatCount(row.views)}</td> : null}
-          {visible.includes('likes') ? <td className="px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{formatCount(row.likes)}</td> : null}
+          {visible.includes('rank') ? <td className="px-2 py-2.5 text-muted">{row.rank || '—'}</td> : null}
+          {visible.includes('duration') ? <td className="px-2 py-2.5 text-muted">{row.duration || '—'}</td> : null}
+          {visible.includes('res') ? <td className="px-2 py-2.5 text-meta text-muted">{row.res || '—'}</td> : null}
+          {visible.includes('size') ? <td className="whitespace-nowrap px-2 py-2.5 text-meta text-muted">{Number(row.file_size) > 0 ? formatBytes(Number(row.file_size)) : '—'}</td> : null}
+          {visible.includes('views') ? <td className="px-2 py-2.5 text-meta text-muted">{formatCount(row.views)}</td> : null}
+          {visible.includes('likes') ? <td className="px-2 py-2.5 text-meta text-muted">{formatCount(row.likes)}</td> : null}
           {visible.includes('rating') ? <td className="overflow-hidden px-2 py-2.5" data-row-action><RatingInput compact value={row.rating} onChange={value => onRate(row, value)} /></td> : null}
-          {visible.includes('first_seen') ? <td className="whitespace-nowrap px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{formatDate(row.first_seen)}</td> : null}
-          {visible.includes('file_added_at') ? <td className="whitespace-nowrap px-2 py-2.5 text-[10px] text-[color:var(--muted)]">{row.file_added_at ? formatDate(row.file_added_at) : '—'}</td> : null}
+          {visible.includes('first_seen') ? <td className="whitespace-nowrap px-2 py-2.5 text-meta text-muted">{formatDate(row.first_seen)}</td> : null}
+          {visible.includes('file_added_at') ? <td className="whitespace-nowrap px-2 py-2.5 text-meta text-muted">{row.file_added_at ? formatDate(row.file_added_at) : '—'}</td> : null}
           {visible.includes('status') ? <td className="px-2 py-2.5"><StatusBadge status={row.status} /></td> : null}
-          <td className="sticky right-0 border-l border-[color:var(--border)] bg-[color:var(--surface)] px-2 py-2.5 group-hover:bg-[color:color-mix(in_srgb,var(--primary)_4%,var(--surface))]" data-row-action>
+          <td className="sticky right-0 border-l border-border bg-surface px-2 py-2.5 group-hover:bg-primary-soft" data-row-action>
             <div className="flex items-center justify-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100">
               <IconButton label="预览 / 播放" size="sm" onClick={() => onOpen(row.token, true)}>
                 <Play className="size-3.5" />
@@ -320,13 +317,13 @@ export function LibraryTable({
               <IconButton
                 label={row.fav === '1' ? '取消收藏' : '收藏'}
                 size="sm"
-                className={row.fav === '1' ? 'text-[color:var(--danger)]' : 'text-[color:var(--muted)]'}
+                className={row.fav === '1' ? 'text-danger' : 'text-muted'}
                 onClick={() => onFav(row)}
               >
                 <Star className={cn('size-3.5', row.fav === '1' && 'fill-current')} />
               </IconButton>
               <IconButton label={copied === row.token ? '已复制' : '复制链接'} size="sm" onClick={() => copy(row)}>
-                <Copy className={cn('size-3.5', copied === row.token && 'text-[color:var(--success)]')} />
+                <Copy className={cn('size-3.5', copied === row.token && 'text-success')} />
               </IconButton>
               <IconButton
                 label={downloadButtonLabel(row, dl)}
@@ -345,15 +342,15 @@ export function LibraryTable({
   }
 
   return (
-    <div ref={scrollRef} data-view-scroll className="h-full min-h-0 overflow-auto rounded-[var(--radius-card)] border border-[color:var(--border)] bg-[color:var(--surface)]">
-      <table className="w-full table-fixed border-collapse text-[11.5px]" style={{ minWidth }}>
+    <div ref={scrollRef} data-view-scroll className="h-full min-h-0 overflow-auto rounded-card border border-border bg-surface">
+      <table className="w-full table-fixed border-collapse text-caption" style={{ minWidth }}>
         <colgroup>
           {multi ? <col style={{ width: 40 }} /> : null}
           {visible.map(key => <col key={key} style={{ width: tableCols[key]?.width || defaultColWidth(key) }} />)}
           <col style={{ width: 104 }} />
         </colgroup>
-        <thead ref={headerRef} className="sticky top-0 z-10 bg-[color:var(--surface-2)]">
-          <tr className="border-b border-[color:var(--border)]">
+        <thead ref={headerRef} className="sticky top-0 z-10 bg-surface-2">
+          <tr className="border-b border-border">
             {multi ? (
               <th className="w-10 px-2 py-2 text-center align-middle">
                 <div className="flex items-center justify-center">
@@ -372,7 +369,7 @@ export function LibraryTable({
                 <StaticHead key={key} col={key} />
               )
             ))}
-            <th className="sticky right-0 z-20 w-[104px] border-l border-[color:var(--border)] bg-[color:var(--surface-2)] px-2 py-2 text-center text-[9.5px] tracking-[.4px] text-[color:var(--subtle)]">操作</th>
+            <th className="sticky right-0 z-20 w-[104px] border-l border-border bg-surface-2 px-2 py-2 text-center text-meta tracking-[.4px] text-subtle">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -388,9 +385,9 @@ export function LibraryTable({
       {!rows.length ? (
         <div className="grid min-h-[220px] place-items-center px-6 text-center">
           <div>
-            <div className="text-[12px] font-medium">没有符合条件的条目</div>
-            <div className="mt-1 text-[10px] text-[color:var(--subtle)]">
-              试试清空查询或筛选条件，或者去 <Link className="text-[color:var(--primary-2)] hover:underline" to="/charts">榜单获取</Link>。
+            <div className="text-body font-medium">没有符合条件的条目</div>
+            <div className="mt-1 text-meta text-subtle">
+              试试清空查询或筛选条件，或者去 <Link className="text-primary hover:underline" to="/acquire?mode=chart">获取数据</Link>。
             </div>
           </div>
         </div>

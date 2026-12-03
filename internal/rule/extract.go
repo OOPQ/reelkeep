@@ -23,22 +23,141 @@ func parseHTML(b []byte) (*goquery.Document, error) {
 func extractHTMLFields(doc *goquery.Document, scope *goquery.Selection, fields map[string]Field, pageURL *url.URL) (map[string]string, error) {
 	out := make(map[string]string, len(fields))
 	for name, f := range fields {
-		if f.Raw {
-			out[name] = rawField(doc, f, pageURL)
-			continue
+		v, err := extractHTMLField(doc, scope, f, pageURL)
+		if err != nil {
+			return nil, fmt.Errorf("字段 %s: %w", name, err)
 		}
-		if f.Selector == "" {
-			return nil, fmt.Errorf("字段 %s: HTML 页面必须用 selector", name)
-		}
-		var node *goquery.Selection
-		if scope != nil {
-			node = scope.Find(f.Selector).First()
-			if node.Length() == 0 && scope.Is(f.Selector) {
-				node = scope
+		out[name] = v
+	}
+	return out, nil
+}
+
+// extractHTMLField 提取单个 HTML 字段；alternatives 按顺序尝试，取第一个非空值。
+func extractHTMLField(doc *goquery.Document, scope *goquery.Selection, f Field, pageURL *url.URL) (string, error) {
+	if len(f.Alternatives) > 0 {
+		for _, alt := range f.Alternatives {
+			v, err := extractHTMLField(doc, scope, alt, pageURL)
+			if err != nil {
+				return "", err
 			}
-		} else {
-			node = doc.Find(f.Selector).First()
+			if strings.TrimSpace(v) != "" {
+				return v, nil
+			}
 		}
+		return "", nil
+	}
+	if f.Raw {
+		return rawField(doc, f, pageURL), nil
+	}
+	if f.Selector == "" {
+		return "", fmt.Errorf("HTML 页面必须用 selector")
+	}
+	var node *goquery.Selection
+	if scope != nil {
+		node = scope.Find(f.Selector).First()
+		if node.Length() == 0 && scope.Is(f.Selector) {
+			node = scope
+		}
+	} else {
+		node = doc.Find(f.Selector).First()
+	}
+	var v string
+	if node.Length() > 0 {
+		switch {
+		case f.Attr != "":
+			v, _ = node.Attr(f.Attr)
+		case f.HTML:
+			v, _ = node.Html()
+		default:
+			v = node.Text()
+		}
+	}
+	return postProcess(v, f, pageURL), nil
+}
+
+// extractJSONFields 在 JSON 对象（列表项或接口响应）上按 RFC 9535 取值。
+func extractJSONFields(root any, fields map[string]Field) (map[string]string, error) {
+	out := make(map[string]string, len(fields))
+	for name, f := range fields {
+		v, err := extractJSONField(root, f)
+		if err != nil {
+			return nil, fmt.Errorf("字段 %s: %w", name, err)
+		}
+		out[name] = v
+	}
+	return out, nil
+}
+
+// extractJSONField 提取单个 JSON 字段；alternatives 按顺序尝试。
+func extractJSONField(root any, f Field) (string, error) {
+	if len(f.Alternatives) > 0 {
+		for _, alt := range f.Alternatives {
+			v, err := extractJSONField(root, alt)
+			if err != nil {
+				return "", err
+			}
+			if strings.TrimSpace(v) != "" {
+				return v, nil
+			}
+		}
+		return "", nil
+	}
+	if f.JSONPath == "" {
+		return "", fmt.Errorf("JSON 页面必须用 jsonPath")
+	}
+	p, err := jsonpath.Parse(f.JSONPath)
+	if err != nil {
+		return "", err
+	}
+	nodes := p.Select(root)
+	if len(nodes) == 0 {
+		return f.Default, nil
+	}
+	v, err := scalarString(nodes[0])
+	if err != nil {
+		return "", err
+	}
+	return postProcess(v, f, nil), nil
+}
+
+// extractDetailFields 提取详情页字段：selector 与 schema.org JSON-LD 可混用。
+func extractDetailFields(doc *goquery.Document, fields map[string]Field, pageURL *url.URL) (map[string]string, error) {
+	out := make(map[string]string, len(fields))
+	for name, f := range fields {
+		v, err := extractDetailField(doc, f, pageURL)
+		if err != nil {
+			return nil, fmt.Errorf("字段 %s: %w", name, err)
+		}
+		out[name] = v
+	}
+	return out, nil
+}
+
+// extractDetailField 提取单个详情字段；alternatives 按顺序尝试。
+func extractDetailField(doc *goquery.Document, f Field, pageURL *url.URL) (string, error) {
+	if len(f.Alternatives) > 0 {
+		for _, alt := range f.Alternatives {
+			v, err := extractDetailField(doc, alt, pageURL)
+			if err != nil {
+				return "", err
+			}
+			if strings.TrimSpace(v) != "" {
+				return v, nil
+			}
+		}
+		return "", nil
+	}
+	switch {
+	case f.Raw:
+		return rawField(doc, f, pageURL), nil
+	case f.JSONLD != "":
+		v, err := extractJSONLD(doc, f.JSONLD)
+		if err != nil {
+			return "", err
+		}
+		return postProcess(v, f, pageURL), nil
+	case f.Selector != "":
+		node := doc.Find(f.Selector).First()
 		var v string
 		if node.Length() > 0 {
 			switch {
@@ -50,68 +169,10 @@ func extractHTMLFields(doc *goquery.Document, scope *goquery.Selection, fields m
 				v = node.Text()
 			}
 		}
-		out[name] = postProcess(v, f, pageURL)
+		return postProcess(v, f, pageURL), nil
+	default:
+		return "", fmt.Errorf("详情页需要 selector 或 jsonld")
 	}
-	return out, nil
-}
-
-// extractJSONFields 在 JSON 对象（列表项或接口响应）上按 RFC 9535 取值。
-func extractJSONFields(root any, fields map[string]Field) (map[string]string, error) {
-	out := make(map[string]string, len(fields))
-	for name, f := range fields {
-		if f.JSONPath == "" {
-			return nil, fmt.Errorf("字段 %s: JSON 页面必须用 jsonPath", name)
-		}
-		p, err := jsonpath.Parse(f.JSONPath)
-		if err != nil {
-			return nil, fmt.Errorf("字段 %s: %w", name, err)
-		}
-		nodes := p.Select(root)
-		if len(nodes) == 0 {
-			out[name] = f.Default
-			continue
-		}
-		v, err := scalarString(nodes[0])
-		if err != nil {
-			return nil, fmt.Errorf("字段 %s: %w", name, err)
-		}
-		out[name] = postProcess(v, f, nil)
-	}
-	return out, nil
-}
-
-// extractDetailFields 提取详情页字段：selector 与 schema.org JSON-LD 可混用。
-func extractDetailFields(doc *goquery.Document, fields map[string]Field, pageURL *url.URL) (map[string]string, error) {
-	out := make(map[string]string, len(fields))
-	for name, f := range fields {
-		switch {
-		case f.Raw:
-			out[name] = rawField(doc, f, pageURL)
-		case f.JSONLD != "":
-			v, err := extractJSONLD(doc, f.JSONLD)
-			if err != nil {
-				return nil, fmt.Errorf("字段 %s: %w", name, err)
-			}
-			out[name] = postProcess(v, f, pageURL)
-		case f.Selector != "":
-			node := doc.Find(f.Selector).First()
-			var v string
-			if node.Length() > 0 {
-				switch {
-				case f.Attr != "":
-					v, _ = node.Attr(f.Attr)
-				case f.HTML:
-					v, _ = node.Html()
-				default:
-					v = node.Text()
-				}
-			}
-			out[name] = postProcess(v, f, pageURL)
-		default:
-			return nil, fmt.Errorf("字段 %s: 详情页需要 selector 或 jsonld", name)
-		}
-	}
-	return out, nil
 }
 
 // jsonLDObject 取第一个指定 @type 的 JSON-LD 对象（如 ItemList）。

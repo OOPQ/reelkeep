@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/OOPQ/reelkeep/internal/model"
+	"github.com/OOPQ/reelkeep/internal/source"
 )
 
 type fakeURLScraper struct{}
@@ -40,10 +41,8 @@ func TestUsePlaylistScraper(t *testing.T) {
 		{"没有声明接口但能抓清单", fakePlaylistScraper{}, true},
 	}
 	for _, c := range cases {
-		if got := usePlaylistScraper(c.src.(interface {
-			ScrapeURL(context.Context, string) (model.Row, error)
-		})); got != c.want {
-			t.Errorf("%s: usePlaylistScraper=%v want %v", c.name, got, c.want)
+		if got := source.SupportsPlaylist(c.src); got != c.want {
+			t.Errorf("%s: SupportsPlaylist=%v want %v", c.name, got, c.want)
 		}
 	}
 }

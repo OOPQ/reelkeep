@@ -27,6 +27,24 @@ func (s *Server) handleInbox(w http.ResponseWriter, r *http.Request) {
 		items = []model.InboxItem{}
 	}
 	s.populateInboxCovers(items)
+	tokens := make([]string, 0, len(items))
+	for _, it := range items {
+		tokens = append(tokens, it.Token)
+	}
+	if states, err := s.st.TokenMediaStates(tokens); err == nil {
+		for i := range items {
+			st := states[items[i].Token]
+			items[i].DownloadState = st.DownloadState
+			switch {
+			case st.HasFile:
+				items[i].FileState = "present"
+			case st.InLibrary:
+				items[i].FileState = "missing"
+			default:
+				items[i].FileState = "none"
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items, "total": total})
 }
 
@@ -74,6 +92,23 @@ func (s *Server) chartEntryStatuses(chartID string, entries []model.RankEntry) (
 			statuses[token] = "added"
 		}
 	}
+	if states, err := s.st.TokenMediaStates(tokens); err == nil {
+		for token, state := range states {
+			if !state.InLibrary {
+				continue
+			}
+			switch {
+			case state.HasFile:
+				statuses[token] = "downloaded"
+			case state.DownloadState == "failed":
+				statuses[token] = "download_failed"
+			case state.DownloadState == "queued" || state.DownloadState == "downloading":
+				statuses[token] = "downloading"
+			default:
+				statuses[token] = "added"
+			}
+		}
+	}
 	if lifecycle, err := s.st.TokenLifecycle(tokens, uids); err == nil {
 		for token, status := range lifecycle {
 			if status == "deleted" {
@@ -110,7 +145,8 @@ func (s *Server) handleInboxSummary(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleInboxApply(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		IDs []int64 `json:"ids"`
+		IDs      []int64 `json:"ids"`
+		Download bool    `json:"download"`
 	}
 	if err := decodeJSON(r, &body); err != nil || len(body.IDs) == 0 {
 		bad(w, "ids 为空")
@@ -125,7 +161,7 @@ func (s *Server) handleInboxApply(w http.ResponseWriter, r *http.Request) {
 		bad(w, err.Error())
 		return
 	}
-	applied, skipped, failed, needsResolve, err := s.applyInboxItems(items)
+	applied, skipped, failed, needsResolve, appliedTokens, err := s.applyInboxItems(items)
 	if err != nil {
 		bad(w, "入库失败: "+err.Error())
 		return
@@ -133,16 +169,22 @@ func (s *Server) handleInboxApply(w http.ResponseWriter, r *http.Request) {
 	if needsResolve == nil {
 		needsResolve = []int64{}
 	}
+	queued, downloadFailed := 0, 0
+	if body.Download && len(appliedTokens) > 0 {
+		res := s.enqueueDownloadTokens(appliedTokens, "", "", nil)
+		queued = res.Started
+		downloadFailed = len(res.Errors)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "applied": applied, "skipped": skipped, "failed": failed,
-		"needsResolve": needsResolve,
+		"needsResolve": needsResolve, "queued": queued, "downloadFailed": downloadFailed,
 	})
 }
 
 // applyInboxItems merges a batch in memory, then writes items and inbox statuses
 // in one database transaction. Nothing is mutated in memory until the commit
 // succeeds, so a failed write cannot leave an item imported but inbox pending.
-func (s *Server) applyInboxItems(items []model.InboxItem) (applied, skipped, failed int, needsResolve []int64, err error) {
+func (s *Server) applyInboxItems(items []model.InboxItem) (applied, skipped, failed int, needsResolve []int64, appliedTokens []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().Format("2006-01-02 15:04:05")
@@ -201,6 +243,7 @@ func (s *Server) applyInboxItems(items []model.InboxItem) (applied, skipped, fai
 			changed[i] = merged
 			dirty = append(dirty, merged)
 			statuses[it.ID] = "added"
+			appliedTokens = append(appliedTokens, merged.Token)
 			applied++
 			continue
 		}
@@ -214,6 +257,7 @@ func (s *Server) applyInboxItems(items []model.InboxItem) (applied, skipped, fai
 		row.LastSeen = now
 		addedRows = append(addedRows, row)
 		addedTokens = append(addedTokens, row.Token)
+		appliedTokens = append(appliedTokens, row.Token)
 		dirty = append(dirty, row)
 		statuses[it.ID] = "added"
 		applied++
@@ -221,7 +265,7 @@ func (s *Server) applyInboxItems(items []model.InboxItem) (applied, skipped, fai
 
 	if len(statuses) > 0 {
 		if err := s.st.ApplyInboxBatch(dirty, statuses); err != nil {
-			return 0, 0, 0, nil, err
+			return 0, 0, 0, nil, nil, err
 		}
 	}
 	for i, row := range changed {
@@ -248,7 +292,7 @@ func (s *Server) applyInboxItems(items []model.InboxItem) (applied, skipped, fai
 		default:
 		}
 	}
-	return applied, skipped, failed, needsResolve, nil
+	return applied, skipped, failed, needsResolve, appliedTokens, nil
 }
 
 func (s *Server) handleInboxStatus(w http.ResponseWriter, r *http.Request) {

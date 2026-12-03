@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	goytdlp "github.com/lrstanley/go-ytdlp"
+
+	"github.com/OOPQ/reelkeep/internal/netproxy"
 )
 
 func TestValidateURL(t *testing.T) {
@@ -100,7 +102,7 @@ func TestExtractCommandUsesYtDlpDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.path = fake
-	cmd := c.command("http://127.0.0.1:7890", `D:\cookies.txt`).JsRuntimes(`bun:C:\bun.exe`)
+	cmd := c.command(netproxy.NewConfig("manual", "http://127.0.0.1:7890"), `D:\cookies.txt`).JsRuntimes(`bun:C:\bun.exe`)
 	built := cmd.BuildCommand(context.Background(), "https://example.com/watch?v=1")
 	joined := strings.Join(built.Args, " ")
 	for _, want := range []string{
@@ -121,7 +123,7 @@ func TestMinimalCommandDropsNewFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.path = fake
-	built := c.minimalCommand("", "").BuildCommand(context.Background(), "https://example.com/watch?v=1")
+	built := c.minimalCommand(netproxy.NewConfig("system", ""), "").BuildCommand(context.Background(), "https://example.com/watch?v=1")
 	joined := strings.Join(built.Args, " ")
 	if !strings.Contains(joined, "--format bv*+ba/b") {
 		t.Fatalf("minimal command missing format: %s", joined)

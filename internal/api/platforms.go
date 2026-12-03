@@ -53,6 +53,7 @@ func (s *Server) platformInfos(ctx context.Context, q string, offset, limit int,
 		}
 	}
 	all := platformpkg.FilterList(s.platformCatalog(ctx), q)
+	all = dedupePlatforms(all)
 	if installedOnly {
 		filtered := all[:0]
 		for _, p := range all {
@@ -173,6 +174,29 @@ func (s *Server) handlePlatformInstall(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "platform": info, "charts": platformCharts})
+}
+
+// dedupePlatforms 按 ID 和显示名去重；yt-dlp extractor 可能存在多个同义项，
+// 平台目录里只应该出现一次。
+func dedupePlatforms(list []platformpkg.Platform) []platformpkg.Platform {
+	seenID := make(map[string]bool, len(list))
+	seenName := make(map[string]bool, len(list))
+	out := make([]platformpkg.Platform, 0, len(list))
+	for _, p := range list {
+		id := strings.ToLower(strings.TrimSpace(p.ID))
+		name := strings.ToLower(strings.TrimSpace(p.Name))
+		if (id != "" && seenID[id]) || (name != "" && seenName[name]) {
+			continue
+		}
+		if id != "" {
+			seenID[id] = true
+		}
+		if name != "" {
+			seenName[name] = true
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 func (s *Server) handlePlatformUninstall(w http.ResponseWriter, r *http.Request) {

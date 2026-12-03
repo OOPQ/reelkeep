@@ -32,12 +32,12 @@ function speedLabel(speed?: number): string {
 
 function TaskProgress({ value, indeterminate }: { value?: number; indeterminate?: boolean }) {
   return (
-    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[color:color-mix(in_srgb,var(--foreground)_8%,transparent)]">
+    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-3">
       {indeterminate ? (
-        <div className="h-full w-1/3 animate-pulse rounded-full bg-[color:var(--primary)]" />
+        <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
       ) : (
         <div
-          className="h-full rounded-full bg-[color:var(--primary)] transition-[width] duration-300"
+          className="h-full rounded-full bg-primary transition-[width] duration-300"
           style={{ width: `${Math.max(0, Math.min(100, value || 0))}%` }}
         />
       )}
@@ -47,12 +47,12 @@ function TaskProgress({ value, indeterminate }: { value?: number; indeterminate?
 
 function kindIcon(kind: string): React.ReactNode {
   switch (kind) {
-    case 'scrape': return <Search className="size-3.5 shrink-0 text-[color:var(--primary-2)]" />
-    case 'chart': return <BarChart3 className="size-3.5 shrink-0 text-[color:var(--primary-2)]" />
-    case 'dedupe': return <ScanSearch className="size-3.5 shrink-0 text-[color:var(--primary-2)]" />
-    case 'download': return <Download className="size-3.5 shrink-0 text-[color:var(--primary-2)]" />
-    case 'tools': return <Wrench className="size-3.5 shrink-0 text-[color:var(--primary-2)]" />
-    default: return <Activity className="size-3.5 shrink-0 text-[color:var(--primary-2)]" />
+    case 'scrape': return <Search className="size-3.5 shrink-0 text-primary" />
+    case 'chart': return <BarChart3 className="size-3.5 shrink-0 text-primary" />
+    case 'dedupe': return <ScanSearch className="size-3.5 shrink-0 text-primary" />
+    case 'download': return <Download className="size-3.5 shrink-0 text-primary" />
+    case 'tools': return <Wrench className="size-3.5 shrink-0 text-primary" />
+    default: return <Activity className="size-3.5 shrink-0 text-primary" />
   }
 }
 
@@ -82,15 +82,15 @@ function TaskCard({
   const elapsed = formatElapsed(task.elapsedSeconds)
   const title = (
     <>
-      <div className="truncate text-[11px] font-medium">{task.title}</div>
-      <div className="truncate text-[9px] text-[color:var(--subtle)]">
+      <div className="truncate text-caption font-medium">{task.title}</div>
+      <div className="truncate text-meta text-subtle">
         {[detail, elapsed].filter(Boolean).join(' · ')}
       </div>
     </>
   )
 
   return (
-    <div className="rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-2)]/70 p-2.5">
+    <div className="rounded-xl border border-border bg-surface-2/70 p-2.5">
       <div className="flex min-w-0 items-center gap-2">
         {kindIcon(task.kind)}
         {task.href ? (
@@ -100,7 +100,7 @@ function TaskCard({
         ) : (
           <div className="min-w-0 flex-1">{title}</div>
         )}
-        <span className="shrink-0 text-[9px] text-[color:var(--subtle)]">{stateLabel(task)}</span>
+        <span className="shrink-0 text-meta text-subtle">{stateLabel(task)}</span>
         {(task.actions || []).map(action => {
           const key = `${task.id}:${action.id}`
           return (
@@ -108,7 +108,7 @@ function TaskCard({
               key={action.id}
               size="icon-sm"
               variant="ghost"
-              className={cn('size-6', action.danger && 'text-[color:var(--subtle)] hover:text-[color:var(--danger)]')}
+              className={cn('size-6', action.danger && 'text-subtle hover:text-danger')}
               title={action.label}
               aria-label={action.label}
               disabled={pending === key}
@@ -120,7 +120,7 @@ function TaskCard({
         })}
       </div>
       <TaskProgress value={progress.value} indeterminate={progress.indeterminate} />
-      <div className="mt-1 flex items-center gap-2 text-[9px] text-[color:var(--subtle)]">
+      <div className="mt-1 flex items-center gap-2 text-meta text-subtle">
         {download ? (
           <span>
             {formatBytes(task.progress.bytes || 0)}
@@ -130,7 +130,7 @@ function TaskCard({
         ) : task.progress.total > 0 ? (
           <span>{task.progress.done}/{task.progress.total}</span>
         ) : null}
-        {task.state === 'failed' && task.error ? <span className="truncate text-[color:var(--danger)]">{task.error}</span> : null}
+        {task.state === 'failed' && task.error ? <span className="truncate text-danger">{task.error}</span> : null}
       </div>
     </div>
   )
@@ -219,37 +219,37 @@ export function TaskCenter() {
       <button
         type="button"
         onClick={() => setOpen(value => !value)}
-        className="relative flex h-8 max-w-[210px] items-center gap-1.5 overflow-hidden rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2 text-[10px] text-[color:var(--muted)] transition-colors hover:border-[color:var(--border-strong)] hover:text-[color:var(--foreground)]"
+        className="relative flex h-8 max-w-[210px] items-center gap-1.5 overflow-hidden rounded-lg border border-border bg-surface-2 px-2 text-meta text-muted transition-colors hover:border-border-strong hover:text-foreground"
         title={summary || `${taskCount} 个任务`}
         aria-label={open ? '收起任务中心' : '展开任务中心'}
         aria-expanded={open}
       >
-        <Loader2 className="size-3.5 shrink-0 animate-spin text-[color:var(--primary-2)]" />
+        <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
         <span className="shrink-0 tabular-nums">任务 {taskCount}</span>
-        <span className="hidden min-w-0 truncate text-[9px] text-[color:var(--subtle)] xl:inline">{summary}</span>
+        <span className="hidden min-w-0 truncate text-meta text-subtle xl:inline">{summary}</span>
         <ChevronDown className={cn('ml-auto size-3 shrink-0 transition-transform', open && 'rotate-180')} />
         {pillProgress > 0 ? (
-          <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[color:color-mix(in_srgb,var(--primary)_18%,transparent)]">
-            <span className="block h-full bg-[color:var(--primary)]" style={{ width: `${pillProgress}%` }} />
+          <span className="absolute inset-x-0 bottom-0 h-0.5 bg-primary-soft">
+            <span className="block h-full bg-primary" style={{ width: `${pillProgress}%` }} />
           </span>
         ) : null}
       </button>
 
       {open ? (
         <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-[min(380px,calc(100vw-32px))]">
-          <div className="overflow-hidden rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface)]/95 shadow-[0_18px_50px_rgba(0,0,0,.35)] backdrop-blur-xl">
-            <div className="flex items-center gap-2 border-b border-[color:var(--border)] px-3 py-2.5">
+          <div className="overflow-hidden rounded-2xl border border-border bg-surface/95 shadow-[0_18px_50px_rgba(0,0,0,.35)] backdrop-blur-xl">
+            <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
               <span className="relative flex size-2.5 shrink-0">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-[color:var(--primary)] opacity-50" />
-                <span className="relative inline-flex size-2.5 rounded-full bg-[color:var(--primary)]" />
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary opacity-50" />
+                <span className="relative inline-flex size-2.5 rounded-full bg-primary" />
               </span>
-              <span className="text-[11px] font-medium">进行中的任务</span>
+              <span className="text-caption font-medium">进行中的任务</span>
               <Badge tone="new">{taskCount}</Badge>
-              <span className="ml-auto text-[9px] text-[color:var(--subtle)]">后台运行</span>
+              <span className="ml-auto text-meta text-subtle">后台运行</span>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="grid size-6 place-items-center rounded-md text-[color:var(--subtle)] hover:bg-[color:var(--surface-2)] hover:text-[color:var(--foreground)]"
+                className="grid size-6 place-items-center rounded-md text-subtle hover:bg-surface-2 hover:text-foreground"
                 title="收起任务中心"
                 aria-label="收起任务中心"
               >
@@ -265,14 +265,14 @@ export function TaskCenter() {
                 <button
                   type="button"
                   onClick={() => { setOpen(false); navigate('/queue?tab=active') }}
-                  className="w-full rounded-md py-1 text-[9.5px] text-[color:var(--primary-2)] hover:bg-[color:var(--surface-3)]"
+                  className="w-full rounded-md py-1 text-meta text-primary hover:bg-surface-3"
                 >
                   还有 {downloads.length - visibleDownloads.length} 项 · 查看下载队列
                 </button>
               ) : null}
             </div>
 
-            <div className="flex items-center gap-2 border-t border-[color:var(--border)] px-3 py-2 text-[9px] text-[color:var(--subtle)]">
+            <div className="flex items-center gap-2 border-t border-border px-3 py-2 text-meta text-subtle">
               <Activity className="size-3" />
               <span>收起后任务继续在后台运行</span>
             </div>

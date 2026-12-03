@@ -33,8 +33,11 @@ func (f *HTTPFetcher) tlsHTTPClient() (tlsclient.HttpClient, error) {
 		return nil, fmt.Errorf("未知的 tlsProfile %q（可选 chrome / firefox / safari）", f.tlsProfile)
 	}
 	proxy := ""
-	if f.proxyFn != nil {
-		proxy = strings.TrimSpace(f.proxyFn())
+	if f.allowProxy && f.proxyFn != nil {
+		eff := f.proxyFn().Effective()
+		if pu, err := eff.ProxyFor(&http.Request{URL: &url.URL{Scheme: "https"}}); err == nil && pu != nil {
+			proxy = pu.String()
+		}
 	}
 	key := f.tlsProfile + "|" + proxy
 	f.tlsMu.Lock()
@@ -67,8 +70,11 @@ func (f *HTTPFetcher) getTLS(ctx context.Context, u *url.URL, headers map[string
 		return nil, err
 	}
 	proxy := ""
-	if f.proxyFn != nil {
-		proxy = strings.TrimSpace(f.proxyFn())
+	if f.allowProxy && f.proxyFn != nil {
+		eff := f.proxyFn().Effective()
+		if pu, err := eff.ProxyFor(&http.Request{URL: &url.URL{Scheme: "https", Host: u.Host}}); err == nil && pu != nil {
+			proxy = pu.String()
+		}
 	}
 	if proxy == "" {
 		if err := assertPublicHost(ctx, u.Hostname()); err != nil {

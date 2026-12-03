@@ -1,16 +1,13 @@
 import type { ChartInfo } from './types'
 
-export type ChartEnabledFilter = 'all' | 'enabled' | 'disabled'
+export type ChartTab = 'favorites' | 'all' | 'deleted'
 export type ChartSnapshotFilter = 'all' | 'ok' | 'failed' | 'never'
 export type ChartPendingFilter = 'all' | 'has'
 export type ChartKindFilter = 'all' | 'numeric' | 'latest'
-export type ChartFavoriteFilter = 'all' | 'only'
 
 export type ChartFilters = {
   q: string
   source: string
-  favorites: ChartFavoriteFilter
-  enabled: ChartEnabledFilter
   snapshot: ChartSnapshotFilter
   pending: ChartPendingFilter
   kind: ChartKindFilter
@@ -19,11 +16,16 @@ export type ChartFilters = {
 export const EMPTY_CHART_FILTERS: ChartFilters = {
   q: '',
   source: 'all',
-  favorites: 'all',
-  enabled: 'all',
   snapshot: 'all',
   pending: 'all',
   kind: 'all',
+}
+
+export function chartTabFromParams(params: URLSearchParams): ChartTab {
+  const value = (params.get('tab') || '').toLowerCase()
+  if (value === 'all' || value === 'deleted') return value
+  // 默认进入“收藏”；旧链接的 favorites=1 也归到这里。
+  return 'favorites'
 }
 
 export function chartSourceID(info: ChartInfo): string {
@@ -34,12 +36,16 @@ export function matchesChartFilters(
   info: ChartInfo,
   filters: ChartFilters,
   pendingByChart: Record<string, number> = {},
+  tab: ChartTab = 'all',
 ): boolean {
   const chart = info.chart
+  if (tab === 'deleted') {
+    if (!chart.deleted) return false
+  } else {
+    if (chart.deleted) return false
+    if (tab === 'favorites' && !chart.favorite) return false
+  }
   if (filters.source !== 'all' && chartSourceID(info) !== filters.source.toLowerCase()) return false
-  if (filters.favorites === 'only' && !chart.favorite) return false
-  if (filters.enabled === 'enabled' && !chart.enabled) return false
-  if (filters.enabled === 'disabled' && chart.enabled) return false
   if (filters.snapshot === 'ok' && info.latest?.status !== 'ok') return false
   if (filters.snapshot === 'failed' && (!info.latest || info.latest.status === 'ok')) return false
   if (filters.snapshot === 'never' && !!info.latest) return false
@@ -57,16 +63,15 @@ export function filterCharts(
   charts: ChartInfo[],
   filters: ChartFilters,
   pendingByChart: Record<string, number> = {},
+  tab: ChartTab = 'all',
 ): ChartInfo[] {
-  return charts.filter(info => matchesChartFilters(info, filters, pendingByChart))
+  return charts.filter(info => matchesChartFilters(info, filters, pendingByChart, tab))
 }
 
 export function countActiveFilters(filters: ChartFilters): number {
   let n = 0
   if (filters.q.trim()) n++
   if (filters.source !== 'all') n++
-  if (filters.favorites !== 'all') n++
-  if (filters.enabled !== 'all') n++
   if (filters.snapshot !== 'all') n++
   if (filters.pending !== 'all') n++
   if (filters.kind !== 'all') n++
@@ -81,8 +86,6 @@ export function chartFiltersFromParams(params: URLSearchParams): ChartFilters {
   return {
     q: params.get('q') || '',
     source: (params.get('source') || 'all').toLowerCase(),
-    favorites: params.get('favorites') === '1' ? 'only' : 'all',
-    enabled: oneOf(params.get('enabled'), ['all', 'enabled', 'disabled'], 'all'),
     snapshot: oneOf(params.get('snapshot'), ['all', 'ok', 'failed', 'never'], 'all'),
     pending: oneOf(params.get('pending'), ['all', 'has'], 'all'),
     kind: oneOf(params.get('kind'), ['all', 'numeric', 'latest'], 'all'),

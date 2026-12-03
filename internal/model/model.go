@@ -152,11 +152,13 @@ type RankChart struct {
 	SourceID    string `json:"sourceId,omitempty"`
 	ChartKey    string `json:"chartKey,omitempty"`
 	Origin      string `json:"origin,omitempty"`
-	Enabled     bool   `json:"enabled"`
-	Favorite    bool   `json:"favorite,omitempty"`
-	Hidden      bool   `json:"hidden,omitempty"`
+	// AutoMode 控制抓取成功后的自动处理：off | inbox | download。
+	AutoMode string `json:"autoMode,omitempty"`
+	Enabled  bool   `json:"enabled"`
+	Favorite bool   `json:"favorite,omitempty"`
+	Hidden   bool   `json:"hidden,omitempty"`
 	// Deleted 区分“用户删除”和“源/rank 暂时移除”；后者在源恢复时重新可见。
-	Deleted   bool   `json:"-"`
+	Deleted   bool   `json:"deleted,omitempty"`
 	CreatedAt string `json:"createdAt,omitempty"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
 }
@@ -239,10 +241,13 @@ type InboxItem struct {
 	ProbeError  string    `json:"probeError,omitempty"`
 	Error       string    `json:"error,omitempty"`
 	Status      string    `json:"status"` // pending | queued | added | ignored | failed
-	HasRow      bool      `json:"hasRow"`
-	RowJSON     string    `json:"-"`
-	CreatedAt   string    `json:"createdAt"`
-	UpdatedAt   string    `json:"updatedAt"`
+	// DownloadState/FileState 是只读派生状态，用于展示“入库后有没有真正下载成功”。
+	DownloadState string `json:"downloadState,omitempty"`
+	FileState     string `json:"fileState,omitempty"`
+	HasRow        bool   `json:"hasRow"`
+	RowJSON       string `json:"-"`
+	CreatedAt     string `json:"createdAt"`
+	UpdatedAt     string `json:"updatedAt"`
 }
 
 // LinkCandidate 保留旧名字，API/测试兼容；实际存储统一为 InboxItem。
@@ -250,12 +255,14 @@ type LinkCandidate = InboxItem
 
 // DownloadTask 是一条下载任务（持久化在 download_tasks 表）。
 type DownloadTask struct {
-	Token        string `json:"token"`
-	UID          string `json:"uid,omitempty"`
-	Source       string `json:"source"`
-	SourceID     string `json:"sourceId"`
-	URL          string `json:"url"`
-	Mode         string `json:"mode"` // http | hls | torrent
+	Token    string `json:"token"`
+	UID      string `json:"uid,omitempty"`
+	Source   string `json:"source"`
+	SourceID string `json:"sourceId"`
+	URL      string `json:"url"`
+	Mode     string `json:"mode"` // http | hls | ytdlp | torrent
+	// Quality 是 yt-dlp 画质上限（best/2160/1440/1080/720/480）；空表示跟随设置。
+	Quality      string `json:"quality,omitempty"`
 	Files        []int  `json:"files,omitempty"`
 	Name         string `json:"name,omitempty"`
 	Headers      string `json:"headers"` // JSON: {"Referer":"..."}

@@ -33,6 +33,19 @@ func (s *Server) writeScrapeDiag(runID string, j *scrapeJob, rows []model.Row, s
 		"files": []string{"result.csv", "progress.json", "scrape.log"},
 		"url":   "/api/diagnostics/scrape/file?run=" + runID,
 	}
+	// 字段诊断单独落文件：选择器失效时能直接看出是哪一栏没提取到。
+	j.mu.Lock()
+	report := j.Report
+	j.mu.Unlock()
+	if report != nil {
+		if snap := report.Snapshot(); snap != nil {
+			if b, err := json.MarshalIndent(snap, "", "  "); err == nil {
+				_ = os.WriteFile(filepath.Join(dir, "missing-fields.json"), b, 0o644)
+				meta["files"] = append(meta["files"].([]string), "missing-fields.json")
+				meta["emptyFields"] = snap["emptyFields"]
+			}
+		}
+	}
 	mb, _ := json.MarshalIndent(meta, "", "  ")
 	_ = os.WriteFile(filepath.Join(dir, "meta.json"), mb, 0o644)
 

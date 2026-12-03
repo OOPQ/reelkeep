@@ -163,19 +163,16 @@ export function TranscodePanel() {
   }, [job.running, job.state, qc])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
-      <Card className="shrink-0 p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
+      <Card className="shrink-0 p-3">
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
-            <div className="text-[12px] font-medium">压缩 / 转码</div>
-            <div className="mt-1 text-[9.5px] text-[color:var(--subtle)]">
+            <div className="text-body font-medium">压缩 / 转码</div>
+            <div className="mt-1 text-meta text-subtle">
               默认压缩后替换原条目，原文件保留在 cache/transcode-backups，确认无误后可再清理。
             </div>
-            <div className="mt-1 text-[9px] text-[color:var(--muted)]">
-              {(presets.data?.presets || []).find(p => p.id === preset)?.desc || '选择预设后显示目标编码和预估体积'}
-            </div>
             {selected.size > 0 ? (
-              <div className="mt-1.5 text-[9.5px] text-[color:var(--primary-2)]">
+              <div className="mt-1.5 text-meta text-primary">
                 {totalEstimate.data
                   ? `已选 ${selected.size} 条 · 当前 ${formatBytes(totalEstimate.data.currentSize)} → 预计 ${formatBytes(totalEstimate.data.estimatedSize)} · 预计节省 ${formatBytes(totalEstimate.data.savedBytes)}`
                   : `已选 ${selected.size} 条 · 正在估算…`}
@@ -193,17 +190,17 @@ export function TranscodePanel() {
           </div>
         </div>
 
-        <div className="mt-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-2)] p-3">
-          <div className="flex flex-wrap items-center gap-2 text-[9.5px] text-[color:var(--muted)]">
+        <div className="mt-2 rounded-lg border border-border bg-surface-2 p-2">
+          <div className="flex flex-wrap items-center gap-2 text-meta text-muted">
             <span className="font-medium">{job.running ? '正在压缩' : job.state === 'done' ? '压缩完成' : job.state === 'cancelled' ? '已取消' : job.state === 'failed' ? '压缩失败' : '等待任务'}</span>
             <span>{job.total ? `${job.done || 0}/${job.total}` : ''}</span>
             {job.speed ? <span>{job.speed}</span> : null}
             {job.current ? <span className="truncate font-mono">{job.current}</span> : null}
           </div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[color:var(--surface-3)]">
-            <div className="h-full bg-[color:var(--primary)] transition-all" style={{ width: `${Math.max(0, Math.min(100, job.progress || 0))}%` }} />
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-3">
+            <div className="h-full bg-primary transition-all" style={{ width: `${Math.max(0, Math.min(100, job.progress || 0))}%` }} />
           </div>
-          {job.error ? <div className="mt-2 text-[9.5px] text-[color:var(--warning)]">{job.error}</div> : null}
+          {job.error ? <div className="mt-2 text-meta text-warning">{job.error}</div> : null}
         </div>
       </Card>
 
@@ -213,81 +210,78 @@ export function TranscodePanel() {
       </div>
 
       <Card className={cn('flex min-h-0 flex-1 flex-col overflow-hidden', view !== 'candidates' && 'hidden')}>
-        <div className="flex items-center gap-2 border-b border-[color:var(--border)] px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1.5">
           <Checkbox checked={all} onCheckedChange={v => setSelected(v === true ? new Set(list.map(r => r.token)) : new Set())} aria-label="全选" />
-          <span className="text-[10px] text-[color:var(--muted)]">最近完成的视频</span>
-          <span className="ml-auto text-[9px] text-[color:var(--subtle)]">选择后开始压缩</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 border-b border-[color:var(--border)] px-3 py-2">
-          <input value={cq} onChange={e => { setCq(e.target.value); setCpage(0) }} placeholder="搜索标题 / token" className="h-7 min-w-[180px] flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--surface-2)] px-2 text-[9.5px] outline-none" />
-          <label className="flex items-center gap-1 text-[9px] text-[color:var(--muted)]"><Checkbox checked={includeCompressed} onCheckedChange={v => { setIncludeCompressed(v === true); setCpage(0) }} /> 显示已压缩</label>
-          <span className="text-[9px] text-[color:var(--subtle)]">{rows.data?.total || 0} 条</span>
+          <span className="text-meta text-muted">最近完成的视频</span>
+          <input value={cq} onChange={e => { setCq(e.target.value); setCpage(0) }} placeholder="搜索标题 / token" className="h-7 min-w-[160px] flex-1 rounded-md border border-border bg-surface-2 px-2 text-meta outline-none" />
+          <label className="flex items-center gap-1 text-meta text-muted"><Checkbox checked={includeCompressed} onCheckedChange={v => { setIncludeCompressed(v === true); setCpage(0) }} /> 显示已压缩</label>
+          <span className="text-meta text-subtle">{rows.data?.total || 0} 条</span>
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
           {list.map(row => {
             const checked = selected.has(row.token)
             const est = row.estimates?.[preset]
             return (
-              <label key={row.token} className={cn('flex min-w-0 cursor-pointer items-center gap-2.5 border-b border-[color:var(--border)] px-3 py-2 text-[10px] last:border-b-0', checked && 'bg-[color:color-mix(in_srgb,var(--primary)_6%,transparent)]', !row.canStart && 'opacity-55')}>
+              <label key={row.token} className={cn('flex min-w-0 cursor-pointer items-center gap-2.5 border-b border-border px-3 py-2 text-meta last:border-b-0', checked && 'bg-primary-soft', !row.canStart && 'opacity-55')}>
                 <Checkbox checked={checked} disabled={!row.canStart} onCheckedChange={() => { if (row.canStart) toggle(row.token) }} />
-                <span className="h-10 w-14 shrink-0 overflow-hidden rounded-md bg-[color:var(--surface-2)]">
-                  <CoverImage token={row.token} alt={row.title || row.token} className="h-full w-full" />
+                <span className="h-10 w-14 shrink-0 overflow-hidden rounded-md bg-surface-2">
+                  <CoverImage token={row.token} alt={row.title || row.token} fit="contain" className="h-full w-full" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{row.title || row.token}</span>
-                  <span className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[9px] text-[color:var(--subtle)]">
+                  <span className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 text-meta text-subtle">
                     <span>{row.duration || '—'}</span><span>{row.res || '—'}</span><span>{formatBytes(row.fileSize)}</span>
                     <span>{row.probe?.videoCodec ? `${row.probe.videoCodec.toUpperCase()} · ${Math.round((row.probe.bitrate || 0) / 1000)} kbps` : '编码检测中'}</span>
                     {row.probe?.audioCodec ? <span>{row.probe.audioCodec.toUpperCase()} {row.probe.audioChannels || ''}</span> : null}
                   </span>
                   {est?.estimatedSize ? (
-                    <span className={cn('mt-0.5 block text-[9px]', (est.savedBytes || 0) > 0 ? 'text-[color:var(--primary-2)]' : 'text-[color:var(--warning)]')}>
+                    <span className={cn('mt-0.5 block text-meta', (est.savedBytes || 0) > 0 ? 'text-primary' : 'text-warning')}>
                       {(est.savedBytes || 0) > 0
                         ? `预计 ${formatBytes(est.estimatedSize)} · 省 ${Math.round(est.savedPercent || 0)}% · ${est.quality || ''}`
                         : '源文件码率较低，压缩收益很小'}
                     </span>
                   ) : null}
                 </span>
-                {row.activeJob ? <span className="text-[9px] text-[color:var(--warning)]">压缩中</span> : row.lastJob ? <span className="text-[9px] text-[color:var(--success)]">已压缩</span> : null}
-                {checked ? <Check className="size-3.5 text-[color:var(--primary-2)]" /> : null}
+                {row.activeJob ? <span className="text-meta text-warning">压缩中</span> : row.lastJob ? <span className="text-meta text-success">已压缩</span> : null}
+                {checked ? <Check className="size-3.5 text-primary" /> : null}
               </label>
             )
           })}
-          {!list.length ? <div className="p-6 text-center text-[10px] text-[color:var(--subtle)]">没有可压缩的本地视频</div> : null}
+          {!list.length ? <div className="p-6 text-center text-meta text-subtle">没有可压缩的本地视频</div> : null}
         </div>
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[color:var(--border)] px-3 py-2">
-          <span className="text-[9px] text-[color:var(--subtle)]">第 {cpage + 1} 页 · {rows.data?.total || 0} 条</span>
-          <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" disabled={cpage === 0} onClick={() => setCpage(p => Math.max(0, p - 1))}>上一页</Button>
-          <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" disabled={(cpage + 1) * 50 >= (rows.data?.total || 0)} onClick={() => setCpage(p => p + 1)}>下一页</Button>
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-3 py-1.5">
+          <span className="text-meta text-subtle">第 {cpage + 1} 页 · {rows.data?.total || 0} 条</span>
+          <Button size="sm" variant="outline" className="h-6 px-2 text-meta" disabled={cpage === 0} onClick={() => setCpage(p => Math.max(0, p - 1))}>上一页</Button>
+          <Button size="sm" variant="outline" className="h-6 px-2 text-meta" disabled={(cpage + 1) * 50 >= (rows.data?.total || 0)} onClick={() => setCpage(p => p + 1)}>下一页</Button>
         </div>
       </Card>
 
       <Card className={cn('flex min-h-0 flex-1 flex-col overflow-hidden', view !== 'history' && 'hidden')}>
-        <div className="flex items-center gap-2 border-b border-[color:var(--border)] px-3 py-2">
-          <span className="text-[10px] text-[color:var(--muted)]">压缩历史 / 备份</span>
-          <select value={jstate} onChange={e => { setJstate(e.target.value); setJpage(0) }} className="h-6 rounded border border-[color:var(--border)] bg-[color:var(--surface-2)] px-1 text-[9px]">
+        <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+          <span className="text-meta text-muted">压缩历史 / 备份</span>
+          <select value={jstate} onChange={e => { setJstate(e.target.value); setJpage(0) }} className="h-6 rounded border border-border bg-surface-2 px-1 text-meta">
             <option value="">全部</option><option value="active">进行中</option><option value="done">完成</option><option value="failed">失败</option><option value="rolled_back">已恢复</option>
           </select>
-          <span className="text-[9px] text-[color:var(--subtle)]">{jobs.data?.total || 0} 条</span>
-          <Button size="sm" variant="ghost" className="ml-auto h-6 px-2 text-[9px]" onClick={() => void cleanup()}>清理 7 天前备份</Button>
+          <span className="text-meta text-subtle">{jobs.data?.total || 0} 条</span>
+          <Button size="sm" variant="ghost" className="ml-auto h-6 px-2 text-meta" onClick={() => void cleanup()}>清理 7 天前备份</Button>
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
           {(jobs.data?.jobs || []).map(j => (
-            <div key={j.id} className="flex flex-wrap items-center gap-2 border-b border-[color:var(--border)] px-3 py-2 text-[9.5px] last:border-b-0">
+            <div key={j.id} className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-meta last:border-b-0">
               <span className="min-w-0 flex-1 truncate font-mono">{j.token}</span>
-              <span className="text-[color:var(--subtle)]">{j.state}</span>
+              <span className="text-subtle">{j.state}</span>
               {j.oldSize && j.newSize ? <span>{formatBytes(j.oldSize)} → {formatBytes(j.newSize)}</span> : null}
-              {j.backupPath ? <span className="text-[color:var(--success)]">有备份</span> : null}
-              {j.state === 'done' && j.backupPath ? <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" onClick={() => void restore(j.id)}>恢复原文件</Button> : null}
-              {j.backupPath ? <Button size="sm" variant="ghost" className="h-6 px-2 text-[9px] text-[color:var(--danger)]" onClick={() => void purge(j.id)}>删除备份</Button> : null}
+              {j.backupPath ? <span className="text-success">有备份</span> : null}
+              {j.state === 'done' && j.backupPath ? <Button size="sm" variant="outline" className="h-6 px-2 text-meta" onClick={() => void restore(j.id)}>恢复原文件</Button> : null}
+              {j.backupPath ? <Button size="sm" variant="ghost" className="h-6 px-2 text-meta text-danger" onClick={() => void purge(j.id)}>删除备份</Button> : null}
             </div>
           ))}
-          {!jobs.data?.jobs?.length ? <div className="p-6 text-center text-[10px] text-[color:var(--subtle)]">还没有压缩任务</div> : null}
+          {!jobs.data?.jobs?.length ? <div className="p-6 text-center text-meta text-subtle">还没有压缩任务</div> : null}
         </div>
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[color:var(--border)] px-3 py-2">
-          <span className="text-[9px] text-[color:var(--subtle)]">第 {jpage + 1} 页 · {jobs.data?.total || 0} 条</span>
-          <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" disabled={jpage === 0} onClick={() => setJpage(p => Math.max(0, p - 1))}>上一页</Button>
-          <Button size="sm" variant="outline" className="h-6 px-2 text-[9px]" disabled={(jpage + 1) * 20 >= (jobs.data?.total || 0)} onClick={() => setJpage(p => p + 1)}>下一页</Button>
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-3 py-2">
+          <span className="text-meta text-subtle">第 {jpage + 1} 页 · {jobs.data?.total || 0} 条</span>
+          <Button size="sm" variant="outline" className="h-6 px-2 text-meta" disabled={jpage === 0} onClick={() => setJpage(p => Math.max(0, p - 1))}>上一页</Button>
+          <Button size="sm" variant="outline" className="h-6 px-2 text-meta" disabled={(jpage + 1) * 20 >= (jobs.data?.total || 0)} onClick={() => setJpage(p => p + 1)}>下一页</Button>
         </div>
       </Card>
     </div>

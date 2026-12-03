@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ExternalLink, Eye, Inbox, Library, RotateCcw, Download } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ExternalLink, Eye, Inbox, Library, RotateCcw, Download, ShieldCheck } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
@@ -19,6 +19,7 @@ const STATUS_OPTIONS = [
   { value: 'downloading', label: '下载中' },
   { value: 'downloaded', label: '已下载' },
   { value: 'download_failed', label: '下载失败' },
+  { value: 'ignored', label: '已忽略' },
   { value: 'deleted', label: '已删除' },
   { value: 'recycled', label: '回收站' },
 ] as const
@@ -40,6 +41,7 @@ export function ChartEntries({
   onDetail,
   onAddInbox,
   onIngest,
+  onIgnore,
   onOpenLibrary,
 }: {
   entries: ChartEntry[]
@@ -58,12 +60,15 @@ export function ChartEntries({
   onDetail: (entry: ChartEntry) => void
   onAddInbox: (entry: ChartEntry) => void
   onIngest: (entry: ChartEntry) => void
+  onIgnore: (entry: ChartEntry) => void
   onOpenLibrary: (entry: ChartEntry) => void
 }) {
   const known = Object.values(statusCounts).reduce((sum, n) => sum + n, 0)
   const newCount = Math.max(0, snapshotTotal - known)
+  const ignoredCount = statusCounts.ignored || 0
+  const allCount = Math.max(0, snapshotTotal - ignoredCount)
   const countFor = (value: string) => {
-    if (value === 'all') return snapshotTotal
+    if (value === 'all') return allCount
     if (value === 'new') return newCount
     return statusCounts[value] || 0
   }
@@ -86,6 +91,14 @@ export function ChartEntries({
             <span className="tabular-nums opacity-65">{countFor(option.value)}</span>
           </button>
         ))}
+        {entryFilter !== 'ignored' && ignoredCount > 0 ? (
+          <span className="ml-auto text-meta text-subtle">
+            已隐藏 {ignoredCount} 条已忽略
+            <button type="button" className="ml-1 text-primary hover:underline" onClick={() => onEntryFilter('ignored')}>
+              查看
+            </button>
+          </span>
+        ) : null}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table
@@ -226,7 +239,7 @@ export function ChartEntries({
                           ? '已在采集箱'
                           : '入库并下载'
                     }
-                    disabled={['downloaded', 'downloading', 'pending', 'queued', 'recycled', 'deleted'].includes(entryStatus[e.token] || '')}
+                    disabled={['downloaded', 'downloading', 'pending', 'queued', 'recycled', 'deleted', 'ignored'].includes(entryStatus[e.token] || '')}
                     onClick={() => onIngest(e)}
                   >
                     <Download className="size-3.5" />
@@ -235,10 +248,20 @@ export function ChartEntries({
                     size="icon-sm"
                     variant="ghost"
                     title={entryStatus[e.token] === 'pending' || entryStatus[e.token] === 'queued' ? '已在采集箱' : '仅加入采集箱'}
-                    disabled={['added', 'downloaded', 'downloading', 'download_failed', 'pending', 'queued', 'recycled', 'deleted'].includes(entryStatus[e.token] || '')}
+                    disabled={['added', 'downloaded', 'downloading', 'download_failed', 'pending', 'queued', 'recycled', 'deleted', 'ignored'].includes(entryStatus[e.token] || '')}
                     onClick={() => onAddInbox(e)}
                   >
                     <Inbox className="size-3.5" />
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    title={entryStatus[e.token] === 'ignored' ? '取消忽略' : '忽略'}
+                    aria-label={entryStatus[e.token] === 'ignored' ? '取消忽略' : '忽略'}
+                    disabled={['added', 'downloaded', 'downloading', 'recycled', 'deleted'].includes(entryStatus[e.token] || '')}
+                    onClick={() => onIgnore(e)}
+                  >
+                    <ShieldCheck className="size-3.5" />
                   </Button>
                 </td>
               </tr>

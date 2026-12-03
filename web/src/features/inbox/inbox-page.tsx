@@ -17,6 +17,7 @@ import type { LinkCandidate } from '@/types'
 import type { ChartInfo } from '@/features/charts/types'
 import { post } from '@/lib/api'
 import { formatBytes } from '@/lib/utils'
+import { useStableBusy } from '@/lib/use-stable-busy'
 import { ColumnResizeHandle, useResizableColumns } from '@/lib/resizable-columns'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -82,6 +83,7 @@ export function InboxPage() {
     },
     refetchInterval: result => (result.state.data?.items || []).some(item => item.status === 'queued') ? 2500 : false,
   })
+  const showSyncing = useStableBusy(query.isFetching)
   const chartsQuery = useQuery<{ ok: boolean; charts: ChartInfo[] }>({
     queryKey: ['charts'],
     queryFn: async () => {
@@ -265,7 +267,7 @@ export function InboxPage() {
     <Page>
       <PageHeader
         title="采集箱"
-        meta={query.isFetching ? <span className="text-primary">同步中…</span> : undefined}
+        meta={showSyncing ? <span className="text-primary" title="后台自动刷新，不影响当前操作">同步中…</span> : undefined}
         actions={
           <IconButton label="刷新" size="sm" onClick={() => void reload()} disabled={query.isFetching}>
             <RefreshCw className={query.isFetching ? 'size-4 animate-spin' : 'size-4'} />

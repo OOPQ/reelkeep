@@ -46,6 +46,8 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 `GET /api/maintenance/overview`：只读存储治理快照。
 
 - `disk`：媒体/数据库/cache/快照/转码备份/数据库备份占用
+- `disk.totalBytes`：上述项目总和；客户端不要再自行拼接部分字段当总占用
+- `POST /api/maintenance/probe-media`：按 `{limit}` 分批用 ffprobe 补全本地视频缺失的 `seconds/res/duration`；只更新缺失字段
 - `library`：条目、完成、缺失、回收站、失败
 - `dedupe`：分组/条目/可释放/上次扫描
 - `health`：问题、孤儿文件、缺失、上次体检
@@ -166,8 +168,8 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | GET | `/api/chart-catalog?q=` | 可枚举榜单目录，支持模糊搜索 |
 | POST | `/api/charts` | 新增自定义 Bilibili/yt-dlp/源 rank 榜单 |
 | POST | `/api/charts/test` | 添加前测试抓取：body 同创建，返回前 5 条样例；不写榜单/快照 |
-| POST | `/api/charts/{id}/fetch` | 抓取一次榜单，写入不可变快照 |
-| POST | `/api/charts/{id}/ingest` | 将快照前 N 条或单条 token 入库；`download=true` 时同时入下载队列 |
+| POST | `/api/charts/{id}/fetch` | 抓取一次榜单，写入不可变快照；支持 `{limit,skip,incremental}`，单次最多 500 条，返回 `summary {total,new,existing,ignored}` |
+| POST | `/api/charts/{id}/ingest` | 将快照前 N 条或单条 token 入库；跳过已忽略/已入库条目；`download=true` 时同时入下载队列 |
 | POST | `/api/charts/{id}/auto` | 设置抓取后自动策略：`off/inbox/download` |
 | POST | `/api/charts/{id}/favorite` | 收藏/取消收藏榜单 |
 | POST | `/api/charts/{id}/rename` | 榜单改名 |
@@ -175,12 +177,13 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | POST | `/api/charts/{id}/restore` | 从“已删除”恢复榜单；恢复后保持停用 |
 | DELETE | `/api/charts/{id}` | 软删除：移到“已删除”，保留历史快照 |
 | DELETE | `/api/charts/{id}?purge=1` | 彻底删除榜单定义、快照和条目，不可恢复 |
-| GET | `/api/charts/{id}/latest?offset=&limit=&status=` | 最近一次快照的分页条目；`status` 可筛选 `new/pending/queued/added/recycled/deleted/ignored/failed` |
+| GET | `/api/charts/{id}/latest?offset=&limit=&status=` | 最近一次快照的分页条目；`status` 可筛选 `new/pending/queued/added/recycled/deleted/ignored/failed`；默认隐藏已忽略；单次最多 500 条 |
 | GET | `/api/charts/{id}/snapshots` | 历史快照摘要 |
 | GET | `/api/charts/{id}/diff` | 两次快照的涨跌/新上榜/掉榜 |
-| POST | `/api/charts/{id}/stage` | 把最新快照前 N 条加入待入库 |
+| POST | `/api/charts/{id}/stage` | 把最新快照中尚未处理的新条目加入待入库 |
 | POST | `/api/charts/{id}/import` | `/stage` 的兼容别名（不再直接写 items） |
 | POST | `/api/charts/{id}/inbox` | 把单条榜单条目加入待入库 |
+| POST | `/api/charts/{id}/ignore` | 忽略/恢复单条未入库条目：`{token, undo}`；忽略后重新抓取会自动跳过 |
 | POST | `/api/sources/enable` | 启用/禁用内置解析器 |
 | POST | `/api/sources/test` | 抓取预览；失败时 `code` 为 `source_*` |
 | POST | `/api/sources/test-all` | 测试全部榜单；每条结果含 `latencyMs/code`、`resolveURL`、`contentType`、`mediaOK`、`mediaError` |
@@ -221,6 +224,7 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | POST | `/api/play` / `/api/reveal` | 播放 / 资源管理器定位 |
 | GET | `/api/update` | 检查 GitHub Releases（会联网） |
 | POST | `/api/maintenance/audit` | 只读维护审计：跨表关联、陈旧任务和孤立记录 |
+| POST | `/api/maintenance/probe-media` | 分批补全本地视频缺失时长/分辨率 |
 | GET | `/api/preview?token=&v=` | 已生成的 3 秒 GIF 动图预览 |
 | POST | `/api/preview/ensure` | 按需生成动图预览 |
 | GET | `/api/preview/status?token=` | 动图预览状态/版本 |

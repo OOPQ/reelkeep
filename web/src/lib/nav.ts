@@ -34,13 +34,13 @@ export type NavGroup = {
 export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'browse',
-    label: '浏览',
+    label: '内容',
     items: [
-      { to: '/', label: '媒体库', icon: Library, key: 'library' },
-      { to: '/history', label: '历史', icon: History, key: 'history' },
-      { to: '/queue', label: '下载队列', icon: Download, key: 'queue', countKey: 'queue' },
       { to: '/acquire', label: '获取', icon: FolderInput, key: 'acquire' },
       { to: '/inbox', label: '采集箱', icon: Inbox, key: 'inbox', countKey: 'inbox' },
+      { to: '/queue', label: '下载队列', icon: Download, key: 'queue', countKey: 'queue' },
+      { to: '/', label: '媒体库', icon: Library, key: 'library' },
+      { to: '/history', label: '历史', icon: History, key: 'history' },
     ],
   },
   {

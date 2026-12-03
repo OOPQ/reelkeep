@@ -57,7 +57,7 @@ export function DedupePage() {
     queryKey: ['dedupe'],
     queryFn: async () => {
       const res = await fetch('/api/dedupe', { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取查重结果失败')
+      if (!res.ok) throw new Error('读取重复文件结果失败')
       return res.json()
     },
     refetchInterval: q => q.state.data?.job?.running ? 1000 : false,
@@ -183,7 +183,7 @@ export function DedupePage() {
     setBusy('scan')
     try {
       await post('/api/dedupe/scan', {})
-      toast.success('查重任务已开始')
+      toast.success('重复文件扫描已开始')
       await qc.invalidateQueries({ queryKey: ['dedupe'] })
     } catch (e) {
       toast.error((e as Error).message)
@@ -195,15 +195,15 @@ export function DedupePage() {
 
   const cancelScan = async () => {
     const ok = await confirmAction({
-      title: '取消查重',
-      description: '视频指纹扫描取消后，本次已计算的进度不会写入 Czkawka 缓存；下次会从头开始。确定取消？',
+      title: '取消重复文件扫描',
+      description: '视频特征扫描取消后，本次已计算的进度不会保存；下次会从头开始。确定取消？',
       confirmText: '取消扫描',
     })
     if (!ok) return
     setBusy('cancel')
     try {
       await post('/api/dedupe/cancel', {})
-      toast.info('正在取消查重')
+      toast.info('正在取消重复文件扫描')
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -225,7 +225,7 @@ export function DedupePage() {
       }
     }
     if (!(await confirmAction({
-      title: '删除所选查重项',
+      title: '删除所选重复项',
       description: `将 ${selected.size} 项移入回收站？文件不会被永久删除，可在回收站恢复。`,
       confirmText: '移入回收站',
       danger: true,
@@ -254,7 +254,7 @@ export function DedupePage() {
     const tokens = group.items.map(item => item.row.token)
     if (!(await confirmAction({
       title: '标记为不是重复',
-      description: '这组条目以后不再出现在查重结果里，可以重新扫描恢复判断。',
+      description: '这组条目以后不再出现在重复文件结果里，可以重新扫描恢复判断。',
       confirmText: '不是重复',
     }))) return
     setBusy(`ignore-${group.id}`)
@@ -289,9 +289,9 @@ export function DedupePage() {
             <ScanSearch className="size-4" />
           </span>
           <div className="min-w-0">
-            <div className="text-body font-medium">媒体查重</div>
+            <div className="text-body font-medium">重复文件</div>
             <div className="mt-0.5 text-meta text-subtle">
-              完全重复、相似封面、相似视频；片段包含始终检测；结果只供选择，删除统一进入回收站。
+              找出完全重复、相似封面或相似视频；片段包含始终检测；结果只供选择，删除统一进入回收站。
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-meta text-subtle">
               <span className={cn('inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5', engine?.available ? confidenceClass.exact : 'border-border')}>
@@ -311,7 +311,7 @@ export function DedupePage() {
             </Button>
           ) : (
             <Button size="sm" onClick={() => void startScan()} disabled={busy === 'scan'}>
-              <ScanSearch className="size-3.5" /> {busy === 'scan' ? '启动中…' : '开始查重'}
+              <ScanSearch className="size-3.5" /> {busy === 'scan' ? '启动中…' : '开始查找'}
             </Button>
           )}
           <Button size="sm" variant="ghost" asChild>
@@ -336,7 +336,7 @@ export function DedupePage() {
             { value: 'shortest', label: '路径最短' },
           ]}
           className="h-7 w-[98px] px-2 text-meta"
-          aria-label="查重保留策略"
+          aria-label="重复文件保留策略"
           disabled={running}
         />
         <Button size="sm" variant="outline" className="h-7 text-meta" onClick={() => setProtectOpen(true)} disabled={running}>
@@ -352,9 +352,9 @@ export function DedupePage() {
       {data && !engine?.available ? (
         <div className="rounded-card border border-warning-soft-border bg-warning-soft px-3.5 py-3 text-meta leading-5 text-muted">
           <div className="font-medium text-warning">未找到 Czkawka CLI</div>
-          <div>{engine?.error || '点击「开始查重」会自动检测 PATH 和设置里的路径；也可以先安装 Czkawka CLI。'}</div>
+          <div>{engine?.error || '点击「开始查找」会自动检测 PATH 和设置里的路径；也可以先安装 Czkawka CLI。'}</div>
           <div className="mt-1">
-            从 <a className="text-primary underline" href="https://github.com/qarmin/czkawka/releases" target="_blank" rel="noreferrer">Czkawka Releases</a> 下载 <code>czkawka_cli</code>，放进 PATH 或到设置里填写路径，然后重新开始查重。
+            从 <a className="text-primary underline" href="https://github.com/qarmin/czkawka/releases" target="_blank" rel="noreferrer">Czkawka Releases</a> 下载 <code>czkawka_cli</code>，放进 PATH 或到设置里填写路径，然后重新开始查找。
           </div>
         </div>
       ) : null}
@@ -371,7 +371,7 @@ export function DedupePage() {
           <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" />
           <span>
             本次只比较了完全重复和封面，<b className="text-warning">相似视频没有扫描</b>：当前 FFmpeg 缺少 ffprobe。
-            到「设置 → FFmpeg 路径」使用自动下载（会同时安装 ffmpeg + ffprobe），或安装完整 FFmpeg 后重新查重。
+            到「设置 → FFmpeg 路径」使用自动下载（会同时安装 ffmpeg + ffprobe），或安装完整 FFmpeg 后重新查找。
           </span>
         </div>
       ) : null}
@@ -380,7 +380,7 @@ export function DedupePage() {
         <div className="rounded-card border border-border bg-surface px-3.5 py-3">
           <div className="flex items-center justify-between gap-2 text-meta">
             <span className="flex items-center gap-2"><RefreshCw className="size-3.5 animate-spin text-primary" /> {job?.phase || '扫描中'}</span>
-            <span className="text-subtle">首次视频扫描建议一次跑完；取消不会保存本次指纹进度</span>
+            <span className="text-subtle">首次视频扫描建议一次跑完；取消不会保存本次视频特征进度</span>
           </div>
           <div className="mt-2 h-[5px] overflow-hidden rounded-full bg-surface-3">
             <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
@@ -419,15 +419,15 @@ export function DedupePage() {
       </div>
 
       {query.isLoading ? (
-        <div className="py-16 text-center text-caption text-subtle">读取查重结果…</div>
+        <div className="py-16 text-center text-caption text-subtle">读取重复文件结果…</div>
       ) : query.isError ? (
         <div className="py-16 text-center text-caption text-danger">{(query.error as Error).message}</div>
       ) : groups.length === 0 ? (
         <Card className="p-10 text-center">
           <ScanSearch className="mx-auto size-7 text-subtle" />
-          <div className="mt-2 text-body font-medium">还没有查重结果</div>
+          <div className="mt-2 text-body font-medium">还没有重复文件结果</div>
           <div className="mt-1 text-meta leading-5 text-subtle">
-            {data?.lastScan ? '上次扫描没有发现重复组。' : '点击「开始查重」，先用封面和文件快速筛，再对候选做视频指纹。'}
+            {data?.lastScan ? '上次扫描没有发现重复组。' : '点击「开始查找」，先用封面和文件快速筛，再对候选做视频特征对比。'}
           </div>
         </Card>
       ) : (

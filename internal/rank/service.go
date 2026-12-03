@@ -19,10 +19,14 @@ import (
 )
 
 type Request struct {
-	Period string
-	Pages  int
-	Limit  int
-	Cursor string
+	Period      string
+	Pages       int
+	Limit       int
+	Skip        int
+	Incremental bool
+	KnownTokens map[string]bool
+	StopAfter   int
+	Cursor      string
 }
 
 type Fetcher interface {
@@ -179,9 +183,17 @@ func (s *Service) Fetch(ctx context.Context, chartID string, req Request) (model
 	if req.Period == "" {
 		req.Period = chart.Period
 	}
-	if req.Limit <= 0 || req.Limit > 200 {
+	if req.Limit <= 0 || req.Limit > 500 {
 		req.Limit = 50
 	}
+	if req.Skip < 0 {
+		req.Skip = 0
+	}
+	if req.Skip+req.Limit > 500 {
+		return model.RankSnapshot{}, false, fmt.Errorf("单次最多抓取 500 条（含起点偏移）")
+	}
+	want, skip := req.Limit, req.Skip
+	req.Limit = want + skip
 	entries, err := fetcher.Fetch(ctx, chart, req)
 	if err != nil {
 		_, _ = s.st.SaveRankSnapshot(model.RankSnapshot{
@@ -189,7 +201,16 @@ func (s *Service) Fetch(ctx context.Context, chartID string, req Request) (model
 		})
 		return model.RankSnapshot{}, false, err
 	}
-	entries = normalizeEntries(entries, req.Limit)
+	if skip > 0 {
+		if len(entries) <= skip {
+			return model.RankSnapshot{}, false, fmt.Errorf("榜单返回的条目不足，无法从第 %d 条开始", skip+1)
+		}
+		entries = entries[skip:]
+	}
+	if req.Incremental {
+		entries = trimIncremental(entries, req.KnownTokens, req.StopAfter)
+	}
+	entries = normalizeEntriesFrom(entries, want, skip)
 	if len(entries) == 0 {
 		err := fmt.Errorf("榜单没有返回条目: %s", chartID)
 		_, _ = s.st.SaveRankSnapshot(model.RankSnapshot{
@@ -572,6 +593,34 @@ func (s *Service) Diff(chartID string, fromID, toID int64) (Diff, error) {
 }
 
 func normalizeEntries(in []model.RankEntry, limit int) []model.RankEntry {
+	return normalizeEntriesFrom(in, limit, 0)
+}
+
+// trimIncremental 在遇到连续一批已处理条目后丢弃后面的旧尾部。
+// 新条目通常集中在榜单前部；保留完整的末尾只会反复处理已入库内容。
+func trimIncremental(in []model.RankEntry, known map[string]bool, stopAfter int) []model.RankEntry {
+	if len(known) == 0 || len(in) == 0 {
+		return in
+	}
+	if stopAfter <= 0 {
+		stopAfter = 5
+	}
+	run, sawNew := 0, false
+	for i, e := range in {
+		if known[e.Token] {
+			run++
+			if sawNew && run >= stopAfter {
+				return in[:i-run+1]
+			}
+		} else {
+			sawNew = true
+			run = 0
+		}
+	}
+	return in
+}
+
+func normalizeEntriesFrom(in []model.RankEntry, limit, rankBase int) []model.RankEntry {
 	seen := map[string]bool{}
 	out := make([]model.RankEntry, 0, len(in))
 	for _, e := range in {
@@ -601,7 +650,7 @@ func normalizeEntries(in []model.RankEntry, limit int) []model.RankEntry {
 		return out[i].Rank < out[j].Rank
 	})
 	for i := range out {
-		out[i].Rank = i + 1
+		out[i].Rank = rankBase + i + 1
 	}
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]

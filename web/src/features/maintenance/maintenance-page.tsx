@@ -17,7 +17,7 @@ import { CleanupPanel } from './cleanup-panel'
 
 type StorageOverview = {
   generatedAt: string
-  disk: { mediaBytes: number; mediaFiles: number; dbBytes: number; totalBytes: number; coverBytes: number; previewBytes: number; snapshotBytes: number; transcodeBackupBytes: number; dbBackupBytes: number }
+  disk: { mediaBytes: number; mediaFiles: number; dbBytes: number; walBytes: number; totalBytes: number; coverBytes: number; thumbBytes: number; previewBytes: number; snapshotBytes: number; transcodeBackupBytes: number; transcodeStagingBytes: number; dbBackupBytes: number }
   library: { total: number; done: number; missing: number; recycled: number; failed: number }
   dedupe: { available: boolean; groups: number; items: number; reclaimableBytes: number; lastScan: string }
   health: { issues: number; orphans: number; orphanBytes: number; missing: number; scannedAt: string }
@@ -29,10 +29,10 @@ type StorageOverview = {
 
 const TABS = [
   { id: 'overview', label: '概览', icon: Sparkles },
-  { id: 'dedupe', label: '查重', icon: ScanSearch },
-  { id: 'health', label: '体检与清理', icon: ShieldCheck },
-  { id: 'transcode', label: '压缩 / 转码', icon: Download },
-  { id: 'tools', label: '外部工具', icon: Wrench },
+  { id: 'dedupe', label: '重复文件', icon: ScanSearch },
+  { id: 'health', label: '检查与清理', icon: ShieldCheck },
+  { id: 'transcode', label: '压缩视频', icon: Download },
+  { id: 'tools', label: '视频工具', icon: Wrench },
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
@@ -87,24 +87,25 @@ export function MaintenancePage() {
                 <div>
                   <div className="flex items-baseline gap-2">
                     <span className="text-display tracking-[-1px] tabular-nums">{bytesText(storage?.reclaimableBytes)}</span>
-                    <span className="text-meta text-muted">可释放空间</span>
+                    <span className="text-meta text-muted">预计可清理空间</span>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-meta text-subtle">
-                    <span>重复 {bytesText(storage?.dedupe.reclaimableBytes)}</span>
-                    <span>孤儿 {bytesText(storage?.health.orphanBytes)}</span>
-                    <span>旧转码备份 {bytesText(storage?.transcode.staleBytes)}</span>
+                    <span>重复文件 {bytesText(storage?.dedupe.reclaimableBytes)}</span>
+                    <span>未登记文件 {bytesText(storage?.health.orphanBytes)}</span>
+                    <span>旧压缩备份 {bytesText(storage?.transcode.staleBytes)}</span>
                   </div>
                   <div className="mt-3 flex flex-wrap gap-1.5">
-                    <Button size="sm" onClick={() => select('dedupe')}><ScanSearch className="size-3.5" /> 去查重</Button>
-                    <Button size="sm" variant="outline" onClick={() => select('health')}><ShieldCheck className="size-3.5" /> 去体检</Button>
-                    <Button size="sm" variant="outline" onClick={() => select('transcode')}><Download className="size-3.5" /> 清理旧备份</Button>
+                    <Button size="sm" onClick={() => select('dedupe')}><ScanSearch className="size-3.5" /> 查看重复文件</Button>
+                    <Button size="sm" variant="outline" onClick={() => select('health')}><ShieldCheck className="size-3.5" /> 检查文件</Button>
+                    <Button size="sm" variant="outline" onClick={() => select('transcode')}><Download className="size-3.5" /> 清理旧压缩备份</Button>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2 self-center">
-                  <InfoTile label="媒体占用" value={bytesText(storage?.disk.mediaBytes)} />
-                  <InfoTile label="缓存 / 快照" value={bytesText((storage?.disk.coverBytes || 0) + (storage?.disk.previewBytes || 0) + (storage?.disk.snapshotBytes || 0))} />
-                  <InfoTile label="数据库" value={bytesText(storage?.disk.dbBytes)} />
-                  <InfoTile label="备份占用" value={bytesText((storage?.disk.dbBackupBytes || 0) + (storage?.disk.transcodeBackupBytes || 0))} />
+                  <InfoTile label="总占用" value={bytesText(storage?.disk.totalBytes)} />
+                  <InfoTile label="视频文件" value={bytesText(storage?.disk.mediaBytes)} />
+                  <InfoTile label="缓存与预览" value={bytesText((storage?.disk.coverBytes || 0) + (storage?.disk.thumbBytes || 0) + (storage?.disk.previewBytes || 0) + (storage?.disk.snapshotBytes || 0) + (storage?.disk.transcodeStagingBytes || 0))} />
+                  <InfoTile label="数据库" value={bytesText((storage?.disk.dbBytes || 0) + (storage?.disk.walBytes || 0))} />
+                  <InfoTile label="备份" value={bytesText((storage?.disk.dbBackupBytes || 0) + (storage?.disk.transcodeBackupBytes || 0))} />
                 </div>
               </div>
             </Card>
@@ -118,22 +119,22 @@ export function MaintenancePage() {
 
             <div className="grid gap-3 min-[900px]:grid-cols-2">
               <Card className="p-4">
-                <div className="flex items-center gap-2 text-title-sm"><FolderOpen className="size-3.5 text-primary" /> 媒体与清理</div>
+                <div className="flex items-center gap-2 text-title-sm"><FolderOpen className="size-3.5 text-primary" /> 视频与缓存</div>
                 <div className="mt-2 text-meta leading-5 text-subtle">
-                  封面和动态预览都有自动失效/清理策略；旧转码备份位于项目 cache/transcode-backups，建议确认后手动删除。
+                  封面、预览和缩略图会自动缓存；旧压缩备份会保留 7 天，可在「压缩视频」里清理。
                 </div>
                 <div className="mt-2 truncate text-meta text-muted" title={data?.media?.base || ''}>
-                  媒体服务：{data?.media?.base || '—'}
+                  视频地址：{data?.media?.base || '—'}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                  <Button size="sm" variant="outline" onClick={() => select('health')}>查看缺失/损坏</Button>
-                  <Button size="sm" variant="outline" onClick={() => select('tools')}>检查 FFmpeg</Button>
+                  <Button size="sm" variant="outline" onClick={() => select('health')}>检查缺失或损坏</Button>
+                  <Button size="sm" variant="outline" onClick={() => select('tools')}>检查视频工具</Button>
                 </div>
               </Card>
               <Card className="p-4">
                 <div className="text-title-sm">最近任务</div>
                 <div className="mt-2 text-meta text-subtle">
-                  下载 {data?.download?.running ? '进行中' : '空闲'} · 抓取 {data?.job?.running ? '进行中' : '空闲'} · 转码任务在「压缩 / 转码」中查看
+                  下载 {data?.download?.running ? '进行中' : '空闲'} · 获取 {data?.job?.running ? '进行中' : '空闲'} · 压缩任务在「压缩视频」中查看
                 </div>
                 {overview.isError ? <div className="mt-2 text-meta text-danger">存储概览读取失败，可稍后重试。</div> : null}
               </Card>

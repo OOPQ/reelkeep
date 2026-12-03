@@ -39,6 +39,15 @@ test('媒体库搜索写入 URL 并可在刷新后保留', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: '搜索条目' })).toHaveValue('sample')
 })
 
+test('媒体库无匹配时给出清除筛选引导', async ({ page }) => {
+  await page.goto('/')
+  const search = page.getByRole('textbox', { name: '搜索条目' })
+  await search.fill('__no_such_token__')
+  await expect(page.getByRole('heading', { name: '没有匹配的条目' })).toBeVisible()
+  await page.getByRole('button', { name: '清除筛选' }).click()
+  await expect(search).toHaveValue('')
+})
+
 test('预览右侧信息可收起并记住偏好', async ({ page, request }) => {
   await request.post('/api/project/import')
   await page.goto('/')
@@ -46,6 +55,7 @@ test('预览右侧信息可收起并记住偏好', async ({ page, request }) => 
   await expect(card).toBeVisible()
   await card.click()
   await expect(page.getByRole('button', { name: '收起信息' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '移入回收站', exact: true })).toBeVisible()
   await expect(page.getByText(/ITEM \/ 1 OF/)).toBeVisible()
   await page.getByRole('button', { name: '收起信息' }).click()
   await expect(page.getByRole('button', { name: '展开信息' })).toBeVisible()

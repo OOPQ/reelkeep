@@ -36,8 +36,8 @@ const AUDIT_LABEL: Record<string, string> = {
   stale_downloading_task: '下载任务卡住',
   orphan_item_tag: '标签关联失效',
   orphan_collection_item: '合集关联失效',
-  orphan_rank_entry: '榜单条目孤立',
-  orphan_cover_task: '封面任务孤立',
+  orphan_rank_entry: '榜单条目无对应记录',
+  orphan_cover_task: '封面任务无对应记录',
 }
 
 const ISSUE_LABEL: Record<HealthIssue['issue'], string> = {
@@ -77,10 +77,10 @@ export function HealthPage() {
     try {
       const res = await fetch('/api/maintenance/audit', { cache: 'no-store' })
       const data = await res.json() as { ok?: boolean; report?: AuditReport; error?: string }
-      if (!res.ok || !data.ok || !data.report) throw new Error(data.error || '维护审计失败')
+      if (!res.ok || !data.ok || !data.report) throw new Error(data.error || '数据检查失败')
       setAudit(data.report)
       const count = data.report.issues.filter(issue => issue.count > 0).length
-      if (!count) toast.success('维护审计完成，没有发现跨表问题')
+      if (!count) toast.success('数据检查完成，没有发现关联问题')
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -92,9 +92,9 @@ export function HealthPage() {
     setBusy('scan')
     try {
       const r = await post<{ ok: boolean; report?: HealthReport; error?: string }>('/api/health/scan', { deep, czkawka })
-      if (!r.ok || !r.report) throw new Error(r.error || '体检失败')
+      if (!r.ok || !r.report) throw new Error(r.error || '文件检查失败')
       setReport(r.report)
-      if (!r.report.issues.length) toast.success('体检完成，没有发现问题')
+      if (!r.report.issues.length) toast.success('文件检查完成，没有发现问题')
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -153,7 +153,7 @@ export function HealthPage() {
   const openPreview = (issue: HealthIssue) => {
     const row = state.data?.rows?.find(r => r.token === issue.token)
     if (!row) {
-      toast.error('台账里找不到这一条')
+      toast.error('媒体库里找不到这一条')
       return
     }
     preview.open(state.data?.rows || [row], issue.token, { source: 'other' })
@@ -171,7 +171,7 @@ export function HealthPage() {
     try {
       const r = await post<{ ok: boolean; added?: number; skipped?: number; error?: string }>('/api/project/import', {})
       if (!r.ok) throw new Error(r.error || '导入失败')
-      toast.success(`已导入 ${r.added || 0} 个孤立文件到台账`)
+      toast.success(`已导入 ${r.added || 0} 个未登记文件到媒体库`)
       await scan()
     } catch (e) {
       toast.error((e as Error).message)
@@ -188,22 +188,22 @@ export function HealthPage() {
             <HeartPulse className="size-4" />
           </span>
           <div>
-            <div className="text-body font-medium">媒体体检</div>
+            <div className="text-body font-medium">文件检查</div>
             <div className="mt-0.5 text-meta text-subtle">
-              检查缺失文件、0 字节、异常扩展名、大小不一致；深度检测会调用 ffprobe 验证视频流。
+              检查缺失、0 字节、扩展名异常和大小不一致；深度检查会用 ffprobe 验证视频能否读取。
             </div>
           </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1.5 text-meta text-muted">
-            <Checkbox checked={deep} onCheckedChange={v => setDeep(v === true)} /> 深度检测（慢）
+            <Checkbox checked={deep} onCheckedChange={v => setDeep(v === true)} /> 深度检查（慢）
           </label>
           <label className="flex items-center gap-1.5 text-meta text-muted">
             <Checkbox checked={czkawka} onCheckedChange={v => setCzkawka(v === true)} /> Czkawka 损坏/扩展名
           </label>
           <Button size="sm" onClick={() => void scan()} disabled={busy === 'scan'}>
             {busy === 'scan' ? <RefreshCw className="size-3.5 animate-spin" /> : <ScanSearch className="size-3.5" />}
-            {busy === 'scan' ? '体检中…' : '开始体检'}
+            {busy === 'scan' ? '检查中…' : '开始检查'}
           </Button>
         </div>
       </div>
@@ -214,21 +214,21 @@ export function HealthPage() {
             <ShieldCheck className="size-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="text-body font-medium">数据维护审计</div>
+            <div className="text-body font-medium">数据关联检查</div>
             <div className="mt-0.5 text-meta text-subtle">
-              检查采集箱、媒体库、下载任务、标签、合集、榜单和封面之间的跨表关联；不会修改数据。
+              检查采集箱、媒体库、下载任务、标签、合集、榜单和封面之间是否能对应上；不会修改数据。
             </div>
           </div>
           <Button size="sm" variant="outline" onClick={() => void runAudit()} disabled={auditBusy}>
             {auditBusy ? <RefreshCw className="size-3.5 animate-spin" /> : <ShieldCheck className="size-3.5" />}
-            {auditBusy ? '审计中…' : audit ? '重新审计' : '运行审计'}
+            {auditBusy ? '检查中…' : audit ? '重新检查' : '检查数据关联'}
           </Button>
         </div>
         {audit ? (
           <div className="mt-3 space-y-1.5">
             {audit.issues.filter(issue => issue.count > 0).length === 0 ? (
               <div className="flex items-center gap-2 rounded-lg border border-success-soft-border bg-success-soft px-2.5 py-2 text-meta text-success">
-                <ShieldCheck className="size-3.5" /> 未发现跨表关联问题 · {audit.generatedAt}
+                <ShieldCheck className="size-3.5" /> 未发现数据关联问题 · {audit.generatedAt}
               </div>
             ) : (
               audit.issues.filter(issue => issue.count > 0).map(issue => (
@@ -271,22 +271,22 @@ export function HealthPage() {
           <Stat label="发现问题" value={issues.length} tone={issues.length ? 'warning' : 'success'} />
           <Stat label="缺失" value={counts.missing || 0} tone={counts.missing ? 'danger' : undefined} />
           <Stat label="无法播放" value={counts.unplayable || 0} tone={counts.unplayable ? 'danger' : undefined} />
-          <Stat label="孤立文件" value={orphans.length} tone={orphans.length ? 'warning' : undefined} />
+          <Stat label="未登记文件" value={orphans.length} tone={orphans.length ? 'warning' : undefined} />
         </div>
       ) : null}
 
       {!report ? (
         <Card className="p-10 text-center">
           <HeartPulse className="mx-auto size-7 text-subtle" />
-          <div className="mt-2 text-body font-medium">还没有体检结果</div>
-          <div className="mt-1 text-meta leading-5 text-subtle">点击「开始体检」检查台账和实际文件是否一致。</div>
+          <div className="mt-2 text-body font-medium">还没有检查结果</div>
+          <div className="mt-1 text-meta leading-5 text-subtle">点击「开始检查」，核对媒体库记录和实际文件是否一致。</div>
         </Card>
       ) : issues.length === 0 ? (
         <Card className="p-10 text-center">
           <HeartPulse className="mx-auto size-7 text-success" />
-          <div className="mt-2 text-body font-medium">{orphans.length ? '台账内文件正常' : '没有发现问题'}</div>
+          <div className="mt-2 text-body font-medium">{orphans.length ? '库内文件正常' : '没有发现问题'}</div>
           <div className="mt-1 text-meta text-subtle">
-            检查了 {report.checked} 个文件{orphans.length ? `，另有 ${orphans.length} 个未入台账文件` : ''}。
+            检查了 {report.checked} 个文件{orphans.length ? `，另有 ${orphans.length} 个未登记文件` : ''}。
           </div>
         </Card>
       ) : (
@@ -306,7 +306,7 @@ export function HealthPage() {
                   <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-meta text-muted">
                     <span>{issue.detail}</span>
                     {issue.actualSize > 0 ? <span>实际 {formatBytes(issue.actualSize)}</span> : null}
-                    {issue.dbSize > 0 ? <span>台账 {formatBytes(issue.dbSize)}</span> : null}
+                    {issue.dbSize > 0 ? <span>记录 {formatBytes(issue.dbSize)}</span> : null}
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2">
                     {issue.issue !== 'missing' && issue.issue !== 'unplayable' ? (
@@ -329,14 +329,14 @@ export function HealthPage() {
         <Card className="p-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="min-w-0 flex-1">
-              <div className="text-caption font-medium">未入台账文件 {orphans.length} 个</div>
+              <div className="text-caption font-medium">未登记文件 {orphans.length} 个</div>
               <div className="mt-0.5 text-meta leading-5 text-subtle">
-                这些文件在媒体目录里，但台账没有对应行；导入后可正常预览、打标签和移入回收站。
+                这些文件在媒体目录里，但媒体库还没有对应记录；导入后可正常预览、打标签和移入回收站。
               </div>
             </div>
             <Button size="sm" variant="outline" onClick={() => void importOrphans()} disabled={busy === 'orphans'}>
               {busy === 'orphans' ? <RefreshCw className="size-3.5 animate-spin" /> : <FolderOpen className="size-3.5" />}
-              导入全部到台账
+              全部导入媒体库
             </Button>
           </div>
           <div className="mt-2 max-h-[240px] overflow-auto rounded-lg border border-border">

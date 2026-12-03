@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -257,4 +258,83 @@ func (s *Server) handleTranscodeEstimate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "estimate": estimateTranscode(info, preset)})
+}
+
+// handleMaintenanceProbeMedia 分批补全本地视频的时长和分辨率。
+// 只处理已有文件但 seconds/res 缺失的 done 条目；每次最多 50 条，避免一次卡住请求。
+func (s *Server) handleMaintenanceProbeMedia(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Limit int `json:"limit"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		badJSON(w)
+		return
+	}
+	limit := body.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	available := proc.FindFFprobe(s.ffmpegPath()) != ""
+
+	s.mu.RLock()
+	rows := append([]model.Row(nil), s.rows...)
+	s.mu.RUnlock()
+
+	var candidates []model.Row
+	for _, row := range rows {
+		if row.Status != "done" || row.FilePath == "" || !fileExists(row.FilePath) {
+			continue
+		}
+		if strings.TrimSpace(row.Seconds) != "" && strings.TrimSpace(row.Res) != "" {
+			continue
+		}
+		candidates = append(candidates, row)
+	}
+
+	updated, failed := 0, 0
+	remaining := 0
+	if available {
+		for i, row := range candidates {
+			if i >= limit {
+				remaining++
+				continue
+			}
+			width, height, seconds := probeVideoMeta(s.ffmpegPath(), row.FilePath)
+			if width <= 0 || height <= 0 || seconds <= 0 {
+				failed++
+				continue
+			}
+			next := row
+			next.Res = fmt.Sprintf("%dx%d", width, height)
+			next.Seconds = strconv.FormatFloat(seconds, 'f', 2, 64)
+			next.Duration = formatClock(seconds)
+			if err := s.st.UpsertRows([]model.Row{next}); err != nil {
+				failed++
+				continue
+			}
+			s.mu.Lock()
+			for j := range s.rows {
+				if s.rows[j].Token == next.Token {
+					s.rows[j].Res = next.Res
+					s.rows[j].Seconds = next.Seconds
+					s.rows[j].Duration = next.Duration
+					break
+				}
+			}
+			s.mu.Unlock()
+			updated++
+		}
+	}
+
+	if updated > 0 {
+		s.Bump(true)
+		s.invalidateStorageOverview()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "available": available, "updated": updated, "failed": failed,
+		"remaining": remaining, "candidates": len(candidates),
+	})
 }

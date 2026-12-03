@@ -1,0 +1,1 @@
+import{a as e,i as t}from"./index-12_JSTZk.js";var n=e(t(),1);function r(e,t=600,r=800){let[i,a]=n.useState(!1),o=n.useRef(0);return n.useEffect(()=>{let n;if(e){if(i)return;n=setTimeout(()=>{o.current=Date.now(),a(!0)},t)}else if(i){let e=Math.max(0,r-(Date.now()-o.current));n=setTimeout(()=>a(!1),e)}return()=>{n&&clearTimeout(n)}},[e,i,t,r]),i}export{r as t};

@@ -6,7 +6,7 @@ test('应用启动并显示媒体库', async ({ page }) => {
 
   const response = await page.goto('/')
   expect(response?.ok()).toBeTruthy()
-  await expect(page.getByRole('heading', { name: '媒体库' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '媒体库', exact: true })).toBeVisible()
   await expect(page.getByText('在线', { exact: true })).toBeVisible()
   expect(errors).toEqual([])
 })
@@ -109,17 +109,17 @@ test('画廊布局可在设置中心切换，表格默认完整显示', async ({
 test('维护中心标签可切换', async ({ page }) => {
   await page.goto('/maintenance')
   await expect(page.getByRole('heading', { name: '维护中心' })).toBeVisible()
-  await expect(page.getByText('可释放空间')).toBeVisible()
-  await expect(page.getByRole('button', { name: '查重', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '压缩 / 转码' }).click()
+  await expect(page.getByText('预计可清理空间')).toBeVisible()
+  await expect(page.getByRole('button', { name: '重复文件', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '压缩视频' }).click()
   await expect(page.getByRole('combobox', { name: '压缩预设' })).toBeVisible()
 })
 
-test('维护中心清理并入体检，旧 cleanup 链接兼容', async ({ page }) => {
+test('维护中心清理并入文件检查，旧 cleanup 链接兼容', async ({ page }) => {
   await page.goto('/maintenance?tab=cleanup')
-  await expect(page.getByRole('button', { name: '体检与清理', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: '检查与清理', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('修复缺失封面', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: '开始体检', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '开始检查', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '诊断', exact: true }).click()
   await expect(page).toHaveURL(/\/diagnostics/)
 })
@@ -226,9 +226,9 @@ test('任务接口空闲时返回空数组', async ({ request }) => {
   expect(body.active).toBe(0)
 })
 
-test('维护页提供外部工具入口', async ({ page }) => {
+test('维护页提供视频工具入口', async ({ page }) => {
   await page.goto('/maintenance?tab=tools')
-  await expect(page.getByText('外部工具', { exact: false }).first()).toBeVisible()
+  await expect(page.getByText('视频工具', { exact: false }).first()).toBeVisible()
 })
 
 test('内置解析器入口替代源管理页', async ({ page, request }) => {

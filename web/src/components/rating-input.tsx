@@ -35,7 +35,7 @@ export function RatingInput({
             }}
             className={cn('rounded transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color:var(--ring)]', compact ? 'p-0' : 'p-0.5')}
           >
-            <Star className={cn(compact ? 'size-3' : size === 'md' ? 'size-4' : 'size-3.5', on ? 'fill-current text-warning' : 'text-border-strong')} />
+            <Star className={cn(compact ? 'size-3' : size === 'md' ? 'size-4' : 'size-3.5', on ? 'fill-current text-star' : 'text-star-empty')} />
           </button>
         )
       })}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -61,6 +62,56 @@ func TestChartProbeDoesNotPersist(t *testing.T) {
 	latest, ok, err := st.LatestRankSnapshot("probe")
 	if err != nil || ok {
 		t.Fatalf("probe must not save snapshot: %+v ok=%v err=%v", latest, ok, err)
+	}
+}
+
+func TestChartIgnoreAndSkipProcessed(t *testing.T) {
+	s, st, ts, _ := newAcceptanceServer(t)
+	svc := rankpkg.New(st)
+	svc.Register("fake", apiFakeRankFetcher{})
+	if err := svc.EnsureCharts([]model.RankChart{{ID: "ignore", Name: "Ignore", Engine: "fake", Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetRank(svc)
+	if status, out := postJSONAccept(t, ts, "/api/charts/ignore/fetch", map[string]any{"limit": 2}); status != 200 {
+		t.Fatalf("fetch status=%d body=%v", status, out)
+	}
+	if status, out := postJSONAccept(t, ts, "/api/charts/ignore/ignore", map[string]any{"token": "youtube@a"}); status != 200 || out["ignored"] != true {
+		t.Fatalf("ignore status=%d body=%v", status, out)
+	}
+	resp, err := http.Get(ts.URL + "/api/charts/ignore/latest?limit=20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var latest struct {
+		Total         int `json:"total"`
+		SnapshotTotal int `json:"snapshotTotal"`
+		Snapshot      struct {
+			Entries []struct {
+				Token string `json:"token"`
+			} `json:"entries"`
+		} `json:"snapshot"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&latest); err != nil {
+		t.Fatal(err)
+	}
+	if latest.Total != 1 || latest.SnapshotTotal != 2 || len(latest.Snapshot.Entries) != 1 || latest.Snapshot.Entries[0].Token != "youtube@b" {
+		t.Fatalf("latest should hide ignored entry: %+v", latest)
+	}
+	status, out := postJSONAccept(t, ts, "/api/charts/ignore/ingest", map[string]any{"limit": 2, "download": false})
+	if status != 200 {
+		t.Fatalf("ingest status=%d body=%v", status, out)
+	}
+	res, _ := out["result"].(map[string]any)
+	if res["applied"] != float64(1) || res["skipped"] == float64(0) {
+		t.Fatalf("ignored entry was processed again: %v", out)
+	}
+	if _, ok, _ := st.GetRow("youtube@a"); ok {
+		t.Fatal("ignored entry must not be ingested")
+	}
+	if status, out := postJSONAccept(t, ts, "/api/charts/ignore/ignore", map[string]any{"token": "youtube@a", "undo": true}); status != 200 || out["ignored"] != false {
+		t.Fatalf("undo ignore status=%d body=%v", status, out)
 	}
 }
 

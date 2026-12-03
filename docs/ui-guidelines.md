@@ -60,6 +60,10 @@
 侧栏只保留高频入口：合集/标签统一为「分类」，诊断作为维护页的二级入口，不单独占侧栏。
 
 预览浮窗的右侧信息栏可收起，展开状态存 `useUiStore.previewInfoOpen`，所有预览来源共用。
+
+空状态必须区分「没有数据」和「筛选无结果」：没有数据给首次使用三步引导和导入/链接/榜单入口；筛选无结果给清除条件。删除动作统一用「移入回收站」，只有回收站里的操作才叫「彻底删除」。
+
+侧栏「内容」组按真实流程排序：获取 → 采集箱 → 下载队列 → 媒体库 → 历史。维护页优先使用用户语言（重复文件、检查与清理、压缩视频、视频工具），技术术语放在说明文字里。
 | `SettingsLayout` / `SettingsNav` / `SettingsSection` / `SettingRow` / `FieldRow` / `ToggleRow` / `AdvancedDisclosure` | `components/layout/settings.tsx` | 设置分区 |
 | `DialogContent size="xs|sm|md|lg|xl|full"` | `components/ui/dialog.tsx` | 所有弹窗；不再各自覆盖宽度 |
 | `Button` / `Badge` / `Input` / `Select` / `Tabs` | `components/ui/*` | 统一尺寸/色调 |

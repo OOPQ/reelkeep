@@ -94,7 +94,7 @@ export function RowContextMenu({
               <ContextMenuPrimitive.SubContent className="ui-popover min-w-[110px] p-1" style={{ zIndex: 46 }}>
                 {[1, 2, 3, 4, 5].map(n => (
                   <ContextMenuPrimitive.Item key={n} className={itemClass} onSelect={() => actions.rate(row, n)}>
-                    <Star className={cn('size-3.5', Number(row.rating) >= n && 'fill-current text-warning')} /> {n} 星
+                    <Star className={cn('size-3.5', Number(row.rating) >= n && 'fill-current text-star')} /> {n} 星
                   </ContextMenuPrimitive.Item>
                 ))}
                 <ContextMenuPrimitive.Item className={itemClass} onSelect={() => actions.rate(row, 0)}>

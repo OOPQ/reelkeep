@@ -1,6 +1,6 @@
-﻿import * as React from 'react'
-import { AlertTriangle, Image, RotateCcw, Trash2 } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
+import * as React from 'react'
+import { AlertTriangle, Clock3, Image, RotateCcw, Trash2 } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { post } from '@/lib/api'
 import { confirmAction } from '@/store/confirm'
@@ -16,7 +16,8 @@ type InvalidFile = { token: string; title: string; path: string; reason: string 
 export function CleanupPanel() {
   const [busy, setBusy] = React.useState<string | null>(null)
   const [invalidOpen, setInvalidOpen] = React.useState(false)
-  const { data } = useAppState(30_000)
+  const qc = useQueryClient()
+  const { data, refetch } = useAppState(30_000)
   const invalidQuery = useQuery<{ ok: boolean; count: number; items: InvalidFile[] }>({
     queryKey: ['invalid-files'],
     queryFn: async () => {
@@ -32,6 +33,7 @@ export function CleanupPanel() {
     setBusy(key)
     try {
       await fn()
+      await qc.invalidateQueries({ queryKey: ['maintenance-overview'] })
       toast.success(message)
     } catch (error) {
       toast.error((error as Error).message)
@@ -54,6 +56,35 @@ export function CleanupPanel() {
         if ((result.fixed || 0) === 0 || (result.scanned || 0) < 100) break
       }
     }, '封面修复完成')
+  }
+
+  const missingMediaInfo = (data?.rows || []).filter(row =>
+    row.status === 'done' && row.file_name && (!row.seconds || !row.res),
+  ).length
+
+  const fillMediaInfo = async () => {
+    if (!(await confirmAction({
+      title: '补全视频信息',
+      description: '用 ffprobe 分批读取本地视频的时长和分辨率；只更新缺失字段，不修改文件。视频较多时可能需要几分钟。',
+      confirmText: '开始补全',
+    }))) return
+    void run('probe', async () => {
+      for (let i = 0; i < 50; i++) {
+        const result = await post<{
+          ok: boolean
+          error?: string
+          available?: boolean
+          updated?: number
+          failed?: number
+          remaining?: number
+        }>('/api/maintenance/probe-media', { limit: 20 })
+        if (!result.ok) throw new Error(result.error || '补全失败')
+        if (!result.available) throw new Error('未找到视频工具 ffprobe，请先在「视频工具」检查 FFmpeg')
+        if (!result.updated) break
+        if (!result.remaining) break
+      }
+      await refetch()
+    }, '媒体信息补全完成')
   }
 
   const repairParts = async () => {
@@ -100,6 +131,14 @@ export function CleanupPanel() {
           busy={busy === 'covers'}
           icon={Image}
           actionLabel="开始修复"
+        />
+        <ActionRow
+          title="补全视频信息"
+          description={missingMediaInfo ? `当前 ${missingMediaInfo} 条缺少时长或分辨率，用视频工具读取补全` : '当前没有缺少时长或分辨率的本地视频'}
+          onAction={() => void fillMediaInfo()}
+          busy={busy === 'probe'}
+          icon={Clock3}
+          actionLabel="开始补全"
         />
         <ActionRow
           title="整理 .part"

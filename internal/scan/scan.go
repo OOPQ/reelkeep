@@ -135,6 +135,39 @@ func Build(dir string) Index {
 	return idx
 }
 
+// AddFile 把刚完成的下载文件补进当前索引，避免必须先手动扫盘才能刷新容量统计。
+func (idx *Index) AddFile(p string) (Entry, bool) {
+	p = strings.TrimSpace(p)
+	if p == "" || !strings.EqualFold(filepath.Ext(p), ".mp4") {
+		return Entry{}, false
+	}
+	st, err := os.Stat(p)
+	if err != nil || st.IsDir() {
+		return Entry{}, false
+	}
+	stem := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
+	plain := dupSuffix.ReplaceAllString(stem, "")
+	if plain == "" {
+		return Entry{}, false
+	}
+	if idx.Files == nil {
+		idx.Files = map[string]Entry{}
+	}
+	if idx.Paths == nil {
+		idx.Paths = map[string]Entry{}
+	}
+	entry := Entry{
+		Token: plain, File: p, Name: filepath.Base(p), Size: st.Size(),
+		Date: st.ModTime().Format("2006-01-02 15:04:05"),
+	}
+	idx.Paths[pathKey(p)] = entry
+	key := strings.ToLower(plain)
+	if _, exists := idx.Files[key]; !exists {
+		idx.Files[key] = entry
+	}
+	return entry, true
+}
+
 // OrphansFromIndex 返回媒体目录里没有任何行 FilePath 指向的 mp4。
 // 孤儿判断必须按完整路径，不能只看 token/UID 文件名，否则 source_id 命名的文件会误报。
 func OrphansFromIndex(idx Index, rows []model.Row) []Entry {

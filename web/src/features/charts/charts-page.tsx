@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { BarChart3, Download, ExternalLink, Inbox, MoreHorizontal, RefreshCw, RotateCcw, Settings2 } from 'lucide-react'
+import { BarChart3, Download, ExternalLink, History, Inbox, MoreHorizontal, RefreshCw, RotateCcw, Settings2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { post } from '@/lib/api'
 import { useAppState } from '@/features/use-app-state'
@@ -9,9 +9,12 @@ import { confirmAction } from '@/store/confirm'
 import { cn } from '@/lib/utils'
 import { sourceLabelMap } from '@/lib/source-catalog'
 import { useResizableColumns } from '@/lib/resizable-columns'
+import { parseScrapeRange } from '@/features/acquire/scrape-range'
+import { loadChartPrefs, saveChartPrefs } from './chart-prefs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError } from '@/components/api-error'
@@ -27,6 +30,7 @@ import { ChartAddDialog } from './chart-add-dialog'
 import { ChartEntries } from './chart-entries'
 import { ChartEntryDetailDialog } from './chart-entry-detail'
 import { ChartFilters as ChartFiltersBar } from './chart-filters'
+import { ChartHistoryDialog } from './chart-history-dialog'
 import { ChartInboxDialog } from './chart-inbox-dialog'
 import { ChartList } from './chart-list'
 import { ChartMaintainDialog } from './chart-maintain-dialog'
@@ -59,11 +63,13 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [pageSize, setPageSize] = React.useState(20)
-  const [fetchLimit, setFetchLimit] = React.useState(50)
+  const [fetchRange, setFetchRange] = React.useState('50')
+  const [incremental, setIncremental] = React.useState(false)
+  const fetchSpec = parseScrapeRange(fetchRange)
+  const fetchRangeValid = Boolean(fetchSpec && (fetchSpec.skip + fetchSpec.limit) <= 500)
   const [page, setPage] = React.useState(0)
   const [entryFilter, setEntryFilter] = React.useState('all')
   const [selected, setSelected] = React.useState(searchParams.get('chart') || '')
-  const normalizedFetchLimit = Math.min(200, Math.max(1, Math.round(fetchLimit || 50)))
   const [busy, setBusy] = React.useState('')
   const [importing, setImporting] = React.useState(false)
   const [ingesting, setIngesting] = React.useState(false)
@@ -79,6 +85,7 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
   const [platformBusy, setPlatformBusy] = React.useState('')
   const [platformLimit, setPlatformLimit] = React.useState(50)
   const [inboxOpen, setInboxOpen] = React.useState(false)
+  const [historyOpen, setHistoryOpen] = React.useState(false)
   const [detailEntry, setDetailEntry] = React.useState<ChartEntry | null>(null)
   const [filters, setFilters] = React.useState<ChartFilters>(() => chartFiltersFromParams(searchParams))
   const [tab, setTab] = React.useState<ChartTab>(() => chartTabFromParams(searchParams))
@@ -158,6 +165,32 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
   const activeInfo = charts.find(c => c.chart.id === activeId)
   const chart = activeInfo?.chart
   const deleted = !!chart?.deleted
+  const prefsHydrated = React.useRef('')
+
+  React.useEffect(() => {
+    if (!activeId) return
+    const prefs = loadChartPrefs(activeId)
+    if (prefs) {
+      setFetchRange(prefs.range)
+      setEntryFilter(prefs.entryFilter)
+      setPageSize(prefs.pageSize)
+      setIncremental(prefs.incremental)
+    } else {
+      setFetchRange('50')
+      setEntryFilter('all')
+      setPageSize(20)
+      setIncremental(false)
+    }
+    prefsHydrated.current = activeId
+  }, [activeId])
+
+  React.useEffect(() => {
+    if (!activeId || prefsHydrated.current !== activeId) return
+    const timer = setTimeout(() => {
+      saveChartPrefs(activeId, { range: fetchRange, entryFilter, pageSize, incremental })
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [activeId, fetchRange, entryFilter, pageSize, incremental])
   const hasFilters = countActiveFilters(filters) > 0
   const advancedFilterCount = countActiveFilters({ ...filters, q: '', source: 'all' })
   const sourceOptions = React.useMemo(() => {
@@ -219,9 +252,12 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
     refetchInterval: q => (q.state.data?.snapshot?.entries || []).some(e => !e.coverUrl) ? 3000 : false,
   })
   const detailAllQuery = useQuery<LatestResponse>({
-    queryKey: ['chart-latest-all', activeId],
+    queryKey: ['chart-latest-all', activeId, entryFilter],
     queryFn: () =>
-      fetchJSON(`/api/charts/${encodeURIComponent(activeId)}/latest?offset=0&limit=200`),
+      fetchJSON(
+        `/api/charts/${encodeURIComponent(activeId)}/latest?offset=0&limit=500` +
+          (entryFilter === 'all' ? '' : `&status=${encodeURIComponent(entryFilter)}`),
+      ),
     enabled: !!activeId && !!detailEntry,
     staleTime: 15_000,
   })
@@ -281,15 +317,35 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
     setPage(0)
   }
 
-  const runFetch = async (id: string, limit = normalizedFetchLimit) => {
+  const runFetch = async (id: string) => {
+    const range = parseScrapeRange(fetchRange)
+    if (!range) {
+      toast.error('抓取数量格式不对，例如 500 或 2,3')
+      return
+    }
+    if (range.skip + range.limit > 500) {
+      toast.error('单次最多抓取 500 条（含起点偏移）')
+      return
+    }
     setBusy(id)
     try {
-      const r = await post<{ ok: boolean; unchanged?: boolean; error?: string; snapshot?: Snapshot }>(
+      const r = await post<{
+        ok: boolean
+        unchanged?: boolean
+        error?: string
+        snapshot?: Snapshot
+        summary?: { total: number; new: number; existing: number; ignored: number }
+      }>(
         `/api/charts/${encodeURIComponent(id)}/fetch`,
-        { limit },
+        { limit: range.limit, skip: range.skip, incremental },
       )
       if (!r.ok) throw new Error(r.error || '抓取失败')
-      toast.success(r.unchanged ? '榜单没有变化' : `已抓取 ${r.snapshot?.total || 0} 条`)
+      const summary = r.summary
+      if (r.unchanged) {
+        toast.success(`榜单没有变化 · ${summary?.total ?? 0} 条 · 已忽略 ${summary?.ignored ?? 0}`)
+      } else {
+        toast.success(`已抓取 ${summary?.total ?? r.snapshot?.total ?? 0} 条 · 新增 ${summary?.new ?? 0} · 已有 ${summary?.existing ?? 0} · 忽略 ${summary?.ignored ?? 0}`)
+      }
       setPage(0)
       await qc.invalidateQueries({ queryKey: ['charts'] })
       await qc.invalidateQueries({ queryKey: ['chart-latest', id] })
@@ -342,8 +398,10 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
       await qc.invalidateQueries({ queryKey: ['chart-status', activeId] })
       await qc.invalidateQueries({ queryKey: ['chart-latest', activeId] })
       await qc.invalidateQueries({ queryKey: ['chart-latest-all', activeId] })
+      return true
     } catch (e) {
       toast.error((e as Error).message)
+      return false
     } finally {
       setIngesting(false)
     }
@@ -376,13 +434,40 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
       await qc.invalidateQueries({ queryKey: ['inbox-counts'] })
       await qc.invalidateQueries({ queryKey: ['chart-inbox', activeId] })
       await qc.invalidateQueries({ queryKey: ['chart-status', activeId] })
+      return true
     } catch (e) {
       toast.error((e as Error).message)
+      return false
     }
   }
 
-  const openMaintain = () => {
-    if (!chart) return
+  const ignoreChart = async (entry: ChartEntry) => {
+    try {
+      const r = await post<{ ok: boolean; ignored?: boolean; error?: string }>(
+        `/api/charts/${encodeURIComponent(activeId)}/ignore`,
+        { token: entry.token, undo: entryStatus[entry.token] === 'ignored' },
+      )
+      if (!r.ok) throw new Error(r.error || '忽略失败')
+      toast.success(r.ignored ? '已忽略，后续抓取会跳过' : '已取消忽略')
+      await qc.invalidateQueries({ queryKey: ['inbox-counts'] })
+      await qc.invalidateQueries({ queryKey: ['chart-inbox', activeId] })
+      await qc.invalidateQueries({ queryKey: ['chart-status', activeId] })
+      await qc.invalidateQueries({ queryKey: ['chart-latest', activeId] })
+      await qc.invalidateQueries({ queryKey: ['chart-latest-all', activeId] })
+      return true
+    } catch (e) {
+      toast.error((e as Error).message)
+      return false
+    }
+  }
+
+  const advanceDetail = (entry: ChartEntry) => {
+    const at = detailEntries.findIndex(item => item.token === entry.token)
+    const next = at >= 0 ? detailEntries[at + 1] : null
+    setDetailEntry(next || null)
+  }
+
+  const openMaintain = () => {    if (!chart) return
     setRenameValue(chart.name)
     setAutoMode(chart.autoMode || 'off')
     setMaintainOpen(true)
@@ -663,6 +748,16 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
                   size="icon-sm"
                   variant="ghost"
                   disabled={!chart || deleted}
+                  onClick={() => setHistoryOpen(true)}
+                  title="历史快照"
+                  aria-label="历史快照"
+                >
+                  <History className="size-3.5" />
+                </Button>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={!chart || deleted}
                   onClick={openMaintain}
                   title="维护榜单"
                   aria-label="维护榜单"
@@ -672,27 +767,43 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
                 <Button size="sm" variant="outline" disabled={!chart || deleted} onClick={() => setInboxOpen(true)}>
                   <Inbox className="size-3.5" /> 采集箱 {pendingByChart[activeId] || 0}
                 </Button>
-                <div className="relative w-[76px]">
+                <div className="flex items-center gap-0.5">
+                  {['50', '100', '500'].map(value => (
+                    <Button
+                      key={value}
+                      size="sm"
+                      variant={fetchRange === value ? 'outline' : 'ghost'}
+                      className="h-7 px-1.5 text-meta"
+                      aria-label={`抓取前 ${value} 条`}
+                      onClick={() => setFetchRange(value)}
+                    >
+                      {value}
+                    </Button>
+                  ))}
+                </div>
+                <div className="relative w-[112px]">
                   <Input
-                    type="number"
-                    min={1}
-                    max={200}
-                    step={1}
+                    type="text"
                     inputMode="numeric"
                     aria-label="抓取数量"
-                    title="抓取条数，支持 1–200，默认 50"
-                    value={fetchLimit || ''}
-                    onChange={event => setFetchLimit(event.target.value === '' ? 0 : Number(event.target.value))}
-                    onBlur={() => setFetchLimit(normalizedFetchLimit)}
-                    className="pr-6 text-right tabular-nums"
+                    aria-invalid={!fetchRangeValid}
+                    title="填 500 = 前 500 条；填 2,3 = 第 2 到第 3 条。单次最多 500 条"
+                    value={fetchRange}
+                    onChange={event => setFetchRange(event.target.value)}
+                    className={cn('pr-6 text-right tabular-nums', !fetchRangeValid && 'border-danger')}
                   />
                   <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-meta text-subtle">
                     条
                   </span>
                 </div>
+                <label className="flex items-center gap-1 text-meta text-muted" title="遇到连续已处理条目后停止保存后续旧数据">
+                  <Checkbox checked={incremental} onCheckedChange={value => setIncremental(value === true)} />
+                  只抓新增
+                </label>
                 <Button
                   size="sm"
-                  disabled={!activeId || deleted || Boolean(busy)}
+                  disabled={!activeId || deleted || Boolean(busy) || !fetchRangeValid}
+                  title="已忽略和已入库条目会自动跳过"
                   onClick={() => activeId && void runFetch(activeId)}
                 >
                   <RefreshCw className={cn('size-3.5', busy === activeId && 'animate-spin')} />
@@ -788,7 +899,7 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
               <div className="flex items-center gap-2">
                 <Button
                   size="sm"
-                  disabled={deleted || !!busy}
+                  disabled={deleted || !!busy || !fetchRangeValid}
                   onClick={() => activeId && void runFetch(activeId)}
                 >
                   <RefreshCw className={cn('mr-1.5 size-3.5', busy === activeId && 'animate-spin')} />
@@ -832,6 +943,7 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
                 onDetail={setDetailEntry}
                 onAddInbox={e => void addInbox(e)}
                 onIngest={e => void ingestChart(e.token)}
+                onIgnore={e => void ignoreChart(e)}
                 onOpenLibrary={entry => navigate(`/library?q=${encodeURIComponent(entry.token)}`)}
               />
             </>
@@ -878,21 +990,29 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
 
       <ChartEntryDetailDialog
         entries={detailEntries}
+        total={detailAllQuery.data?.total ?? total}
         index={detailIndex}
         chartName={chart?.name}
         inboxStatus={entryStatus}
         onClose={() => setDetailEntry(null)}
         onIndexChange={next => setDetailEntry(detailEntries[next] || null)}
         onAddInbox={async entry => {
-          await addInbox(entry)
-          setDetailEntry(null)
+          if (await addInbox(entry)) advanceDetail(entry)
         }}
         onIngest={async entry => {
-          await ingestChart(entry.token)
-          setDetailEntry(null)
+          if (await ingestChart(entry.token)) advanceDetail(entry)
+        }}
+        onIgnore={async entry => {
+          if (await ignoreChart(entry)) advanceDetail(entry)
         }}
       />
       <ChartInboxDialog open={inboxOpen} onOpenChange={setInboxOpen} chart={chart} />
+      <ChartHistoryDialog
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        chartId={activeId}
+        chartName={chart?.name}
+      />
     </Page>
   )
 }

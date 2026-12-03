@@ -20,6 +20,7 @@ import { SearchField } from '@/components/layout/toolbar'
 import { EmptyState, ErrorState } from '@/components/layout/state'
 import { MediaTable, MediaTableCover, MediaTableGroup, MediaTableRow } from '@/components/layout/media-table'
 import type { Row } from '@/types'
+import { HISTORY_RETENTION_DAYS, withinHistoryWindow } from './history-window'
 
 type HistoryGroup = {
   date: string
@@ -36,6 +37,7 @@ export function HistoryPage() {
     const needle = query.trim().toLowerCase()
     return (data?.rows || [])
       .filter(row => row.status !== 'recycled' && row.last_play)
+      .filter(row => withinHistoryWindow(row.last_play))
       .filter(row => !needle || `${row.title} ${row.token} ${row.source}`.toLowerCase().includes(needle))
       .sort((a, b) => (b.last_play || '').localeCompare(a.last_play || ''))
   }, [data?.rows, query])
@@ -90,7 +92,7 @@ export function HistoryPage() {
     <Page>
       <PageHeader
         title="浏览历史"
-        meta={<><span>{played.length} 条记录</span><span>·</span><span>累计 {totalPlays} 次</span></>}
+        meta={<><span>{played.length} 条记录</span><span>·</span><span>累计 {totalPlays} 次</span><span>·</span><span>最近 {HISTORY_RETENTION_DAYS} 天</span></>}
         actions={
           <>
             <Button size="sm" variant="outline" onClick={() => navigate('/')}>

@@ -370,6 +370,7 @@ func (s *Server) Scan(manual bool) (int, error) {
 	s.rowsRev++
 	s.mu.Unlock()
 	s.refreshCoverMissing()
+	s.invalidateStorageOverview()
 	if manual {
 		s.logbuf.Add("scan", fmt.Sprintf("扫描 %s：文件 %d / 台账 %d，变更 %d，合并重复 %d",
 			s.paths.Content, len(idx.Files), len(kept), len(dirty), len(removed)))
@@ -701,6 +702,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/charts/{id}/stage", s.handleChartImport)
 	mux.HandleFunc("POST /api/charts/{id}/import", s.handleChartImport)
 	mux.HandleFunc("POST /api/charts/{id}/ingest", s.handleChartIngest)
+	mux.HandleFunc("POST /api/charts/{id}/ignore", s.handleChartIgnore)
 	mux.HandleFunc("POST /api/charts/{id}/favorite", s.handleChartFavorite)
 	mux.HandleFunc("POST /api/charts/{id}/auto", s.handleChartAuto)
 	mux.HandleFunc("POST /api/charts/{id}/rename", s.handleChartRename)
@@ -853,6 +855,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/health/refresh", s.handleHealthRefresh)
 	mux.HandleFunc("GET /api/maintenance/audit", s.handleMaintenanceAudit)
 	mux.HandleFunc("GET /api/maintenance/overview", s.handleMaintenanceOverview)
+	mux.HandleFunc("POST /api/maintenance/probe-media", s.handleMaintenanceProbeMedia)
 	mux.HandleFunc("GET /api/logs", s.handleLogs)
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/diagnostics/export", s.handleDiagnosticsExport)
@@ -936,10 +939,12 @@ func (s *Server) BumpCover() {
 	s.mu.Lock()
 	s.coverRev++
 	s.mu.Unlock()
+	s.invalidateStorageOverview()
 }
 
 func (s *Server) BumpPreview() {
 	s.mu.Lock()
 	s.previewRev++
 	s.mu.Unlock()
+	s.invalidateStorageOverview()
 }

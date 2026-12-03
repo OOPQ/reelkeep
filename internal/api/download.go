@@ -42,6 +42,9 @@ func (s *Server) ReloadRow(token string) {
 			break
 		}
 	}
+	if row.Status == "done" && row.FilePath != "" {
+		s.index.AddFile(row.FilePath)
+	}
 	s.rev++
 	s.rowsRev++
 	s.mu.Unlock()
@@ -49,6 +52,7 @@ func (s *Server) ReloadRow(token string) {
 		s.uids.Store(row.Token, row.UID)
 	}
 	if row.Status == "done" && row.FilePath != "" {
+		s.invalidateStorageOverview()
 		s.EnqueuePreview(s.coverUID(row))
 	}
 }

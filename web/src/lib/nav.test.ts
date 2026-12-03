@@ -12,6 +12,7 @@ describe('nav', () => {
     expect(new Set(keys).size).toBe(keys.length)
     expect(new Set(routes).size).toBe(routes.length)
     expect(NAV_ITEMS).toHaveLength(9)
+    expect(NAV_ITEMS.slice(0, 5).map(item => item.to)).toEqual(['/acquire', '/inbox', '/queue', '/', '/history'])
     const taxonomy = NAV_ITEMS.find(item => item.key === 'taxonomy')
     expect(taxonomy?.matchPaths).toEqual(['/collections', '/tags'])
   })

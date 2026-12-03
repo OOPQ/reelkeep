@@ -149,10 +149,10 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
   const remove = async () => {
     if (!row) return
     setDeleting(true)
-    const tid = toast.loading('正在删除…')
+    const tid = toast.loading('正在移入回收站…')
     try {
       const r = await post<{ ok: boolean; error?: string }>('/api/mark', { tokens: [row.token], status: 'recycled' })
-      if (!r.ok) throw new Error(r.error || '删除失败')
+      if (!r.ok) throw new Error(r.error || '移入回收站失败')
       const deleted = row.token
       toast.success('已移入回收站', {
         id: tid,

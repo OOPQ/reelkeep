@@ -50,7 +50,7 @@ export function PreviewFooter({
       <Tooltip
         content={
           <span>
-            空格 播放/暂停 · 长按 {longPressRate}× · ←→ 5s · ↑↓ 音量 · F 全屏 · M 静音 · Del 删除
+            空格 播放/暂停 · 长按 {longPressRate}× · ←→ 5s · ↑↓ 音量 · F 全屏 · M 静音 · Del 移入回收站
           </span>
         }
       >
@@ -92,8 +92,8 @@ export function PreviewFooter({
             </Button>
           ) : null
         ) : null}
-        <Button size="sm" variant="outline" onClick={onRemove} title="移入回收站">
-          <Trash2 className="size-3.5" /> 删除
+        <Button size="sm" variant="outline" onClick={onRemove} title="移入回收站，可在提示中撤销">
+          <Trash2 className="size-3.5" /> 移入回收站
         </Button>
         <DialogClose asChild>
           <Button size="sm" variant="ghost">关闭</Button>

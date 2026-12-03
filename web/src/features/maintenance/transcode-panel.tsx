@@ -148,7 +148,7 @@ export function TranscodePanel() {
     await jobs.refetch()
   }
   const cleanup = async () => {
-    if (!window.confirm('清理 7 天前的转码备份？')) return
+    if (!window.confirm('清理 7 天前的压缩备份？')) return
     await post('/api/maintenance/transcode/cleanup', {})
     await jobs.refetch()
   }
@@ -167,9 +167,9 @@ export function TranscodePanel() {
       <Card className="shrink-0 p-3">
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
-            <div className="text-body font-medium">压缩 / 转码</div>
+            <div className="text-body font-medium">压缩视频</div>
             <div className="mt-1 text-meta text-subtle">
-              默认压缩后替换原条目，原文件保留在 cache/transcode-backups，确认无误后可再清理。
+              压缩后会替换原条目，原文件会保留为备份；确认播放正常后可清理旧备份。
             </div>
             {selected.size > 0 ? (
               <div className="mt-1.5 text-meta text-primary">
@@ -263,7 +263,7 @@ export function TranscodePanel() {
             <option value="">全部</option><option value="active">进行中</option><option value="done">完成</option><option value="failed">失败</option><option value="rolled_back">已恢复</option>
           </select>
           <span className="text-meta text-subtle">{jobs.data?.total || 0} 条</span>
-          <Button size="sm" variant="ghost" className="ml-auto h-6 px-2 text-meta" onClick={() => void cleanup()}>清理 7 天前备份</Button>
+          <Button size="sm" variant="ghost" className="ml-auto h-6 px-2 text-meta" onClick={() => void cleanup()}>清理旧压缩备份</Button>
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
           {(jobs.data?.jobs || []).map(j => (

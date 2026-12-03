@@ -25,6 +25,7 @@ import { useLibraryActions } from './use-library-actions'
 import { isDownloadBusy } from './download-status'
 import { useUiStore } from '@/store/ui'
 import { usePreview } from '@/features/preview/preview-provider'
+import { useStableBusy } from '@/lib/use-stable-busy'
 import { scrollViewTop } from '@/lib/scroll'
 import { TABLE_COL_LABELS, type TableColKey } from '@/store/ui'
 import { cn, formatCount } from '@/lib/utils'
@@ -52,9 +53,10 @@ import {
   type FilterChipItem,
 } from '@/components/layout/toolbar'
 import { StatGrid, StatTile } from '@/components/layout/panel'
-import { ErrorState, PageSkeleton } from '@/components/layout/state'
+import { ErrorState, LoadingState, PageSkeleton } from '@/components/layout/state'
 import { LibraryTable } from './library-table'
 import { LibraryGallery } from './library-gallery'
+import { LibraryEmptyState } from './library-empty-state'
 import { filterRows, sortRows, type LibraryFilters, type SortDir, type SortKey } from './library-filters'
 import { hasLibraryViewParams, loadLibraryView, saveLibraryView } from './library-view-state'
 import { useLibraryRows, useRowTokens } from './use-library-rows'
@@ -107,6 +109,7 @@ const RES_LABELS: Record<string, string> = Object.fromEntries(RES_OPTIONS.map(op
 
 export function LibraryPage() {
   const { data, isLoading, error, refetch, isFetching } = useAppState()
+  const showSyncing = useStableBusy(isFetching)
   const downloadMap = React.useMemo(
     () => new Map<string, DownloadItem>((data?.download?.items || []).map(item => [item.token, item])),
     [data?.download?.items],
@@ -419,8 +422,8 @@ export function LibraryPage() {
     setFlag('none')
     setRes('all')
     setMinDur('')
-    setSortKey('rank')
-    setSortDir('asc')
+    setSortKey('first_seen')
+    setSortDir('desc')
     setPage(1)
     setSearchParams(previous => {
       const next = new URLSearchParams(previous)
@@ -726,7 +729,7 @@ export function LibraryPage() {
     <Page>
       <PageHeader
         title="媒体库"
-        meta={isFetching ? <span className="text-primary">同步中…</span> : undefined}
+        meta={showSyncing ? <span className="text-primary" title="后台自动刷新，不影响当前操作">同步中…</span> : undefined}
         actions={
           <>
             <Popover open={filterOpen} onOpenChange={setFilterOpen}>
@@ -990,7 +993,16 @@ export function LibraryPage() {
             className="mb-2"
           />
         ) : null}
-        {view === 'table' ? (
+        {serverMode && serverQuery.isLoading ? (
+          <LoadingState label="读取媒体库…" />
+        ) : !displayRows.length ? (
+          <LibraryEmptyState
+            hasData={Number(stats?.total || 0) > 0}
+            hasFilters={filterChips.length > 0}
+            scope={collectionId ? '合集' : tagIds.length ? '标签' : null}
+            onClear={reset}
+          />
+        ) : view === 'table' ? (
           <LibraryTable
             rows={displayRows}
             selected={selected}

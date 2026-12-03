@@ -171,7 +171,7 @@ export function BinPage() {
               <>
                 <th className="px-2 py-2 font-medium">封面</th>
                 <th className="px-2 py-2 font-medium">条目</th>
-                <th className="px-2 py-2 font-medium">移入回收站</th>
+                <th className="px-2 py-2 font-medium">移入时间</th>
                 <th className="px-2 py-2 text-right font-medium">操作</th>
               </>
             }

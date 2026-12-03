@@ -288,6 +288,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 	_ = store.SaveDeletedJSON(s.paths.DataDir, deletedCopy)
 	s.logbuf.Add("delete", fmt.Sprintf("彻底删除 %d 条", len(records)))
+	s.invalidateStorageOverview()
 	resp := map[string]any{"ok": true, "deleted": len(records)}
 	if len(fileErrs) > 0 {
 		s.logbuf.Add("delete", fmt.Sprintf("文件删除失败 %d 个", len(fileErrs)))

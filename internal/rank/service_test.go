@@ -19,6 +19,61 @@ func (f fakeFetcher) Fetch(context.Context, model.RankChart, Request) ([]model.R
 	return f.entries, nil
 }
 
+func TestServiceFetchRange(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := New(st)
+	svc.Register("fake", fakeFetcher{entries: []model.RankEntry{
+		{Rank: 1, Token: "youtube@a", Title: "A"},
+		{Rank: 2, Token: "youtube@b", Title: "B"},
+		{Rank: 3, Token: "youtube@c", Title: "C"},
+	}})
+	if err := svc.EnsureCharts([]model.RankChart{{ID: "range-chart", Name: "Range", Engine: "fake", Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	snap, _, err := svc.Fetch(context.Background(), "range-chart", Request{Skip: 1, Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Entries) != 2 || snap.Entries[0].Token != "youtube@b" || snap.Entries[0].Rank != 2 || snap.Entries[1].Rank != 3 {
+		t.Fatalf("range entries = %+v", snap.Entries)
+	}
+	if _, _, err := svc.Fetch(context.Background(), "range-chart", Request{Skip: 1, Limit: 500}); err == nil {
+		t.Fatal("skip+limit 超过 500 应报错")
+	}
+}
+
+func TestServiceIncrementalTrim(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := New(st)
+	svc.Register("fake", fakeFetcher{entries: []model.RankEntry{
+		{Rank: 1, Token: "youtube@new", Title: "New"},
+		{Rank: 2, Token: "youtube@old1", Title: "Old 1"},
+		{Rank: 3, Token: "youtube@old2", Title: "Old 2"},
+		{Rank: 4, Token: "youtube@tail", Title: "Tail"},
+	}})
+	if err := svc.EnsureCharts([]model.RankChart{{ID: "incremental", Name: "Incremental", Engine: "fake", Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]bool{"youtube@old1": true, "youtube@old2": true}
+	snap, _, err := svc.Fetch(context.Background(), "incremental", Request{
+		Limit: 4, Incremental: true, KnownTokens: known, StopAfter: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Entries) != 1 || snap.Entries[0].Token != "youtube@new" {
+		t.Fatalf("incremental entries = %+v", snap.Entries)
+	}
+}
+
 func TestServiceFavoriteChart(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "data.db"))
 	if err != nil {

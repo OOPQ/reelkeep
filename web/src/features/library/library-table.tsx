@@ -236,10 +236,11 @@ export function LibraryTable({
       <RowContextMenu key={row.token} row={row} actions={menu}>
         <tr
           className={cn(
-            'group border-b border-border transition-colors last:border-0 hover:bg-primary-soft',
+            'library-row group border-b border-border transition-colors last:border-0 hover:bg-primary-soft focus-within:bg-primary-soft',
             isSelected && 'bg-primary-soft',
             multi && 'cursor-pointer',
           )}
+          data-selected={isSelected ? 'true' : undefined}
           style={virtual ? { height: rowHeight } : undefined}
           onClick={e => {
             if (!multi) return
@@ -309,7 +310,7 @@ export function LibraryTable({
           {visible.includes('first_seen') ? <td className="whitespace-nowrap px-2 py-2.5 text-meta text-muted">{formatDate(row.first_seen)}</td> : null}
           {visible.includes('file_added_at') ? <td className="whitespace-nowrap px-2 py-2.5 text-meta text-muted">{row.file_added_at ? formatDate(row.file_added_at) : '—'}</td> : null}
           {visible.includes('status') ? <td className="px-2 py-2.5"><StatusBadge status={row.status} /></td> : null}
-          <td className="sticky right-0 border-l border-border bg-surface px-2 py-2.5 group-hover:bg-primary-soft" data-row-action>
+          <td className="library-sticky-cell sticky right-0 z-10 border-l border-border px-2 py-2.5" data-row-action>
             <div className="flex items-center justify-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100">
               <IconButton label="预览 / 播放" size="sm" onClick={() => onOpen(row.token, true)}>
                 <Play className="size-3.5" />

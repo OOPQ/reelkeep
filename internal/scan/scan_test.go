@@ -56,6 +56,20 @@ func TestBuildMissingDir(t *testing.T) {
 	}
 }
 
+func TestAddFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "new (1).mp4")
+	mustWrite(t, path)
+	idx := Build(filepath.Join(dir, "empty"))
+	entry, ok := idx.AddFile(path)
+	if !ok || entry.Token != "new" || idx.Files["new"].File != path {
+		t.Fatalf("AddFile = %+v ok=%v files=%v", entry, ok, idx.Files)
+	}
+	if _, ok := idx.Paths[pathKey(path)]; !ok {
+		t.Fatal("Paths 应包含新增文件")
+	}
+}
+
 func TestApply(t *testing.T) {
 	dir := t.TempDir()
 	mustWrite(t, filepath.Join(dir, "a.mp4"))

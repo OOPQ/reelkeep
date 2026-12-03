@@ -19,6 +19,12 @@ type chartIngestResult struct {
 	DownloadFailed int     `json:"downloadFailed"`
 }
 
+// chartEntryActionable 判断榜单条目是否还值得进入采集箱/媒体库。
+// 已入库、已下载、已忽略、回收站和永久删除的条目不再重复处理。
+func chartEntryActionable(status string) bool {
+	return status == "" || status == "new" || status == "failed"
+}
+
 // stageChart 只把新快照加入采集箱，不写媒体库；供 autoMode=inbox 使用。
 func (s *Server) stageChart(id string, limit int) (staged, skipped int, err error) {
 	chart, ok, err := s.rank.Chart(id)
@@ -29,9 +35,17 @@ func (s *Server) stageChart(id string, limit int) (staged, skipped int, err erro
 	if err != nil || !ok || snap.Status != "ok" {
 		return 0, 0, errors.New("榜单还没有可用的快照")
 	}
+	statuses, _, err := s.chartEntryStatuses(id, snap.Entries)
+	if err != nil {
+		return 0, 0, err
+	}
 	rows := make([]model.Row, 0, limit)
-	for i, e := range snap.Entries {
-		if i >= limit {
+	for _, e := range snap.Entries {
+		if !chartEntryActionable(statuses[e.Token]) {
+			skipped++
+			continue
+		}
+		if len(rows) >= limit {
 			break
 		}
 		row, ok := rankpkg.EntryRow(e, chart.Engine)
@@ -39,7 +53,8 @@ func (s *Server) stageChart(id string, limit int) (staged, skipped int, err erro
 			rows = append(rows, row)
 		}
 	}
-	return s.stageRows(rows, "chart", "chart:"+id, chart.Name, id, chart.ChartKey)
+	staged, stageSkipped, err := s.stageRows(rows, "chart", "chart:"+id, chart.Name, id, chart.ChartKey)
+	return staged, skipped + stageSkipped, err
 }
 
 // runChartAuto 在抓取产生新快照后按榜单策略处理；失败只记录，不影响快照。
@@ -67,6 +82,57 @@ func (s *Server) runChartAuto(chart model.RankChart) {
 }
 
 // handleChartIngest 把榜单快照直接写入媒体库，并可立即加入下载队列。
+// handleChartIgnore 忽略/恢复一条尚未入库的榜单条目。
+// 复用采集箱的 ignored 状态，这样重新抓取时能被 chartEntryActionable 自动跳过。
+func (s *Server) handleChartIgnore(w http.ResponseWriter, r *http.Request) {
+	if s.rank == nil {
+		bad(w, "榜单服务未启用")
+		return
+	}
+	var body struct {
+		Token string `json:"token"`
+		Undo  bool   `json:"undo"`
+	}
+	if err := decodeJSON(r, &body); err != nil || strings.TrimSpace(body.Token) == "" {
+		bad(w, "token 必填")
+		return
+	}
+	id := r.PathValue("id")
+	entry, ok, err := s.rank.Entry(id, body.Token)
+	if err != nil || !ok {
+		bad(w, "榜单里没有这个条目")
+		return
+	}
+	chart, _, _ := s.rank.Chart(id)
+	row, ok := rankpkg.EntryRow(entry, chart.Engine)
+	if !ok {
+		bad(w, "榜单条目无法转换")
+		return
+	}
+	items, skipped, err := s.stageInboxItems([]model.Row{row}, "chart", "chart:"+id, chart.Name, id, chart.ChartKey)
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	if len(items) == 0 {
+		if skipped > 0 {
+			bad(w, "条目已入库，不能标记为忽略")
+			return
+		}
+		bad(w, "没有可整理的条目")
+		return
+	}
+	status := "ignored"
+	if body.Undo {
+		status = "pending"
+	}
+	if err := s.st.SetInboxStatus([]int64{items[0].ID}, status); err != nil {
+		bad(w, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "ignored": !body.Undo})
+}
+
 func (s *Server) handleChartIngest(w http.ResponseWriter, r *http.Request) {
 	if s.rank == nil || s.dl == nil {
 		bad(w, "榜单或下载器未启用")
@@ -120,10 +186,18 @@ func (s *Server) ingestChart(id string, limit int, download bool) (chartIngestRe
 	if snap.Status != "ok" {
 		return out, errors.New("最近一次榜单抓取失败，先重新抓取")
 	}
+	statuses, _, err := s.chartEntryStatuses(id, snap.Entries)
+	if err != nil {
+		return out, err
+	}
 	now := time.Now().Format("2006-01-02 15:04:05")
 	rows := make([]model.Row, 0, limit)
-	for i, e := range snap.Entries {
-		if i >= limit {
+	for _, e := range snap.Entries {
+		if !chartEntryActionable(statuses[e.Token]) {
+			out.Skipped++
+			continue
+		}
+		if len(rows) >= limit {
 			break
 		}
 		row, ok := rankpkg.EntryRow(e, chart.Engine)
@@ -135,7 +209,7 @@ func (s *Server) ingestChart(id string, limit int, download bool) (chartIngestRe
 		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
-		return out, errors.New("榜单没有可导入条目")
+		return out, errors.New("榜单没有新的可处理条目")
 	}
 	items, stagedSkipped, err := s.stageInboxItems(rows, "chart", "chart:"+id, chart.Name, id, chart.ChartKey)
 	if err != nil {
@@ -157,7 +231,7 @@ func (s *Server) ingestChart(id string, limit int, download bool) (chartIngestRe
 		downloadFailed = len(res.Errors)
 	}
 	return chartIngestResult{
-		Applied: applied, Skipped: skipped + stagedSkipped, Failed: failed,
+		Applied: applied, Skipped: out.Skipped + skipped + stagedSkipped, Failed: failed,
 		NeedsResolve: needsResolve, Queued: queued, DownloadFailed: downloadFailed,
 	}, nil
 }
@@ -194,7 +268,7 @@ func (s *Server) ingestChartEntry(id, token string, download bool) (chartIngestR
 		downloadFailed = len(res.Errors)
 	}
 	return chartIngestResult{
-		Applied: applied, Skipped: skipped + stagedSkipped, Failed: failed,
+		Applied: applied, Skipped: out.Skipped + skipped + stagedSkipped, Failed: failed,
 		NeedsResolve: needsResolve, Queued: queued, DownloadFailed: downloadFailed,
 	}, nil
 }

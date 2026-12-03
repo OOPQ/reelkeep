@@ -21,6 +21,10 @@
   --primary-2: #7fb6f5;
   --success: #4ade80;
   --warning: #fbbf24;
+  --warning-soft: color-mix(in srgb, var(--warning) 12%, transparent);
+  --warning-soft-border: color-mix(in srgb, var(--warning) 35%, var(--border));
+  --star: #fbbf24;
+  --star-empty: #4c5360;
   --danger: #f87171;
   --ring: #99c8ff;
   --on-primary: #06121f;
@@ -60,6 +64,8 @@ html.light {
   --primary-2: #1f4fd8;
   --success: #1a7f37;
   --warning: #9a6700;
+  --star: #e69b00;
+  --star-empty: #a9b0bb;
   --danger: #cf222e;
   --ring: #2f6bff;
   --on-primary: #ffffff;
@@ -90,6 +96,8 @@ html.light {
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-warning-soft-border: var(--warning-soft-border);
+  --color-star: var(--star);
+  --color-star-empty: var(--star-empty);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-danger-soft-border: var(--danger-soft-border);
@@ -164,6 +172,14 @@ html.desktop-shell .brand-project { display: none; }
     border-color: color-mix(in srgb, var(--tag-color, var(--primary)) 32%, transparent);
     background: color-mix(in srgb, var(--tag-color, var(--primary)) 11%, transparent);
     color: var(--tag-color, var(--primary));
+  }
+
+  /* 冻结操作列必须用不透明背景；primary-soft 带透明度，会让下层单元格文字透出来。 */
+  .library-sticky-cell { background-color: var(--surface); }
+  .library-row:hover .library-sticky-cell,
+  .library-row:focus-within .library-sticky-cell,
+  .library-row[data-selected="true"] .library-sticky-cell {
+    background-color: color-mix(in srgb, var(--primary) 12%, var(--surface));
   }
 }
 

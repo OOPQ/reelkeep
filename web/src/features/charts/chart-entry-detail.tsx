@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ChevronLeft, ChevronRight, Download, ExternalLink, Inbox, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, ExternalLink, Inbox, ShieldCheck, X } from 'lucide-react'
 import type { ChartEntry } from './types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -7,6 +7,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 
 export function ChartEntryDetailDialog({
   entries,
+  total,
   index,
   chartName,
   inboxStatus,
@@ -15,8 +16,10 @@ export function ChartEntryDetailDialog({
   onIndexChange,
   onAddInbox,
   onIngest,
+  onIgnore,
 }: {
   entries: ChartEntry[]
+  total: number
   index: number
   chartName?: string
   inboxStatus: Record<string, string>
@@ -25,6 +28,7 @@ export function ChartEntryDetailDialog({
   onIndexChange: (index: number) => void
   onAddInbox: (entry: ChartEntry) => Promise<void>
   onIngest: (entry: ChartEntry) => Promise<void>
+  onIgnore: (entry: ChartEntry) => Promise<void>
 }) {
   const entry = index >= 0 && index < entries.length ? entries[index] : null
   const prev = index > 0 ? entries[index - 1] : null
@@ -49,7 +53,7 @@ export function ChartEntryDetailDialog({
                   : status === 'deleted'
                     ? '已删除'
                     : '未入库'
-  const blocked = ['downloaded', 'downloading', 'pending', 'queued', 'recycled', 'deleted'].includes(status || '')
+  const blocked = ['downloaded', 'downloading', 'pending', 'queued', 'recycled', 'deleted', 'ignored'].includes(status || '')
 
   React.useEffect(() => {
     if (!entry) return
@@ -80,7 +84,7 @@ export function ChartEntryDetailDialog({
                 <ChevronLeft className="size-3.5" /> 上一项
               </Button>
               <span className="text-meta tabular-nums text-subtle">
-                {index + 1} / {entries.length}
+                {index + 1} / {Math.max(total, entries.length)}
               </span>
               <Button
                 size="sm"
@@ -164,10 +168,18 @@ export function ChartEntryDetailDialog({
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busy || status === 'added' || status === 'downloaded' || status === 'downloading' || status === 'download_failed' || status === 'pending' || status === 'queued' || status === 'recycled' || status === 'deleted'}
+                    disabled={busy || status === 'added' || status === 'downloaded' || status === 'downloading' || status === 'download_failed' || status === 'pending' || status === 'queued' || status === 'recycled' || status === 'deleted' || status === 'ignored'}
                     onClick={() => void onAddInbox(entry)}
                   >
                     <Inbox className="mr-1.5 size-3.5" /> {status === 'pending' || status === 'queued' ? '已在采集箱' : '仅加入采集箱'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || ['added', 'downloaded', 'downloading', 'recycled', 'deleted'].includes(status || '')}
+                    onClick={() => void onIgnore(entry)}
+                  >
+                    <ShieldCheck className="mr-1.5 size-3.5" /> {status === 'ignored' ? '取消忽略' : '忽略'}
                   </Button>
                   {entry.pageUrl ? (
                     <Button size="sm" variant="outline" asChild>
@@ -181,7 +193,7 @@ export function ChartEntryDetailDialog({
                   </Button>
                 </div>
                 <div className="mt-3 text-meta text-subtle">
-                  入库并下载会写入媒体库并加入下载队列；也可以先加入采集箱继续审核。
+                  入库、加入采集箱或忽略后会跳到下一项；也可以直接按 ← / → 连续处理。
                 </div>
               </div>
             </div>

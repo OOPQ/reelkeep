@@ -202,6 +202,32 @@ func (s *Server) handleChartDiscover(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
 }
 
+type chartFetchSummary struct {
+	Total    int `json:"total"`
+	New      int `json:"new"`
+	Existing int `json:"existing"`
+	Ignored  int `json:"ignored"`
+}
+
+func (s *Server) chartFetchSummary(chartID string, snap model.RankSnapshot) chartFetchSummary {
+	out := chartFetchSummary{Total: len(snap.Entries)}
+	statuses, _, err := s.chartEntryStatuses(chartID, snap.Entries)
+	if err != nil {
+		return out
+	}
+	for _, entry := range snap.Entries {
+		switch statuses[entry.Token] {
+		case "", "new", "failed":
+			out.New++
+		case "ignored":
+			out.Ignored++
+		default:
+			out.Existing++
+		}
+	}
+	return out
+}
+
 func (s *Server) handleChartFetch(w http.ResponseWriter, r *http.Request) {
 	if s.rank == nil {
 		bad(w, "榜单服务未启用")
@@ -214,11 +240,25 @@ func (s *Server) handleChartFetch(w http.ResponseWriter, r *http.Request) {
 	}
 	chart, _, _ := s.rank.Chart(id)
 	var body struct {
-		Period string `json:"period"`
-		Pages  int    `json:"pages"`
-		Limit  int    `json:"limit"`
+		Period      string `json:"period"`
+		Pages       int    `json:"pages"`
+		Limit       int    `json:"limit"`
+		Skip        int    `json:"skip"`
+		Incremental bool   `json:"incremental"`
 	}
 	_ = decodeJSON(r, &body)
+	known := map[string]bool{}
+	if body.Incremental {
+		if latest, ok, latestErr := s.rank.Latest(id); latestErr == nil && ok {
+			if statuses, _, statusErr := s.chartEntryStatuses(id, latest.Entries); statusErr == nil {
+				for token, status := range statuses {
+					if status != "" && status != "new" && status != "failed" {
+						known[token] = true
+					}
+				}
+			}
+		}
+	}
 	s.setChartJob(chartJob{
 		ChartID: id, ChartName: chart.Name, Phase: "fetching", Running: true,
 		StartedAt: time.Now().Format("2006-01-02 15:04:05"),
@@ -226,7 +266,8 @@ func (s *Server) handleChartFetch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	snap, unchanged, err := s.rank.Fetch(ctx, id, rankpkg.Request{
-		Period: body.Period, Pages: body.Pages, Limit: body.Limit,
+		Period: body.Period, Pages: body.Pages, Limit: body.Limit, Skip: body.Skip,
+		Incremental: body.Incremental, KnownTokens: known, StopAfter: 5,
 	})
 	if err != nil {
 		s.updateChartJob(func(j *chartJob) {
@@ -239,14 +280,16 @@ func (s *Server) handleChartFetch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if unchanged {
+		summary := s.chartFetchSummary(id, snap)
 		s.updateChartJob(func(j *chartJob) {
 			j.Running = false
 			j.Phase = "done"
 			j.FinishedAt = time.Now().Format("2006-01-02 15:04:05")
 		})
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unchanged": true, "snapshot": snap})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unchanged": true, "snapshot": snap, "summary": summary})
 		return
 	}
+	summary := s.chartFetchSummary(id, snap)
 	missing := 0
 	for _, e := range snap.Entries {
 		if strings.TrimSpace(e.CoverURL) == "" && strings.TrimSpace(e.PageURL) != "" && missing < 16 {
@@ -270,7 +313,7 @@ func (s *Server) handleChartFetch(w http.ResponseWriter, r *http.Request) {
 	}
 	// 自动处理只对新快照生效；发生在快照落库之后，失败不影响榜单抓取结果。
 	s.runChartAuto(chart)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unchanged": false, "snapshot": snap})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unchanged": false, "snapshot": snap, "summary": summary})
 }
 
 func (s *Server) repairChartCovers(snap model.RankSnapshot) {
@@ -410,7 +453,7 @@ func (s *Server) handleChartLatest(w http.ResponseWriter, r *http.Request) {
 		}
 		total := len(filtered)
 		snapshotTotal := snap.Total
-		if limit <= 0 || limit > 200 {
+		if limit <= 0 || limit > 500 {
 			limit = 20
 		}
 		if offset < 0 {
@@ -430,7 +473,7 @@ func (s *Server) handleChartLatest(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	snap, total, ok, err := s.rank.LatestPage(id, offset, limit)
+	snap, ok, err := s.rank.Latest(id)
 	if err != nil {
 		bad(w, err.Error())
 		return
@@ -439,8 +482,37 @@ func (s *Server) handleChartLatest(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "snapshot": nil, "total": 0})
 		return
 	}
+	statuses, _, err := s.chartEntryStatuses(id, snap.Entries)
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
+	visible := make([]model.RankEntry, 0, len(snap.Entries))
+	for _, entry := range snap.Entries {
+		// “全部”默认隐藏已忽略条目；要看忽略项用 status=ignored。
+		if statuses[entry.Token] != "ignored" {
+			visible = append(visible, entry)
+		}
+	}
+	snapshotTotal := len(snap.Entries)
+	total := len(visible)
+	if limit <= 0 || limit > 500 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	snap.Entries = visible[offset:end]
+	snap.Total = total
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "snapshot": snap, "total": total, "offset": maxInt(offset, 0), "limit": limit,
+		"ok": true, "snapshot": snap, "total": total, "snapshotTotal": snapshotTotal, "offset": offset, "limit": limit,
 	})
 }
 
@@ -514,10 +586,20 @@ func (s *Server) handleChartImport(w http.ResponseWriter, r *http.Request) {
 		bad(w, "最近一次榜单抓取失败，先重新抓取")
 		return
 	}
+	statuses, _, err := s.chartEntryStatuses(id, snap.Entries)
+	if err != nil {
+		bad(w, err.Error())
+		return
+	}
 	now := time.Now().Format("2006-01-02 15:04:05")
 	rows := make([]model.Row, 0, body.Limit)
-	for i, e := range snap.Entries {
-		if i >= body.Limit {
+	skippedBefore := 0
+	for _, e := range snap.Entries {
+		if !chartEntryActionable(statuses[e.Token]) {
+			skippedBefore++
+			continue
+		}
+		if len(rows) >= body.Limit {
 			break
 		}
 		row, ok := rankpkg.EntryRow(e, chart.Engine)
@@ -529,7 +611,7 @@ func (s *Server) handleChartImport(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
-		bad(w, "榜单没有可导入条目")
+		bad(w, "榜单没有新的可导入条目")
 		return
 	}
 	staged, skipped, err := s.stageRows(rows, "chart", "chart:"+id, chart.Name, id, chart.ChartKey)
@@ -538,7 +620,7 @@ func (s *Server) handleChartImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "staged": staged, "skipped": skipped, "snapshot": snap.ID,
+		"ok": true, "staged": staged, "skipped": skipped + skippedBefore, "snapshot": snap.ID,
 		"added": 0, "updated": 0,
 	})
 }

@@ -366,8 +366,10 @@ func probeVideoMeta(ff, path string) (int, int, float64) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, fp, "-v", "error", "-select_streams", "v:0",
-		"-show_entries", "stream=width,height", "-of", "csv=p=0", path).Output()
+	cmd := exec.CommandContext(ctx, fp, "-v", "error", "-select_streams", "v:0",
+		"-show_entries", "stream=width,height", "-of", "csv=p=0", path)
+	proc.HideWindow(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		return 0, 0, 0
 	}

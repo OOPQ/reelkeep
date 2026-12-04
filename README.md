@@ -4,7 +4,7 @@
 
 **Reelkeep 是 Pektino 的 Go 重写版。** 同一套 React 前端、同一份 SQLite 数据、同一套 `/api/*` 契约；后端从 PowerShell 5.1 换成单二进制 Go，为多端（Windows / macOS / Linux，后续 Android）留出同源代码。
 
-当前版本：**1.4.1**（2026-12-01）。P0–P6 已完成：可以打开任意文件夹作为项目、切换最近项目、桌面新窗口/浏览器新实例、导入媒体、浏览台账、封面/缩略图、时间轴快照、播放、榜单/链接抓取、刷新地址、下载（多连接分片 / HTTP 续传 / HLS）、扫盘自动绑定、查重（可选 Czkawka CLI）；Windows 安装器、macOS dmg、Linux deb 与五平台 CI 可用，Windows 自动更新已接入，代码签名仍为 TODO。
+当前版本：**1.5.0**（2026-12-05）。P0–P6 已完成：可以打开任意文件夹作为项目、切换最近项目、桌面新窗口/浏览器新实例、导入媒体、浏览台账、封面/缩略图、时间轴快照、播放、榜单/链接抓取、刷新地址、下载（多连接分片 / HTTP 续传 / HLS）、扫盘自动绑定、查重（可选 Czkawka CLI）；Windows 安装器、macOS dmg、Linux deb 与五平台 CI 可用，Windows 自动更新已接入，代码签名仍为 TODO。
 
 ![设置：内置解析器与运行状态](docs/screenshots/settings.png)
 

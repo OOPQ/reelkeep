@@ -170,8 +170,9 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 		"current": projectEntry{
 			Path: current, Name: filepath.Base(current), Current: true,
 		},
-		"recent":  recent,
-		"desktop": s.isDesktop(),
+		"recent":      recent,
+		"desktop":     s.isDesktop(),
+		"defaultRoot": config.DefaultRoot(),
 	})
 }
 

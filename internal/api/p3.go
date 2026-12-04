@@ -217,6 +217,11 @@ func (s *Server) importProjectFiles() (int, int, error) {
 	s.rev++
 	s.rowsRev++
 	s.mu.Unlock()
+	tokens := make([]string, 0, len(addedRows))
+	for _, row := range addedRows {
+		tokens = append(tokens, row.Token)
+	}
+	go s.fillMediaInfos(tokens)
 	return len(addedRows), skipped, nil
 }
 

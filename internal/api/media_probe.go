@@ -288,7 +288,7 @@ func (s *Server) handleMaintenanceProbeMedia(w http.ResponseWriter, r *http.Requ
 		if row.Status != "done" || row.FilePath == "" || !fileExists(row.FilePath) {
 			continue
 		}
-		if strings.TrimSpace(row.Seconds) != "" && strings.TrimSpace(row.Res) != "" {
+		if strings.TrimSpace(row.Seconds) != "" && strings.TrimSpace(row.Res) != "" && strings.TrimSpace(row.Duration) != "" {
 			continue
 		}
 		candidates = append(candidates, row)
@@ -302,39 +302,61 @@ func (s *Server) handleMaintenanceProbeMedia(w http.ResponseWriter, r *http.Requ
 				remaining++
 				continue
 			}
-			width, height, seconds := probeVideoMeta(s.ffmpegPath(), row.FilePath)
-			if width <= 0 || height <= 0 || seconds <= 0 {
+			if s.fillMediaInfo(row.Token) {
+				updated++
+			} else {
 				failed++
-				continue
 			}
-			next := row
-			next.Res = fmt.Sprintf("%dx%d", width, height)
-			next.Seconds = strconv.FormatFloat(seconds, 'f', 2, 64)
-			next.Duration = formatClock(seconds)
-			if err := s.st.UpsertRows([]model.Row{next}); err != nil {
-				failed++
-				continue
-			}
-			s.mu.Lock()
-			for j := range s.rows {
-				if s.rows[j].Token == next.Token {
-					s.rows[j].Res = next.Res
-					s.rows[j].Seconds = next.Seconds
-					s.rows[j].Duration = next.Duration
-					break
-				}
-			}
-			s.mu.Unlock()
-			updated++
 		}
 	}
 
 	if updated > 0 {
-		s.Bump(true)
 		s.invalidateStorageOverview()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "available": available, "updated": updated, "failed": failed,
 		"remaining": remaining, "candidates": len(candidates),
 	})
+}
+
+// fillMediaInfos 串行补齐一批条目的时长和分辨率，避免导入大量文件时同时拉起大量 ffprobe。
+func (s *Server) fillMediaInfos(tokens []string) {
+	for _, token := range tokens {
+		s.fillMediaInfo(token)
+	}
+}
+
+// fillMediaInfo 在下载完成/本地导入后补全一条条目的媒体元数据。
+func (s *Server) fillMediaInfo(token string) bool {
+	row, ok, err := s.st.GetRow(token)
+	if err != nil || !ok || row.Status != "done" || row.FilePath == "" || !fileExists(row.FilePath) {
+		return false
+	}
+	if strings.TrimSpace(row.Seconds) != "" && strings.TrimSpace(row.Res) != "" && strings.TrimSpace(row.Duration) != "" {
+		return false
+	}
+	_, info, ok := s.probeRow(row)
+	if !ok || info.Width <= 0 || info.Height <= 0 || info.Duration <= 0 {
+		return false
+	}
+	next := row
+	next.Res = fmt.Sprintf("%dx%d", info.Width, info.Height)
+	next.Seconds = strconv.FormatFloat(info.Duration, 'f', 2, 64)
+	next.Duration = formatClock(info.Duration)
+	if err := s.st.UpsertRows([]model.Row{next}); err != nil {
+		return false
+	}
+	s.mu.Lock()
+	for i := range s.rows {
+		if s.rows[i].Token == next.Token {
+			s.rows[i].Res = next.Res
+			s.rows[i].Seconds = next.Seconds
+			s.rows[i].Duration = next.Duration
+			break
+		}
+	}
+	s.mu.Unlock()
+	s.Bump(true)
+	s.invalidateStorageOverview()
+	return true
 }

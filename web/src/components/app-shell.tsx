@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
+  ChevronDown,
   CircleHelp,
   FolderOpen,
   Moon,
@@ -47,23 +48,32 @@ function Brand({
   onSwitch: () => void
 }) {
   return (
-    <div className={cn('flex h-10 items-center gap-2.5 px-1', collapsed && 'justify-center px-0')}>
-      <img
-        src="/api/logo"
-        alt="Reelkeep"
-        className="size-8 shrink-0 rounded-[10px] object-cover shadow-card"
-      />
+    <div className={cn('flex items-center gap-3 px-1 py-1', collapsed && 'justify-center px-0')}>
+      <button
+        type="button"
+        onClick={onSwitch}
+        title={`切换项目：${projectName}`}
+        aria-label="切换项目"
+        className="shrink-0 rounded-[12px] transition-transform hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--ring)]"
+      >
+        <img
+          src="/api/logo"
+          alt="Reelkeep"
+          className="size-11 rounded-[12px] object-cover shadow-card"
+        />
+      </button>
       {!collapsed ? (
-        <div className="min-w-0">
-          <b className="block text-caption leading-tight tracking-[.2px]">Reelkeep</b>
+        <div className="min-w-0 flex-1">
+          <b className="block text-body leading-tight tracking-[.2px]">Reelkeep</b>
           <button
             type="button"
             onClick={onSwitch}
             title={`切换项目：${projectName}`}
-            className="brand-project mt-0.5 flex max-w-full items-center gap-1 text-left text-meta tracking-[.2px] text-subtle transition-colors hover:text-foreground"
+            className="mt-1 flex h-7 w-full items-center gap-1.5 rounded-control border border-border bg-surface-2 px-2 text-left text-meta text-subtle transition-colors hover:border-border-strong hover:text-foreground"
           >
-            <FolderOpen className="size-2.5 shrink-0" />
-            <span className="truncate">{projectName}</span>
+            <FolderOpen className="size-3 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{projectName || '选择项目'}</span>
+            <ChevronDown className="size-3 shrink-0" />
           </button>
         </div>
       ) : null}

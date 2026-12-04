@@ -14,7 +14,7 @@ export default defineConfig({
     ['html', { outputFolder: '../.tmp-e2e/report', open: 'never' }],
   ],
   use: {
-    baseURL: process.env.REELKEEP_E2E_URL || 'http://127.0.0.1:8799',
+    baseURL: process.env.REELKEEP_E2E_URL || `http://127.0.0.1:${process.env.REELKEEP_E2E_PORT || 8799}`,
     channel: 'chrome',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

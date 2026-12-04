@@ -1,7 +1,7 @@
 # 开发、验证与交接指南
 
 更新：2026-12-01  
-当前版本：`1.4.1`
+当前版本：`1.5.0`
 
 这份文档记录 Reelkeep 的开发约定、验证命令、踩坑和交接信息。新对话/新协作者先读 [AGENTS.md](../AGENTS.md)，再按本文执行。
 
@@ -215,14 +215,14 @@ Get-Process reelkeep-desktop | Format-List Id,Path,StartTime
 .\reelkeep.exe -version
 ```
 
-`v1.4.1` 已发布，资产可在 <https://github.com/OOPQ/reelkeep/releases/tag/v1.4.1> 查看。
+`v1.5.0` 已发布，资产可在 <https://github.com/OOPQ/reelkeep/releases/tag/v1.5.0> 查看。
 
 ## 8. 常见坑
 
 1. **不要用 PowerShell `Get-Content`/`Set-Content` 读写 UTF-8 的 Go/TS 源文件**：Windows PowerShell 可能按 ANSI 解码，出现乱码或写回 BOM/CRLF。用编辑工具的 read/edit/write。
 2. **`web/dist` 是构建产物但被 Go embed**：改前端后必须 `pnpm build`，再重新构建 Go 二进制。
 3. **开发目录 exe 完整性**：不要在 `D:\project\reelkeep` 直接长期运行桌面 exe；用 `deploy.ps1`。
-4. **E2E 端口**：Playwright 固定 `8799`；端口被占用先关闭旧进程。
+4. **E2E 端口**：Playwright 默认 `8799`，可用 `REELKEEP_E2E_PORT` 指定其他端口；端口被占用先关闭旧进程。
 5. **真实 `%APPDATA%` 状态**：E2E/单元测试应避免依赖真实解析器状态；需要状态时显式传临时路径。
 6. **时间测试**：跨天/跨周测试容易波动；测试数据要按抓取时间从旧到新写入，断言“最新快照”时明确时间顺序。
 7. **发布状态**：不要只看本机构建成功就宣布 release 完成；必须看 tag run 和 GitHub Release 资产。

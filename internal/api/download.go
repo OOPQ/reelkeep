@@ -54,6 +54,9 @@ func (s *Server) ReloadRow(token string) {
 	if row.Status == "done" && row.FilePath != "" {
 		s.invalidateStorageOverview()
 		s.EnqueuePreview(s.coverUID(row))
+		if strings.TrimSpace(row.Seconds) == "" || strings.TrimSpace(row.Res) == "" || strings.TrimSpace(row.Duration) == "" {
+			go s.fillMediaInfos([]string{row.Token})
+		}
 	}
 }
 

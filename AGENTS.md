@@ -10,7 +10,7 @@
 
 ## 当前状态
 
-- 版本：`1.4.1`
+- 版本：`1.5.0`
 - Go `1.27`，Wails v3，React 19 + Vite 8，SQLite WAL
 - 4 个内置解析器：`hanime1`、`hsex`、`pektino`、`qise`（`qise` 已合并原 `qise-video`，旧 id 通过别名解析）
 - **外部源层已移除**：不支持 JSON 源包导入、在线索引、`.rkx`、`reelkeep source` CLI；不要再加回来，除非用户明确要求

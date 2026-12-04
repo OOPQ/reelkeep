@@ -75,7 +75,7 @@ export const STATUS: Record<string, { label: string; tone: 'ok' | 'new' | 'live'
   done: { label: '已完成', tone: 'ok' },
   new: { label: '待下载', tone: 'new' },
   downloading: { label: '下载中', tone: 'live' },
-  queued: { label: '排队中', tone: 'live' },
+  queued: { label: '排队中', tone: 'new' },
   paused: { label: '已暂停', tone: 'muted' },
   failed: { label: '失败', tone: 'bad' },
   dead: { label: '源失效', tone: 'bad' },

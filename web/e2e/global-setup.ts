@@ -10,7 +10,7 @@ const projectRoot = path.join(tmpRoot, 'project')
 const exePath = path.join(tmpRoot, 'reelkeep-e2e.exe')
 const statePath = path.join(tmpRoot, 'state.json')
 const logPath = path.join(tmpRoot, 'server.log')
-const port = 8799
+const port = Number(process.env.REELKEEP_E2E_PORT) || 8799
 const baseURL = `http://127.0.0.1:${port}`
 
 function findGo(): string {

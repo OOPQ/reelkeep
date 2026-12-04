@@ -1,19 +1,14 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import { ChevronDown, Copy, FolderOpen, Minus, Square, X } from 'lucide-react'
-
-import { ProjectSwitcher } from '@/components/project-switcher'
-import { useAppState } from '@/features/use-app-state'
-import { projectNameFromRoot } from '@/lib/utils'
+import { Copy, Minus, Square, X } from 'lucide-react'
 
 /**
- * 桌面壳的自绘标题栏：拖动、项目切换、最小化/最大化/关闭。
+ * 桌面壳的自绘标题栏：拖动、最小化/最大化/关闭。
+ * 项目切换已放到侧栏 Reelkeep 品牌区，避免标题栏和侧栏重复。
  * 浏览器里直接不渲染，不影响 Web 形态。
  */
 export function TitleBar() {
   const [desktop, setDesktop] = useState(false)
   const [maximized, setMaximized] = useState(false)
-  const [open, setOpen] = useState(false)
-  const { data } = useAppState()
 
   useEffect(() => {
     let alive = true
@@ -32,8 +27,6 @@ export function TitleBar() {
   }, [])
 
   if (!desktop) return null
-
-  const project = projectNameFromRoot((data?.project as { root?: string } | undefined)?.root)
 
   const windowAction = async (action: 'minimize' | 'maximize' | 'close') => {
     // 桌面端直接走 Wails 原生窗口调用，不再经过业务 HTTP；
@@ -73,18 +66,6 @@ export function TitleBar() {
         className="app-drag flex h-[38px] shrink-0 select-none items-center gap-2 border-b border-border bg-surface pl-3"
         onDoubleClick={() => windowAction('maximize')}
       >
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          onDoubleClick={event => event.stopPropagation()}
-          title="切换项目"
-          className="app-no-drag ml-1 flex max-w-[320px] items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2 py-1 text-meta text-muted transition-colors hover:border-border-strong hover:text-foreground"
-        >
-          <FolderOpen className="size-3 shrink-0" />
-          <span className="truncate">{project}</span>
-          <ChevronDown className="size-3 shrink-0" />
-        </button>
-
         <div className="min-w-0 flex-1" />
 
         <div className="app-no-drag flex h-full items-stretch" onDoubleClick={event => event.stopPropagation()}>
@@ -120,8 +101,6 @@ export function TitleBar() {
           </button>
         </div>
       </div>
-
-      <ProjectSwitcher open={open} onOpenChange={setOpen} />
     </>
   )
 }

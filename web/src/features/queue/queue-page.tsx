@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { StatusBadge } from '@/components/status-badge'
 import { Progress } from '@/components/ui/progress'
+import { Select } from '@/components/ui/select'
 import { Page, PageBody, PageHeader, PageToolbar } from '@/components/layout/page'
 import { SegmentedControl } from '@/components/layout/toolbar'
 import { EmptyState, PageSkeleton } from '@/components/layout/state'
@@ -41,7 +42,16 @@ import { MediaTable, MediaTableCover, MediaTableGroup, MediaTableRow } from '@/c
 import { TorrentJobDialog } from './torrent-job-dialog'
 
 type Tab = 'active' | 'done' | 'failed' | 'cancelled'
+type QueueSort = 'progress-desc' | 'progress-asc' | 'added-desc' | 'added-asc' | 'speed-desc'
 type DItem = { token: string; title?: string; state: string; bytes: number; total?: number; speed?: number; error?: string; history?: boolean; addedAt?: string; source?: string; engine?: string; mode?: string; phase?: string; quality?: string }
+
+const SORT_OPTIONS: Array<{ value: QueueSort; label: string }> = [
+  { value: 'progress-desc', label: '进度从高到低' },
+  { value: 'progress-asc', label: '进度从低到高' },
+  { value: 'added-desc', label: '最新添加' },
+  { value: 'added-asc', label: '最早添加' },
+  { value: 'speed-desc', label: '速度最快' },
+]
 
 const ACTIVE = new Set(['downloading', 'queued', 'paused'])
 
@@ -69,6 +79,7 @@ export function QueuePage() {
   const [searchParams] = useSearchParams()
   const tabParam = searchParams.get('tab')
   const [tab, setTab] = React.useState<Tab>((tabParam as Tab) || 'active')
+  const [sortMode, setSortMode] = React.useState<QueueSort>('progress-desc')
   const [jobId, setJobId] = React.useState<string | null>(null)
   const preview = usePreview()
   const userPicked = React.useRef(Boolean(tabParam))
@@ -99,11 +110,33 @@ export function QueuePage() {
   const list = groups[tab]
   const queueGroups = React.useMemo(() => {
     const map = new Map<string, DItem[]>()
+    const progressOf = (item: DItem) => {
+      if (item.state === 'done') return 100
+      const row = rowMap.get(item.token)
+      const expected = Number(row?.file_size) || Number(item.total) || 0
+      return expected > 0 ? Math.min(99, Math.max(0, Math.round((Number(item.bytes) || 0) / expected * 100))) : 0
+    }
+    const at = (item: DItem) => item.addedAt || rowMap.get(item.token)?.first_seen || ''
     const ordered = [...list].sort((a, b) => {
-      const at = (item: DItem) => item.addedAt || rowMap.get(item.token)?.first_seen || ''
-      const byTime = at(b).localeCompare(at(a))
-      return byTime !== 0 ? byTime : a.token.localeCompare(b.token)
+      if (sortMode === 'progress-desc' || sortMode === 'progress-asc') {
+        const delta = progressOf(b) - progressOf(a)
+        if (delta !== 0) return sortMode === 'progress-desc' ? delta : -delta
+      } else if (sortMode === 'speed-desc') {
+        const delta = (b.speed || 0) - (a.speed || 0)
+        if (delta !== 0) return delta
+      } else {
+        const byTime = at(b).localeCompare(at(a))
+        if (byTime !== 0) return sortMode === 'added-desc' ? byTime : -byTime
+      }
+      return at(b).localeCompare(at(a)) || a.token.localeCompare(b.token)
     })
+    // 进度/速度排序需要跨日期真正有序，不能再按日期拆组；只有按时间排序时保留日期分组。
+    if (sortMode === 'progress-desc' || sortMode === 'progress-asc') {
+      return [['按进度', ordered] as [string, DItem[]]]
+    }
+    if (sortMode === 'speed-desc') {
+      return [['按速度', ordered] as [string, DItem[]]]
+    }
     for (const item of ordered) {
       const row = rowMap.get(item.token)
       const raw = item.addedAt || row?.first_seen || row?.last_seen || ''
@@ -112,7 +145,7 @@ export function QueuePage() {
       map.get(date)!.push(item)
     }
     return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]))
-  }, [list, rowMap])
+  }, [list, rowMap, sortMode])
 
   const previewRows = React.useMemo(() => {
     const rows: Row[] = []
@@ -292,9 +325,18 @@ export function QueuePage() {
             onChange={value => { userPicked.current = true; setTab(value) }}
             ariaLabel="队列状态"
           />
-          <span className="text-meta text-subtle">
-            共 {formatCount(download?.total || 0)} 条 · 累计 {formatBytes(download?.bytes || 0)}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={sortMode}
+              onValueChange={value => setSortMode(value as QueueSort)}
+              options={SORT_OPTIONS}
+              className="w-[136px]"
+              aria-label="队列排序"
+            />
+            <span className="text-meta text-subtle">
+              共 {formatCount(download?.total || 0)} 条 · 累计 {formatBytes(download?.bytes || 0)}
+            </span>
+          </div>
         </div>
       </PageToolbar>
 

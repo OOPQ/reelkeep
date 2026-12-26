@@ -16,8 +16,11 @@ import (
 	"time"
 
 	"github.com/OOPQ/reelkeep/internal/config"
+	"github.com/OOPQ/reelkeep/internal/cover"
 	"github.com/OOPQ/reelkeep/internal/download"
+	"github.com/OOPQ/reelkeep/internal/medialayout/migrate"
 	"github.com/OOPQ/reelkeep/internal/model"
+	"github.com/OOPQ/reelkeep/internal/netproxy"
 	platformpkg "github.com/OOPQ/reelkeep/internal/platform"
 	rankpkg "github.com/OOPQ/reelkeep/internal/rank"
 	"github.com/OOPQ/reelkeep/internal/scan"
@@ -132,10 +135,6 @@ type Server struct {
 	coverRev        int64
 	previewRev      int64
 	coverMissing    int
-	coverWake       chan struct{}
-	coverCancel     context.CancelFunc
-	coverMu         sync.Mutex
-	coverHosts      map[string]*coverCircuit
 	previewWake     chan struct{}
 	previewCancel   context.CancelFunc
 	transcodeMu     sync.Mutex
@@ -146,6 +145,11 @@ type Server struct {
 	uids            sync.Map // token -> uid，用于封面/缩略图按 uid 命名
 	mediaPort       int
 	coverPort       int
+
+	// covers 负责封面路径、下载/抽帧、任务队列与状态投影。
+	covers *cover.Service
+	// layout 负责媒体布局迁移的计划、执行、续跑与回滚。
+	layout *migrate.Service
 
 	scanMu sync.Mutex
 	// mediaMu 串行化会搬动/删除成品文件的维护操作（布局迁移、压缩、导入、删除）。
@@ -177,9 +181,6 @@ type Server struct {
 	overviewMu   sync.Mutex
 	overviewAt   time.Time
 	overview     *storageOverview
-
-	// 测试用：替换封面下载（默认走 fetchImage 的网络实现）
-	imageFetch func(string) ([]byte, error)
 
 	desktop      bool
 	win          WindowController
@@ -219,7 +220,7 @@ func (s *Server) SetVersion(v string) {
 // New 创建 Server。assets 应为 dist 的 fs.FS。
 func New(paths config.Paths, st *store.Store, reg *source.Registry, mgr SourceManager,
 	dl *download.Manager, settings config.Settings, assets fs.FS) *Server {
-	return &Server{
+	s := &Server{
 		paths:         paths,
 		st:            st,
 		reg:           reg,
@@ -234,9 +235,52 @@ func New(paths config.Paths, st *store.Store, reg *source.Registry, mgr SourceMa
 		deleted:       map[string]model.DeletedToken{},
 		snapJobs:      map[string]*snapshotJob{},
 		dedupeIgnores: map[string]bool{},
-		coverWake:     make(chan struct{}, 1),
 		previewWake:   make(chan struct{}, 1),
 	}
+	s.covers = cover.NewService(cover.Deps{
+		CoversDir:   paths.Covers,
+		ThumbsDir:   paths.Thumbs,
+		DataDir:     paths.DataDir,
+		Store:       st,
+		Rows:        s.snapshotRows,
+		LookupToken: s.rowByToken,
+		LookupUID:   s.rowByUID,
+		UIDForToken: s.uidForToken,
+		FFmpeg:      s.ffmpegPath,
+		Proxy: func() netproxy.Config {
+			s.mu.RLock()
+			defer s.mu.RUnlock()
+			return netproxy.NewConfig(s.settings.ProxyMode, s.settings.Proxy)
+		},
+		OnCoverChanged: s.BumpCover,
+		OnBump:         s.Bump,
+	})
+	s.layout = migrate.New(migrate.Options{
+		ContentDir:    paths.Content,
+		DataDir:       paths.DataDir,
+		Store:         st,
+		Rows:          s.snapshotRows,
+		HasDownloader: dl != nil,
+		Log:           func(area, msg string) { s.logbuf.Add(area, msg) },
+		Reload:        s.reloadAfterLayout,
+	})
+	return s
+}
+
+// snapshotRows 返回当前台账行的副本（封面 worker 播种用）。
+func (s *Server) snapshotRows() []model.Row {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]model.Row(nil), s.rows...)
+}
+
+func (s *Server) uidForToken(token string) string {
+	if v, ok := s.uids.Load(token); ok {
+		if uid, _ := v.(string); uid != "" {
+			return uid
+		}
+	}
+	return ""
 }
 
 // SetPort 让媒体地址能拼出正确端口。

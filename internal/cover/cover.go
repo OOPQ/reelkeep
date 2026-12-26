@@ -1,4 +1,4 @@
-// Package cover 负责封面缩略图：把 cache/covers 的原图缩成 120px 宽的小图。
+// Package cover 负责封面：缩略图生成、封面下载与抽帧、持久化任务队列、状态投影。
 package cover
 
 import (

@@ -304,10 +304,7 @@ func (s *Server) applyInboxItems(items []model.InboxItem) (applied, skipped, fai
 				_ = s.st.EnsureCoverAsset(uid, row.CoverURL, "remote")
 			}
 		}
-		select {
-		case s.coverWake <- struct{}{}:
-		default:
-		}
+		s.covers.Wake()
 	}
 	return applied, skipped, failed, needsResolve, appliedTokens, nil
 }

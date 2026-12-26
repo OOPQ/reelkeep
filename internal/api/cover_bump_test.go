@@ -33,8 +33,8 @@ func TestStateIncludesCoverRef(t *testing.T) {
 	if cover == nil || cover["state"] != "queued" {
 		t.Fatalf("cover ref = %v", r["cover"])
 	}
-	s.imageFetch = func(string) ([]byte, error) { return makeJPEG(t), nil }
-	s.processCoverAsset(context.Background(), store.CoverAsset{UID: uid, SourceURL: row.CoverURL})
+	s.covers.SetImageFetch(func(string) ([]byte, error) { return makeJPEG(t), nil })
+	s.covers.ProcessAsset(context.Background(), store.CoverAsset{UID: uid, SourceURL: row.CoverURL})
 	state = getJSON(t, ts, "/api/state")
 	rows, _ = state["rows"].([]any)
 	r, _ = rows[0].(map[string]any)
@@ -54,8 +54,8 @@ func TestCoverWorkerBumpsRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	reloadRows(t, s)
-	s.imageFetch = func(string) ([]byte, error) { return makeJPEG(t), nil }
-	s.processCoverAsset(context.Background(), store.CoverAsset{UID: s.coverUID(row), SourceURL: row.CoverURL})
+	s.covers.SetImageFetch(func(string) ([]byte, error) { return makeJPEG(t), nil })
+	s.covers.ProcessAsset(context.Background(), store.CoverAsset{UID: s.coverUID(row), SourceURL: row.CoverURL})
 	if _, err := os.Stat(s.coverPath(row.Token)); err != nil {
 		t.Fatalf("cover was not written: %v", err)
 	}

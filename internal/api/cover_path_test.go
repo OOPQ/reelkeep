@@ -6,11 +6,18 @@ import (
 	"testing"
 
 	"github.com/OOPQ/reelkeep/internal/config"
+	"github.com/OOPQ/reelkeep/internal/cover"
 )
 
 func TestCoverPathUsesUIDAndFallsBackToToken(t *testing.T) {
-	s := &Server{paths: config.Paths{Covers: t.TempDir(), Thumbs: t.TempDir()}}
+	paths := config.Paths{Covers: t.TempDir(), Thumbs: t.TempDir()}
+	s := &Server{paths: paths}
 	s.uids.Store("youtube@a", "uid-a")
+	s.covers = cover.NewService(cover.Deps{
+		CoversDir:   paths.Covers,
+		ThumbsDir:   paths.Thumbs,
+		UIDForToken: s.uidForToken,
+	})
 	if got := filepath.Base(s.coverPath("youtube@a")); got != "uid-a.jpg" {
 		t.Fatalf("cover path = %q", got)
 	}

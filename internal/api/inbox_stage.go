@@ -57,9 +57,6 @@ func (s *Server) stageInboxItems(rows []model.Row, kind, batchID, batchName, cha
 			_ = s.st.EnsureCoverAsset(it.UID, it.CoverURL, "remote")
 		}
 	}
-	select {
-	case s.coverWake <- struct{}{}:
-	default:
-	}
+	s.covers.Wake()
 	return saved, skipped, nil
 }

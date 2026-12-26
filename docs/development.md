@@ -43,17 +43,34 @@ desktop                 Wails v3 桌面壳（Windows）
 internal/boot           启动编排：项目 → DB → 源 → API → 下载器 → HTTP
 internal/api            HTTP handler、SSE、静态资源、任务投影
 internal/store          SQLite、迁移、查询、榜单/任务/封面表
+internal/model          台账条目（Row）等核心数据模型
+internal/task           任务中心统一读模型（只做投影，不含执行器）
 internal/source         源注册表与 ListSource 兼容层
+internal/source/web     通用视频页面/直链源（仅链接抓取）
+internal/source/ytdlp   yt-dlp 解析结果适配为 source.Source
+internal/source/auto    通用链接兜底源（先 yt-dlp 再回退网页解析）
 internal/builtinsources 编译进程序的内置站点解析器
 internal/builtinsources/testdata 每个内置源的离线 fixture（列表/详情/期望值）
 internal/rule           声明式解析引擎、安全抓取、浏览器/TLS、字段提取
+internal/rank           榜单抓取、快照、同步与平台目录
+internal/platform       默认榜单/平台目录定义
 internal/download       下载队列、HTTP 分片、HLS、yt-dlp 下载
+internal/medialayout    媒体扁平布局命名/落点规则、下载工作区与迁移路径
+internal/medialayout/migrate 布局迁移计划、执行、续跑、回滚与台账重关联
+internal/scan           媒体目录 → 台账回填
+internal/dedupe         重复文件检测（czkawka）与媒体体检
+internal/cover          封面服务：路径、远程下载、抽帧缩略图、任务队列与重试
 internal/identity       provider/nativeID/token/UID 归一化
 internal/migrate        Token v2 迁移
 internal/ytdlp          yt-dlp 客户端封装
-internal/cover          封面/缩略图
 internal/secrets        DPAPI/文件凭据
 internal/config         项目路径、settings、最近项目、解析器状态
+internal/netproxy       代理设置解析（抓取/封面/下载共用）
+internal/proc           子进程平台细节、FFmpeg 检测与一键安装
+internal/backup         项目数据库一致性快照
+internal/update         GitHub Releases 检查与安装包校验
+internal/desktoplogin   WebView2 CDP 读取登录窗口 Cookie
+internal/jsonx          旧版（PowerShell 5.1）JSON 兼容读取
 web/src                 React 19 + Vite 8 前端
 web/dist                前端构建产物，Go 用 go:embed 打包；改前端后必须重建
 configs/sources.json    web/other 通用链接解析器的启用/能力清单

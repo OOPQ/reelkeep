@@ -205,19 +205,35 @@ Playwright 默认使用隔离的 `.tmp-e2e` 项目，不读取真实数据库、
 ## 架构
 
 ```text
-cmd/reelkeep             进程入口
-desktop                  Wails v3 桌面壳
+cmd/reelkeep             进程入口、迁移 CLI
+desktop                  Wails v3 桌面壳（Windows）
 internal/boot            启动编排：项目 → 数据库 → 源 → API → 下载器
-internal/api             /api/* 契约、SSE、静态资源
+internal/api             /api/* 契约、SSE、静态资源、任务投影
 internal/store           SQLite 数据访问与迁移
+internal/model           台账条目等核心数据模型
+internal/task            任务中心统一读模型
 internal/scan            媒体目录 → 台账回填
 internal/medialayout     媒体扁平布局、下载工作区与迁移路径规则
+internal/medialayout/migrate 布局迁移计划、执行、续跑与回滚
+internal/rank            榜单抓取、快照、同步
+internal/platform        默认榜单/平台目录
 internal/rule            声明式解析与安全抓取
 internal/builtinsources  内置站点解析器
-internal/source          下载源能力接口
+internal/source          下载源能力接口（web / ytdlp / auto）
 internal/download        下载器、队列、HTTP/HLS
-internal/cover           封面与缩略图
+internal/dedupe          重复文件检测与媒体体检
+internal/cover           封面服务：下载、抽帧缩略图、任务队列与重试
+internal/identity        token / UID 身份归一化
+internal/migrate         Token v2 迁移
+internal/ytdlp           yt-dlp 客户端封装
 internal/secrets         登录凭据
+internal/config          项目路径、设置与解析器状态
+internal/netproxy        代理设置解析
+internal/proc            子进程平台细节、FFmpeg 检测与安装
+internal/backup          项目数据库一致性快照
+internal/update          GitHub Releases 检查与安装包校验
+internal/desktoplogin    WebView2 CDP 读取登录 Cookie
+internal/jsonx           旧版 PowerShell JSON 兼容读取
 web/                     React 19 + Vite 8 前端（构建产物嵌入二进制）
 ```
 

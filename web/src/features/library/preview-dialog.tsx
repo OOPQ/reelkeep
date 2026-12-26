@@ -6,7 +6,7 @@ import { cn, copyText, copyValue, coverUrl, formatBytes, formatTime, mediaUrl, r
 import { clampVolume, hasStoredPlayerPrefs, loadPlayerMuted, loadPlayerPlayMode, loadPlayerRate, loadPlayerVolume, normalizePlayMode, PLAYBACK_RATES, savePlayerMuted, savePlayerPlayMode, savePlayerRate, savePlayerVolume, type PlayMode } from '@/lib/player-prefs'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { post } from '@/lib/api'
+import { fetchCollections, fetchSnapshotJobs, fetchSnapshots, fetchTags, post } from '@/lib/api'
 import { unlockAudio } from '@/lib/sound'
 import { confirmAction } from '@/store/confirm'
 import { useUiStore } from '@/store/ui'
@@ -194,9 +194,7 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
   const snapshotsQuery = useQuery<{ items: Snapshot[] }>({
     queryKey: ['snapshots', token],
     queryFn: async () => {
-      const res = await fetch(`/api/snapshots?token=${encodeURIComponent(token || '')}`, { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取快照失败')
-      return res.json()
+      return fetchSnapshots<{ items: Snapshot[] }>(token)
     },
     enabled: !!token,
     staleTime: 3_000,
@@ -205,9 +203,7 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
   const snapshotJobsQuery = useQuery<{ items: Array<{ id: string; name: string; status: string; error?: string }> }>({
     queryKey: ['snapshot-jobs', token],
     queryFn: async () => {
-      const res = await fetch(`/api/snapshot/jobs?token=${encodeURIComponent(token || '')}`, { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取快照任务失败')
-      return res.json()
+      return fetchSnapshotJobs<{ items: Array<{ id: string; name: string; status: string; error?: string }> }>(token)
     },
     enabled: !!token && !!pendingSnap,
     refetchInterval: 1000,
@@ -232,9 +228,7 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
   const collectionsQuery = useQuery<{ items: Array<{ id: number; name: string; color: string; has: boolean; count?: number; lastUsedAt?: string }> }>({
     queryKey: ['collections', token],
     queryFn: async () => {
-      const res = await fetch(`/api/collections?token=${encodeURIComponent(token || '')}`, { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取合集失败')
-      return res.json()
+      return fetchCollections(token)
     },
     enabled: !!token,
     staleTime: 3_000,
@@ -242,9 +236,7 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
   const tagsQuery = useQuery<{ items: Array<{ id: number; name: string; color: string; has: boolean; count?: number; lastUsedAt?: string }> }>({
     queryKey: ['tags', token],
     queryFn: async () => {
-      const res = await fetch(`/api/tags?token=${encodeURIComponent(token || '')}`, { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取标签失败')
-      return res.json()
+      return fetchTags(token)
     },
     enabled: !!token,
     staleTime: 3_000,

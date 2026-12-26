@@ -2,7 +2,7 @@ import * as React from 'react'
 import { AlertTriangle, Clock3, Image, RotateCcw, Trash2 } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { post } from '@/lib/api'
+import { fetchInvalidFiles, post } from '@/lib/api'
 import { confirmAction } from '@/store/confirm'
 import { useAppState } from '@/features/use-app-state'
 import { Card } from '@/components/ui/card'
@@ -21,9 +21,7 @@ export function CleanupPanel() {
   const invalidQuery = useQuery<{ ok: boolean; count: number; items: InvalidFile[] }>({
     queryKey: ['invalid-files'],
     queryFn: async () => {
-      const response = await fetch('/api/invalid-files', { cache: 'no-store' })
-      if (!response.ok) throw new Error('读取无效文件失败')
-      return response.json()
+      return fetchInvalidFiles<{ ok: boolean; count: number; items: InvalidFile[] }>()
     },
     staleTime: 30_000,
   })

@@ -2,7 +2,7 @@ import * as React from 'react'
 import { CircleAlert, Eye, FolderOpen, HeartPulse, RefreshCw, ScanSearch, ShieldCheck, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { HealthIssue, HealthReport } from '@/types'
-import { post } from '@/lib/api'
+import { fetchAudit, post } from '@/lib/api'
 import { formatBytes } from '@/lib/utils'
 import { confirmAction } from '@/store/confirm'
 import { useAppState } from '@/features/use-app-state'
@@ -75,9 +75,8 @@ export function HealthPage() {
   const runAudit = async () => {
     setAuditBusy(true)
     try {
-      const res = await fetch('/api/maintenance/audit', { cache: 'no-store' })
-      const data = await res.json() as { ok?: boolean; report?: AuditReport; error?: string }
-      if (!res.ok || !data.ok || !data.report) throw new Error(data.error || '数据检查失败')
+      const data = await fetchAudit<{ ok?: boolean; report?: AuditReport; error?: string }>()
+      if (!data.ok || !data.report) throw new Error(data.error || '数据检查失败')
       setAudit(data.report)
       const count = data.report.issues.filter(issue => issue.count > 0).length
       if (!count) toast.success('数据检查完成，没有发现关联问题')

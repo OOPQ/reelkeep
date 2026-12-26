@@ -17,7 +17,7 @@ import { toast } from 'sonner'
 import { useAppState } from '@/features/use-app-state'
 import { useUiStore } from '@/store/ui'
 import { confirmAction } from '@/store/confirm'
-import { post } from '@/lib/api'
+import { assertApiOk, cancelRestore as cancelRestoreRequest, checkUpdate as checkUpdateRequest, fetchBackups, fetchDesktop, fetchUpdateStatus, post } from '@/lib/api'
 import { cn, formatBytes, formatCount } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -98,9 +98,7 @@ export function SettingsPage() {
 
   const loadUpdateStatus = React.useCallback(async () => {
     try {
-      const res = await fetch('/api/update/status', { cache: 'no-store' })
-      if (!res.ok) return
-      setUpdateStatus(await res.json())
+      setUpdateStatus(await fetchUpdateStatus())
     } catch {
       // 诊断信息不是关键路径
     }
@@ -111,8 +109,7 @@ export function SettingsPage() {
   }, [loadUpdateStatus])
 
   React.useEffect(() => {
-    fetch('/api/desktop', { cache: 'no-store' })
-      .then(r => r.json())
+    fetchDesktop()
       .then((d: { desktop?: boolean; platform?: string }) => {
         setDesktop(!!d.desktop)
         setPlatform(d.platform || '')
@@ -146,9 +143,7 @@ export function SettingsPage() {
 
   const loadBackups = React.useCallback(async () => {
     try {
-      const res = await fetch('/api/backups', { cache: 'no-store' })
-      if (!res.ok) return
-      const data = await res.json() as { items?: typeof backups; pending?: { name: string; requestedAt: string } }
+      const data = await fetchBackups<{ items?: typeof backups; pending?: { name: string; requestedAt: string } }>()
       setBackups(data.items || [])
       setBackupPending(data.pending || null)
     } catch { }
@@ -181,8 +176,7 @@ export function SettingsPage() {
 
   const cancelRestore = async () => {
     try {
-      const res = await fetch('/api/backup/restore', { method: 'DELETE' })
-      const r = await res.json() as { ok: boolean; error?: string }
+      const r = await cancelRestoreRequest()
       if (!r.ok) throw new Error(r.error || '取消失败')
     } catch { }
     setBackupPending(null)
@@ -207,9 +201,8 @@ export function SettingsPage() {
     setChecking(true)
     setUpdateErr('')
     try {
-      const res = await fetch('/api/update', { cache: 'no-store' })
-      const data = await res.json()
-      if (!data.ok) throw new Error(data.error || '检查更新失败')
+      const data = await assertApiOk(await checkUpdateRequest<{ ok?: boolean; update?: typeof updateInfo; error?: string }>())
+      if (!data.update) throw new Error(data.error || '检查更新失败')
       setUpdateInfo(data.update)
     } catch (err) {
       setUpdateInfo(null)

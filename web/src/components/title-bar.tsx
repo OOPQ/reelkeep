@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Copy, Minus, Square, X } from 'lucide-react'
+import { fetchDesktop, windowAction as windowActionRequest } from '@/lib/api'
 
 /**
  * 桌面壳的自绘标题栏：拖动、最小化/最大化/关闭。
@@ -12,8 +13,7 @@ export function TitleBar() {
 
   useEffect(() => {
     let alive = true
-    fetch('/api/desktop', { cache: 'no-store' })
-      .then(response => response.json())
+    fetchDesktop()
       .then((result: { desktop?: boolean; maximized?: boolean }) => {
         if (!alive) return
         setDesktop(Boolean(result.desktop))
@@ -48,12 +48,7 @@ export function TitleBar() {
       return
     }
     try {
-      const response = await fetch('/api/desktop/window', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
-      })
-      const body = await response.json()
+      const body = await windowActionRequest(action)
       if (typeof body.maximized === 'boolean') setMaximized(body.maximized)
     } catch {
       // 窗口关闭时请求中断是正常的

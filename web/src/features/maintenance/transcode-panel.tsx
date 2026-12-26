@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Download, Loader2, Square } from 'lucide-react'
-import { post } from '@/lib/api'
+import { estimateTranscode, getTranscodeCandidates, getTranscodeJobs, getTranscodePresets, getTranscodeStatus, post } from '@/lib/api'
 import { cn, formatBytes } from '@/lib/utils'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -78,31 +78,27 @@ export function TranscodePanel() {
 
   const presets = useQuery<{ presets: Preset[] }>({
     queryKey: ['transcode-presets'],
-    queryFn: async () => (await fetch('/api/maintenance/transcode/presets', { cache: 'no-store' })).json(),
+    queryFn: () => getTranscodePresets<{ presets: Preset[] }>(),
   })
   const rows = useQuery<{ rows: Candidate[]; total: number }>({
     queryKey: ['transcode-rows', cpage, cq, includeCompressed],
-    queryFn: async () => (await fetch(`/api/maintenance/transcode/candidates?offset=${cpage * 50}&limit=50&q=${encodeURIComponent(cq)}&includeCompressed=${includeCompressed ? '1' : '0'}`, { cache: 'no-store' })).json(),
+    queryFn: () => getTranscodeCandidates<{ rows: Candidate[]; total: number }>({ page: cpage, query: cq, includeCompressed }),
     refetchInterval: q => (q.state.data?.rows?.some(r => !r.probe) ? 3000 : false),
   })
   const status = useQuery<{ job: Job }>({
     queryKey: ['transcode-status'],
-    queryFn: async () => (await fetch('/api/maintenance/transcode/status', { cache: 'no-store' })).json(),
+    queryFn: () => getTranscodeStatus<{ job: Job }>(),
     refetchInterval: q => (q.state.data?.job?.running ? 1000 : 3000),
   })
   const jobs = useQuery<{ jobs: JobRow[]; total: number }>({
     queryKey: ['transcode-jobs', jpage, jstate],
-    queryFn: async () => (await fetch(`/api/maintenance/transcode/jobs?offset=${jpage * 20}&limit=20&state=${encodeURIComponent(jstate)}`, { cache: 'no-store' })).json(),
+    queryFn: () => getTranscodeJobs<{ jobs: JobRow[]; total: number }>({ page: jpage, state: jstate }),
     refetchInterval: 5000,
   })
   const totalEstimate = useQuery<{ count: number; unknown: number; currentSize: number; estimatedSize: number; savedBytes: number }>({
     queryKey: ['transcode-estimate', [...selected].sort().join(','), preset],
     queryFn: async () => {
-      const res = await fetch('/api/maintenance/transcode/estimate', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tokens: [...selected], preset }),
-      })
-      return res.json()
+      return estimateTranscode<{ count: number; unknown: number; currentSize: number; estimatedSize: number; savedBytes: number }>([...selected], preset)
     },
     enabled: selected.size > 0,
   })

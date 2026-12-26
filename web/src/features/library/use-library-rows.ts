@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import type { Row } from '@/types'
+import { fetchRowTokens, fetchRows } from '@/lib/api'
 
 export type LibraryRowQuery = {
   q: string
@@ -20,9 +21,7 @@ export function useLibraryRows(params: LibraryRowQuery, enabled: boolean) {
   return useQuery<{ ok: boolean; rows: Row[]; total: number }>({
     queryKey: ['library-rows', qs],
     queryFn: async () => {
-      const res = await fetch(`/api/rows?${qs}`, { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取媒体库失败')
-      return res.json()
+      return fetchRows(qs)
     },
     enabled,
     staleTime: 2_000,
@@ -54,9 +53,7 @@ export function useRowTokens(params: Omit<LibraryRowQuery, 'offset' | 'limit'>, 
   return useQuery<{ ok: boolean; tokens: string[]; total: number }>({
     queryKey: ['library-row-tokens', qs],
     queryFn: async () => {
-      const res = await fetch(`/api/rows/tokens?${qs}`, { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取列表失败')
-      return res.json()
+      return fetchRowTokens(qs)
     },
     enabled,
     // 新条目入库后 token 顺序要尽快跟上，否则浮窗的上一项/下一项会停在旧范围。

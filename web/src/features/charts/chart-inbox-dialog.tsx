@@ -5,7 +5,7 @@ import { CheckCircle2, ExternalLink, RefreshCw, ShieldCheck, Trash2 } from 'luci
 import { toast } from 'sonner'
 import type { LinkCandidate } from '@/types'
 import type { Chart } from './types'
-import { post } from '@/lib/api'
+import { assertApiOk, deleteInboxItems, fetchInbox, post } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -28,12 +28,6 @@ const STATUS_TONE: Record<LinkCandidate['status'], 'ok' | 'bad' | 'muted' | 'new
   failed: 'bad',
 }
 
-async function fetchJSON<T>(path: string): Promise<T> {
-  const res = await fetch(path, { cache: 'no-store' })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json() as Promise<T>
-}
-
 export function ChartInboxDialog({
   open,
   onOpenChange,
@@ -49,7 +43,7 @@ export function ChartInboxDialog({
   const chartId = chart?.id || ''
   const query = useQuery<{ ok: boolean; items: LinkCandidate[]; total: number }>({
     queryKey: ['chart-inbox', chartId],
-    queryFn: () => fetchJSON(`/api/inbox?chartId=${encodeURIComponent(chartId)}&limit=200`),
+    queryFn: () => fetchInbox({ chartId, limit: 200 }),
     enabled: open && !!chartId,
     refetchInterval: q => (q.state.data?.items || []).some(i => i.status === 'queued') ? 2500 : false,
   })
@@ -109,11 +103,7 @@ export function ChartInboxDialog({
     if (!ids.length) return
     setBusy('delete')
     try {
-      const r = await fetch('/api/inbox/items', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      }).then(x => x.json()) as { ok: boolean; error?: string }
+      const r = await assertApiOk(await deleteInboxItems(ids))
       if (!r.ok) throw new Error(r.error || '删除失败')
       await invalidate()
     } catch (e) {

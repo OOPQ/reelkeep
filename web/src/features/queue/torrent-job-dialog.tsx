@@ -5,6 +5,7 @@ import { usePreview } from '@/features/preview/preview-provider'
 import type { Row } from '@/types'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { fetchTorrentJobs } from '@/lib/api'
 
 function fileRow(token: string, name: string): Row {
   return {
@@ -43,9 +44,7 @@ export function TorrentJobDialog({ jobId, onClose }: { jobId: string | null; onC
   const { data, isLoading } = useQuery<{ ok: boolean; jobs: Job[] }>({
     queryKey: ['torrent-jobs'],
     queryFn: async () => {
-      const res = await fetch('/api/torrent/jobs', { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取磁力任务失败')
-      return res.json()
+      return fetchTorrentJobs<{ ok: boolean; jobs: Job[] }>()
     },
     refetchInterval: jobId ? 3000 : false,
     enabled: !!jobId,

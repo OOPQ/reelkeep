@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { post } from '@/lib/api'
+import { fetchCollections, post } from '@/lib/api'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -27,9 +27,7 @@ export function CollectionPicker({
   const { data, isLoading } = useQuery<{ items: Collection[] }>({
     queryKey: ['collections'],
     queryFn: async () => {
-      const res = await fetch('/api/collections', { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取合集失败')
-      return res.json()
+      return fetchCollections()
     },
     enabled: open,
     staleTime: 5_000,

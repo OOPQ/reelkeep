@@ -6,11 +6,9 @@ import { SegmentedControl } from '@/components/layout/toolbar'
 import { useAppState } from '@/features/use-app-state'
 import { LinkScrapeDialog, ScrapeDialog } from '@/features/acquire/scrape-dialog'
 
-const ChartsPage = React.lazy(() => import('@/features/charts/charts-page').then(m => ({ default: m.ChartsPage })))
-
 type Mode = 'chart' | 'link' | 'local'
 
-export function AcquirePage() {
+export function AcquirePage({ chartsSlot }: { chartsSlot: React.ReactNode }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const { data } = useAppState()
   const raw = searchParams.get('mode')
@@ -45,11 +43,7 @@ export function AcquirePage() {
       </PageToolbar>
 
       <PageBody scroll={mode !== 'chart'} className={mode === 'chart' ? 'px-0 pb-0' : undefined}>
-        <div className={mode === 'chart' ? 'h-full' : 'hidden'}>
-          <React.Suspense fallback={null}>
-            <ChartsPage embedded />
-          </React.Suspense>
-        </div>
+        <div className={mode === 'chart' ? 'h-full' : 'hidden'}>{chartsSlot}</div>
         <div className={mode === 'link' ? 'block' : 'hidden'}>
           <LinkScrapeDialog inline open onOpenChange={() => {}} />
         </div>

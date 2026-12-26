@@ -14,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { post } from '@/lib/api'
+import { fetchCollectionTokens, fetchCollections, fetchTags, post } from '@/lib/api'
 import { confirmAction } from '@/store/confirm'
 import { useAppState } from '@/features/use-app-state'
 import { cn, formatCount, formatDate } from '@/lib/utils'
@@ -99,9 +99,7 @@ export function TaxonomyManager({ kind }: { kind: TaxonomyKind }) {
   const query = useQuery<TaxonomyResponse>({
     queryKey: [queryKey],
     queryFn: async () => {
-      const response = await fetch(endpoint, { cache: 'no-store' })
-      if (!response.ok) throw new Error(`读取${copy.title}失败`)
-      return response.json() as Promise<TaxonomyResponse>
+      return isCollection ? fetchCollections<TaxonomyResponse>() : fetchTags<TaxonomyResponse>()
     },
     staleTime: 5_000,
   })
@@ -270,9 +268,7 @@ export function TaxonomyManager({ kind }: { kind: TaxonomyKind }) {
   const coverQuery = useQuery<{ tokens: string[] }>({
     queryKey: ['collection-items', coverFor?.id],
     queryFn: async () => {
-      const response = await fetch(`/api/collections/items?id=${coverFor!.id}`, { cache: 'no-store' })
-      if (!response.ok) throw new Error('读取合集条目失败')
-      return response.json() as Promise<{ tokens: string[] }>
+      return fetchCollectionTokens(coverFor!.id)
     },
     enabled: isCollection && Boolean(coverFor?.id),
     staleTime: 3_000,

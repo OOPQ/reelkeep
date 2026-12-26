@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { post } from '@/lib/api'
+import { fetchTags, post } from '@/lib/api'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -27,9 +27,7 @@ export function TagPicker({
   const { data, isLoading } = useQuery<{ items: Tag[] }>({
     queryKey: ['tags'],
     queryFn: async () => {
-      const res = await fetch('/api/tags', { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取标签失败')
-      return res.json()
+      return fetchTags()
     },
     enabled: open,
     staleTime: 5_000,

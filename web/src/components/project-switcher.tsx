@@ -6,7 +6,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { post } from '@/lib/api'
+import { fetchProjects, post } from '@/lib/api'
 
 type Entry = { path: string; name: string; current: boolean }
 type ProjectsData = { current?: Entry; recent?: Entry[]; desktop?: boolean; defaultRoot?: string }
@@ -63,8 +63,7 @@ export function ProjectSwitcher({
   const load = async () => {
     setLoading(true)
     try {
-      const response = await fetch('/api/projects', { cache: 'no-store' })
-      const result = await response.json() as ProjectsData
+      const result = await fetchProjects() as ProjectsData
       setData(result)
       setPath(current => current || result.current?.path || '')
       setParent(current => current || parentOf(result.defaultRoot || ''))
@@ -77,8 +76,8 @@ export function ProjectSwitcher({
     if (firstRunChecked.current) return
     firstRunChecked.current = true
     let alive = true
-    fetch('/api/projects', { cache: 'no-store' })
-      .then(response => response.json())
+    fetchProjects()
+      .then(result => result as ProjectsData)
       .then((result: ProjectsData) => {
         if (!alive) return
         setData(result)

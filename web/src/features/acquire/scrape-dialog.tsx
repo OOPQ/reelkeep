@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Check, Download, FileVideo, Link2, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import type { SourceCatalogItem } from '@/types'
-import { post } from '@/lib/api'
+import { fetchYtdlpVersion, post } from '@/lib/api'
 import { cn, formatBytes, formatTime } from '@/lib/utils'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -240,8 +240,7 @@ export function LinkScrapeDialog({
   React.useEffect(() => {
     if (!previewItems.some(item => item.hint?.kind === 'ytdlp_legacy' || item.hint?.kind === 'ytdlp_outdated')) return
     let alive = true
-    fetch('/api/ytdlp', { cache: 'no-store' })
-      .then(res => res.json())
+    fetchYtdlpVersion()
       .then(data => { if (alive) setYtdlpVersion(String(data?.version || '')) })
       .catch(() => {})
     return () => { alive = false }
@@ -254,8 +253,7 @@ export function LinkScrapeDialog({
       if (!r.ok) throw new Error(r.error || '更新失败')
       toast.success(r.already ? 'yt-dlp 已是最新' : '已开始更新 yt-dlp，可在右上角查看进度')
       window.setTimeout(() => {
-        void fetch('/api/ytdlp', { cache: 'no-store' })
-          .then(res => res.json())
+        void fetchYtdlpVersion()
           .then(data => setYtdlpVersion(String(data?.version || '')))
           .catch(() => {})
       }, 2500)

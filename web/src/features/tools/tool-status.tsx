@@ -2,7 +2,7 @@ import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, FolderOpen, RefreshCw, ShieldCheck, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { post } from '@/lib/api'
+import { fetchToolsStatus, post } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -48,9 +48,7 @@ export type ToolStatusResponse = {
 const TOOL_QUERY_KEY = ['tools-status'] as const
 
 async function fetchToolStatus(): Promise<ToolStatusResponse> {
-  const res = await fetch('/api/tools/status', { cache: 'no-store' })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json() as Promise<ToolStatusResponse>
+  return fetchToolsStatus<ToolStatusResponse>()
 }
 
 export function useToolStatus() {

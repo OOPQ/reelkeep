@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import type { LinkCandidate } from '@/types'
 import type { ChartInfo } from '@/features/charts/types'
-import { post } from '@/lib/api'
+import { deleteInboxItems, fetchCharts, fetchInbox, fetchInboxChartCounts, post } from '@/lib/api'
 import { formatBytes } from '@/lib/utils'
 import { useStableBusy } from '@/lib/use-stable-busy'
 import { ColumnResizeHandle, useResizableColumns } from '@/lib/resizable-columns'
@@ -76,10 +76,7 @@ export function InboxPage() {
   const query = useQuery<{ ok: boolean; items: LinkCandidate[] }>({
     queryKey: ['inbox', chartFilter],
     queryFn: async () => {
-      const suffix = chartFilter ? `&chartId=${encodeURIComponent(chartFilter)}` : ''
-      const response = await fetch(`/api/inbox?limit=500${suffix}`, { cache: 'no-store' })
-      if (!response.ok) throw new Error('读取采集箱失败')
-      return response.json()
+      return fetchInbox({ chartId: chartFilter })
     },
     refetchInterval: result => (result.state.data?.items || []).some(item => item.status === 'queued') ? 2500 : false,
   })
@@ -87,17 +84,13 @@ export function InboxPage() {
   const chartsQuery = useQuery<{ ok: boolean; charts: ChartInfo[] }>({
     queryKey: ['charts'],
     queryFn: async () => {
-      const response = await fetch('/api/charts', { cache: 'no-store' })
-      if (!response.ok) throw new Error('读取榜单失败')
-      return response.json()
+      return fetchCharts<{ ok: boolean; charts: ChartInfo[] }>()
     },
   })
   const chartCounts = useQuery<{ ok: boolean; counts: Record<string, number> }>({
     queryKey: ['inbox-counts'],
     queryFn: async () => {
-      const response = await fetch('/api/inbox/chart-counts', { cache: 'no-store' })
-      if (!response.ok) throw new Error('读取榜单计数失败')
-      return response.json()
+      return fetchInboxChartCounts()
     },
   })
   const charts = chartsQuery.data?.charts || []
@@ -244,11 +237,7 @@ export function InboxPage() {
     if (!ids.length) return
     setBusy('delete')
     try {
-      const result = await fetch('/api/inbox/items', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      }).then(response => response.json()) as { ok: boolean; error?: string }
+      const result = await deleteInboxItems(ids)
       if (!result.ok) throw new Error(result.error || '删除失败')
       setSelected(new Set())
       await reload()

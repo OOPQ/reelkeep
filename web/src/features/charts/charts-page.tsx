@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { BarChart3, Download, ExternalLink, History, Inbox, MoreHorizontal, RefreshCw, RotateCcw, Settings2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { post } from '@/lib/api'
+import { deleteChart as deleteChartRequest, fetchChartLatest, fetchCharts, fetchInboxChartCounts, fetchPlatforms, post } from '@/lib/api'
 import { useAppState } from '@/features/use-app-state'
 import { confirmAction } from '@/store/confirm'
 import { cn } from '@/lib/utils'
@@ -57,12 +57,6 @@ const CHART_COLUMN_DEFAULTS = { rank: 40, cover: 216, token: 150, score: 72, sta
 const CHART_COLUMN_MINS = { rank: 32, cover: 96, token: 80, score: 56, status: 66, actions: 60 }
 const CHART_COLUMN_MAXS = { rank: 80, cover: 480, token: 360, score: 160, status: 180, actions: 140 }
 
-async function fetchJSON<T>(path: string): Promise<T> {
-  const res = await fetch(path, { cache: 'no-store' })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json() as Promise<T>
-}
-
 export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -113,18 +107,20 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
 
   const chartsQuery = useQuery<{ ok: boolean; charts: ChartInfo[] }>({
     queryKey: ['charts'],
-    queryFn: () => fetchJSON('/api/charts?includeDeleted=1'),
+    queryFn: () => fetchCharts<{ ok: boolean; charts: ChartInfo[] }>(true),
     refetchInterval: 30000,
   })
   const platforms = useQuery<{ ok: boolean; platforms: PlatformInfo[]; total: number }>({
     queryKey: ['platforms', catalogQuery, platformLimit],
     queryFn: () =>
-      fetchJSON(`/api/platforms?q=${encodeURIComponent(catalogQuery)}&mode=chart&offset=0&limit=${platformLimit}`),
+      fetchPlatforms<{ ok: boolean; platforms: PlatformInfo[]; total: number }>(
+        `q=${encodeURIComponent(catalogQuery)}&mode=chart&offset=0&limit=${platformLimit}`,
+      ),
     enabled: customOpen,
   })
   const inboxCounts = useQuery<{ ok: boolean; counts: Record<string, number> }>({
     queryKey: ['inbox-counts'],
-    queryFn: () => fetchJSON('/api/inbox/chart-counts'),
+    queryFn: () => fetchInboxChartCounts(),
     refetchInterval: 30000,
   })
   const charts = chartsQuery.data?.charts || []
@@ -266,9 +262,7 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
   const latestQuery = useQuery<LatestResponse>({
     queryKey: ['chart-latest', activeId, page, pageSize, entryQuerySpec],
     queryFn: () =>
-      fetchJSON(
-        `/api/charts/${encodeURIComponent(activeId)}/latest?${entryQueryParams(entryQuerySpec, page, pageSize)}`,
-      ),
+      fetchChartLatest<LatestResponse>(activeId, entryQueryParams(entryQuerySpec, page, pageSize)),
     enabled: !!activeId,
     // 快照、采集箱或下载状态变化都要尽快回显；没有进行中的条目时退到 15 秒。
     refetchInterval: query => {
@@ -283,9 +277,7 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
   const detailAllQuery = useQuery<LatestResponse>({
     queryKey: ['chart-latest-all', activeId, entryQuerySpec],
     queryFn: () =>
-      fetchJSON(
-        `/api/charts/${encodeURIComponent(activeId)}/latest?${entryQueryParams(entryQuerySpec, 0, 500)}`,
-      ),
+      fetchChartLatest<LatestResponse>(activeId, entryQueryParams(entryQuerySpec, 0, 500)),
     enabled: !!activeId && !!detailEntry,
     staleTime: 15_000,
   })
@@ -585,8 +577,7 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
     })
     if (!ok) return
     try {
-      const res = await fetch(`/api/charts/${encodeURIComponent(id)}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      await deleteChart(id)
       toast.success('已移到「已删除」')
       setMaintainOpen(false)
       if (selected === id) setSelected('')
@@ -621,8 +612,7 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
     })
     if (!ok) return
     try {
-      const res = await fetch(`/api/charts/${encodeURIComponent(id)}?purge=1`, { method: 'DELETE' })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      await deleteChartRequest(id, true)
       toast.success('榜单已彻底删除')
       if (selected === id) setSelected('')
       await qc.invalidateQueries({ queryKey: ['charts'] })

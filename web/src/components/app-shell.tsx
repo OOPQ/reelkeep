@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   ChevronDown,
   CircleHelp,
@@ -15,9 +15,6 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { useAppState } from '@/features/use-app-state'
 import { useUiStore } from '@/store/ui'
-import type { DownloadItem, MediaConfig, Row } from '@/types'
-import { useLibraryActions } from '@/features/library/use-library-actions'
-import { PreviewProvider, usePreview } from '@/features/preview/preview-provider'
 import { playDownloadChime } from '@/lib/sound'
 import { cn, formatCount, projectNameFromRoot, setCoverBase } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -30,9 +27,6 @@ import { TaskCenter } from '@/components/task-center'
 import { PageSkeleton } from '@/components/layout/state'
 import { NAV_GROUPS, type NavItem } from '@/lib/nav'
 import { useHotkeys } from '@/lib/hotkeys'
-import { ToolSetupBanner } from '@/features/tools/tool-status'
-
-const PreviewDialog = React.lazy(() => import('@/features/library/preview-dialog').then(m => ({ default: m.PreviewDialog })))
 
 function RouteFallback() {
   return <PageSkeleton rows={3} stats />
@@ -257,59 +251,20 @@ function Topbar({ onHelp, onCommand }: { onHelp: () => void; onCommand: () => vo
   )
 }
 
-function PreviewHost({
-  rows,
-  downloadItems,
-  media,
-  playerVolume,
-  playerMuted,
-  playerPlayMode,
-  onFav,
+export function AppShell({
+  children,
+  banner,
+  previewHost,
 }: {
-  rows: Row[]
-  downloadItems: DownloadItem[]
-  media?: MediaConfig
-  playerVolume?: number
-  playerMuted?: boolean
-  playerPlayMode?: string
-  onFav: (row: Row) => void
+  children: React.ReactNode
+  banner?: React.ReactNode
+  previewHost?: React.ReactNode
 }) {
-  const { session, navigate, close, removeRow } = usePreview()
-  const resolvedRows = React.useMemo(() => {
-    if (!session) return []
-    const latest = new Map(rows.map(row => [row.token, row]))
-    return session.rows.map(row => latest.get(row.token) || row)
-  }, [rows, session])
-  const token = session?.token || null
-  const downloadItem = token ? downloadItems.find(item => item.token === token) : undefined
-  if (!session || !token) return null
-  return (
-    <React.Suspense fallback={null}>
-      <PreviewDialog
-        rows={resolvedRows}
-        token={token}
-        autoplay={session.autoplay}
-        media={media}
-        downloadItem={downloadItem}
-        playerVolume={playerVolume}
-        playerMuted={playerMuted}
-        playerPlayMode={playerPlayMode}
-        onClose={close}
-        onNavigate={navigate}
-        onFav={onFav}
-        onRemoveRow={removeRow}
-      />
-    </React.Suspense>
-  )
-}
-
-export function AppShell() {
   const theme = useUiStore(state => state.theme)
   const setTheme = useUiStore(state => state.setTheme)
   const { data } = useAppState()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const actions = useLibraryActions()
   const bumpCoverRev = useUiStore(state => state.bumpCoverRev)
   const lastCoverRev = React.useRef<number | null>(null)
   const wasRunning = React.useRef(false)
@@ -450,7 +405,7 @@ export function AppShell() {
   }, [data?.job, data?.job?.running, data?.job?.progress?.phase, data?.job?.progress?.at, qc, navigate])
 
   return (
-    <PreviewProvider>
+    <>
       <div className="flex h-screen flex-col overflow-hidden">
         <TitleBar />
         <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -459,24 +414,16 @@ export function AppShell() {
           <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
           <div className="flex min-w-0 flex-1 flex-col">
             <Topbar onHelp={() => setHelpOpen(true)} onCommand={() => setCommandOpen(true)} />
-            <ToolSetupBanner />
+            {banner}
             <main data-scroll-root className="min-h-0 flex-1 overflow-auto">
               <React.Suspense fallback={<RouteFallback />}>
-                <Outlet />
+                {children}
               </React.Suspense>
             </main>
           </div>
         </div>
       </div>
-      <PreviewHost
-        rows={data?.rows || []}
-        downloadItems={data?.download?.items || []}
-        media={data?.media}
-        playerVolume={data?.settings?.playerVolume}
-        playerMuted={data?.settings?.playerMuted}
-        playerPlayMode={data?.settings?.playerPlayMode}
-        onFav={row => actions.fav([row.token], row.fav !== '1')}
-      />
-    </PreviewProvider>
+      {previewHost}
+    </>
   )
 }

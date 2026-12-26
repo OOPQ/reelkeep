@@ -4,9 +4,6 @@ import { Activity, Download, FolderOpen, ScanSearch, ShieldCheck, Sparkles, Wren
 import { getJSON } from '@/lib/api'
 import { formatBytes } from '@/lib/utils'
 import { useAppState } from '@/features/use-app-state'
-import { DedupePage } from '@/features/dedupe/dedupe-page'
-import { HealthPage } from '@/features/health/health-page'
-import { ToolSettingsCard } from '@/features/tools/tool-status'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Page, PageBody, PageHeader, PageToolbar } from '@/components/layout/page'
@@ -38,7 +35,15 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]['id']
 
-export function MaintenancePage() {
+export function MaintenancePage({
+  panels,
+}: {
+  panels: {
+    dedupe: React.ReactNode
+    health: React.ReactNode
+    tools: React.ReactNode
+  }
+}) {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const rawTab = params.get('tab') === 'cleanup' ? 'health' : params.get('tab') || 'overview'
@@ -142,16 +147,16 @@ export function MaintenancePage() {
             </div>
           </div>
         ) : null}
-        {tab === 'dedupe' ? <DedupePage /> : null}
+        {tab === 'dedupe' ? panels.dedupe : null}
         {tab === 'health' ? (
           <div className="space-y-3">
             <LayoutPanel />
             <CleanupPanel />
-            <HealthPage />
+            {panels.health}
           </div>
         ) : null}
         {tab === 'transcode' ? <TranscodePanel /> : null}
-        {tab === 'tools' ? <ToolSettingsCard /> : null}
+        {tab === 'tools' ? panels.tools : null}
       </PageBody>
     </Page>
   )

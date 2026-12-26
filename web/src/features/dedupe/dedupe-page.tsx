@@ -14,7 +14,7 @@ import {
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import type { DedupeGroup, DedupeResponse } from '@/types'
-import { post } from '@/lib/api'
+import { fetchDedupe, fetchDedupeIgnored, post } from '@/lib/api'
 import { cn, formatBytes, formatTime } from '@/lib/utils'
 import { confirmAction } from '@/store/confirm'
 import { usePreview } from '@/features/preview/preview-provider'
@@ -56,9 +56,7 @@ export function DedupePage() {
   const query = useQuery<DedupeResponse>({
     queryKey: ['dedupe'],
     queryFn: async () => {
-      const res = await fetch('/api/dedupe', { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取重复文件结果失败')
-      return res.json()
+      return fetchDedupe()
     },
     refetchInterval: q => q.state.data?.job?.running ? 1000 : false,
   })
@@ -146,8 +144,7 @@ export function DedupePage() {
 
   const openIgnored = async () => {
     try {
-      const res = await fetch('/api/dedupe/ignored', { cache: 'no-store' })
-      const data = await res.json() as { items?: typeof ignoredItems }
+      const data = await fetchDedupeIgnored<{ items?: typeof ignoredItems }>()
       setIgnoredItems(data.items || [])
       setIgnoredOpen(true)
     } catch (e) {

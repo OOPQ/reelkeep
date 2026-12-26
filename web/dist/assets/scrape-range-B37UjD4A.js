@@ -1,0 +1,1 @@
+function e(e){let t=e.trim().replace(/，/g,`,`).replace(/\s+/g,``);if(!/^\d+(,\d+)?$/.test(t))return null;let[n,r]=t.split(`,`).map(Number);if(r===void 0)return n>=1&&n<=500?{skip:0,limit:n}:null;if(n<1||r<n)return null;let i=r-n+1;return i>500?null:{skip:n-1,limit:i}}export{e as t};

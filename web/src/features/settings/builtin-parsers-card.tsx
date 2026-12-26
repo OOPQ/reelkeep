@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ExternalLink, KeyRound, LogIn, Plug, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
-import { post } from '@/lib/api'
+import { fetchDesktop, fetchSources, post } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -80,8 +80,7 @@ export function BuiltinParsersCard() {
   const [desktop, setDesktop] = React.useState(false)
 
   React.useEffect(() => {
-    fetch('/api/desktop', { cache: 'no-store' })
-      .then(r => r.json())
+    fetchDesktop()
       .then((d: { desktop?: boolean }) => setDesktop(!!d.desktop))
       .catch(() => {})
   }, [])
@@ -89,9 +88,7 @@ export function BuiltinParsersCard() {
   const query = useQuery<{ ok: boolean; items: SourceItem[] }>({
     queryKey: ['builtin-sources'],
     queryFn: async () => {
-      const res = await fetch('/api/sources', { cache: 'no-store' })
-      if (!res.ok) throw new Error('读取内置解析器失败')
-      return res.json()
+      return fetchSources<{ ok: boolean; items: SourceItem[] }>()
     },
     refetchInterval: 30_000,
   })

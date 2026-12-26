@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 import { useAppState } from '@/features/use-app-state'
 import { confirmAction } from '@/store/confirm'
-import { post } from '@/lib/api'
+import { fetchCollectionTokens, fetchCollections, fetchRows, fetchTags, post } from '@/lib/api'
 import { useLibraryActions } from './use-library-actions'
 import { isDownloadBusy } from './download-status'
 import { useUiStore } from '@/store/ui'
@@ -230,27 +230,21 @@ export function LibraryPage() {
   const tagsQuery = useQuery<{ items: Array<{ id: number; name: string; color: string }> }>({
     queryKey: ['tags'],
     queryFn: async () => {
-      const response = await fetch('/api/tags', { cache: 'no-store' })
-      if (!response.ok) throw new Error('读取标签失败')
-      return response.json()
+      return fetchTags()
     },
     staleTime: 5_000,
   })
   const collectionsQuery = useQuery<{ items: Array<{ id: number; name: string }> }>({
     queryKey: ['collections'],
     queryFn: async () => {
-      const response = await fetch('/api/collections', { cache: 'no-store' })
-      if (!response.ok) throw new Error('读取合集失败')
-      return response.json()
+      return fetchCollections()
     },
     staleTime: 5_000,
   })
   const collectionItems = useQuery<{ tokens: string[] }>({
     queryKey: ['collection-items', collectionId],
     queryFn: async () => {
-      const response = await fetch(`/api/collections/items?id=${collectionId}`, { cache: 'no-store' })
-      if (!response.ok) throw new Error('读取合集失败')
-      return response.json()
+      return fetchCollectionTokens(collectionId)
     },
     enabled: Boolean(collectionId),
     staleTime: 3_000,
@@ -574,9 +568,7 @@ export function LibraryPage() {
         limit: String(limit),
         tags: tagIds.join(','),
       })
-      const response = await fetch(`/api/rows?${params.toString()}`, { cache: 'no-store' })
-      if (!response.ok) throw new Error('读取媒体库失败')
-      const payload = await response.json() as { rows?: Row[]; total?: number }
+      const payload = await fetchRows(params.toString())
       const rows = payload.rows || []
       total = Number(payload.total) || 0
       for (const row of rows) {

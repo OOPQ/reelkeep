@@ -1,1 +1,0 @@
-import{f as e}from"./App-CnUTC7Uz.js";import{T as t}from"./api-FEk5nlnv.js";import{n}from"./index-DZm5bp2b.js";var r=n();function i({status:n}){let i=t(n);return(0,r.jsx)(e,{tone:i.tone,children:i.label})}export{i as t};

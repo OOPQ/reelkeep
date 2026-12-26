@@ -5,6 +5,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Select } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import type { Snapshot } from './types'
+import { fetchChartDiff, fetchChartSnapshots } from '@/lib/api'
 
 type DiffEntry = {
   token: string
@@ -24,12 +25,6 @@ const DIFF_LABEL: Record<DiffEntry['status'], string> = {
   same: '不变',
 }
 
-async function fetchJSON<T>(url: string): Promise<T> {
-  const res = await fetch(url, { cache: 'no-store' })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json() as Promise<T>
-}
-
 export function ChartHistoryDialog({
   open,
   onOpenChange,
@@ -45,7 +40,7 @@ export function ChartHistoryDialog({
   const [to, setTo] = React.useState(0)
   const snapshots = useQuery<{ snapshots: Snapshot[] }>({
     queryKey: ['chart-snapshots', chartId],
-    queryFn: () => fetchJSON(`/api/charts/${encodeURIComponent(chartId)}/snapshots?limit=50`),
+    queryFn: () => fetchChartSnapshots<{ snapshots: Snapshot[] }>(chartId),
     enabled: open && !!chartId,
   })
   const list = snapshots.data?.snapshots || []
@@ -58,7 +53,7 @@ export function ChartHistoryDialog({
 
   const diff = useQuery<{ diff: Diff }>({
     queryKey: ['chart-diff', chartId, from, to],
-    queryFn: () => fetchJSON(`/api/charts/${encodeURIComponent(chartId)}/diff?from=${from}&to=${to}`),
+    queryFn: () => fetchChartDiff<{ diff: Diff }>(chartId, from, to),
     enabled: open && !!chartId && from > 0 && to > 0 && from !== to,
   })
   const rows = diff.data?.diff.entries || []

@@ -1,7 +1,7 @@
 import * as React from 'react'
 import type { CoverRef, MediaConfig, PreviewRef } from '@/types'
 import { cn, mediaUrl, previewUrl } from '@/lib/utils'
-import { post } from '@/lib/api'
+import { fetchPreviewStatus, post } from '@/lib/api'
 import { CoverImage } from '@/components/cover-image'
 
 const PREVIEW_ENABLED_KEY = 'pektino.preview.enabled'
@@ -93,8 +93,7 @@ export function HoverPreview({
       window.clearInterval(poll.current)
       poll.current = window.setInterval(async () => {
         try {
-          const res = await fetch(`/api/preview/status?token=${encodeURIComponent(token)}`, { cache: 'no-store' })
-          const data = await res.json() as { ok?: boolean; preview?: PreviewRef }
+          const data = await fetchPreviewStatus(token) as { ok?: boolean; preview?: PreviewRef }
           if (!mounted.current || !data.ok || data.preview?.state !== 'ready' || !data.preview.version) return
           window.clearInterval(poll.current)
           setPreviewFormat(data.preview.format === 'gif' ? 'gif' : 'mp4')

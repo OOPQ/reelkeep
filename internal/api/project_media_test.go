@@ -242,7 +242,7 @@ func TestCoverRepairRemoteAndThumb(t *testing.T) {
 		t.Fatal(err)
 	}
 	reloadRows(t, s)
-	s.imageFetch = func(string) ([]byte, error) { return makeJPEG(t), nil }
+	s.covers.SetImageFetch(func(string) ([]byte, error) { return makeJPEG(t), nil })
 
 	out := postJSON(t, ts, "/api/covers/repair", map[string]any{"limit": 5})
 	if out["ok"] != true || int(out["fixed"].(float64)) < 1 {

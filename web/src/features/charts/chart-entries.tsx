@@ -3,26 +3,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { ColumnResizeHandle, type useResizableColumns } from '@/lib/resizable-columns'
-import { cn } from '@/lib/utils'
 import { CoverThumb } from './chart-cover'
+import { ChartEntryFilterBar } from './chart-entry-filter-bar'
 import { ENTRY_STATUS_LABEL, entryTone } from './chart-utils'
-import type { ChartEntry } from './types'
+import type { ChartEntry, ChartEntryFacets } from './types'
+import type { ChartEntryFilters } from './chart-entry-filters'
 
 type Columns = ReturnType<typeof useResizableColumns>
-
-const STATUS_OPTIONS = [
-  { value: 'all', label: '全部' },
-  { value: 'new', label: '未入库' },
-  { value: 'pending', label: '待确认' },
-  { value: 'queued', label: '解析中' },
-  { value: 'added', label: '已入库' },
-  { value: 'downloading', label: '下载中' },
-  { value: 'downloaded', label: '已下载' },
-  { value: 'download_failed', label: '下载失败' },
-  { value: 'ignored', label: '已忽略' },
-  { value: 'deleted', label: '已删除' },
-  { value: 'recycled', label: '回收站' },
-] as const
 
 export function ChartEntries({
   entries,
@@ -31,13 +18,14 @@ export function ChartEntries({
   pages,
   page,
   pageSize,
-  entryFilter,
+  filters,
+  facets,
   entryStatus,
-  statusCounts,
   columns,
   onPage,
   onPageSize,
-  onEntryFilter,
+  onFiltersChange,
+  onResetFilters,
   onDetail,
   onAddInbox,
   onIngest,
@@ -50,56 +38,30 @@ export function ChartEntries({
   pages: number
   page: number
   pageSize: number
-  entryFilter: string
+  filters: ChartEntryFilters
+  facets?: ChartEntryFacets
   entryStatus: Record<string, string>
-  statusCounts: Record<string, number>
   columns: Columns
   onPage: (page: number) => void
   onPageSize: (size: number) => void
-  onEntryFilter: (filter: string) => void
+  onFiltersChange: (patch: Partial<ChartEntryFilters>) => void
+  onResetFilters: () => void
   onDetail: (entry: ChartEntry) => void
   onAddInbox: (entry: ChartEntry) => void
   onIngest: (entry: ChartEntry) => void
   onIgnore: (entry: ChartEntry) => void
   onOpenLibrary: (entry: ChartEntry) => void
 }) {
-  const known = Object.values(statusCounts).reduce((sum, n) => sum + n, 0)
-  const newCount = Math.max(0, snapshotTotal - known)
-  const ignoredCount = statusCounts.ignored || 0
-  const allCount = Math.max(0, snapshotTotal - ignoredCount)
-  const countFor = (value: string) => {
-    if (value === 'all') return allCount
-    if (value === 'new') return newCount
-    return statusCounts[value] || 0
-  }
   return (
     <>
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2">
-        {STATUS_OPTIONS.map(option => (
-          <button
-            key={option.value}
-            type="button"
-            onClick={() => onEntryFilter(option.value)}
-            className={cn(
-              'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-meta transition-colors',
-              entryFilter === option.value
-                ? 'border-primary bg-primary-soft font-medium text-primary'
-                : 'border-border text-muted hover:bg-surface-2',
-            )}
-          >
-            {option.label}
-            <span className="tabular-nums opacity-65">{countFor(option.value)}</span>
-          </button>
-        ))}
-        {entryFilter !== 'ignored' && ignoredCount > 0 ? (
-          <span className="ml-auto text-meta text-subtle">
-            已隐藏 {ignoredCount} 条已忽略
-            <button type="button" className="ml-1 text-primary hover:underline" onClick={() => onEntryFilter('ignored')}>
-              查看
-            </button>
-          </span>
-        ) : null}
-      </div>
+      <ChartEntryFilterBar
+        filters={filters}
+        facets={facets}
+        total={total}
+        snapshotTotal={snapshotTotal}
+        onChange={onFiltersChange}
+        onReset={onResetFilters}
+      />
       <div className="min-h-0 flex-1 overflow-auto">
         <table
           className="w-full table-fixed text-left text-caption"

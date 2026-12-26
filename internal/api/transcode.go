@@ -64,6 +64,8 @@ func (s *Server) handleTranscodeStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTranscodeStart(w http.ResponseWriter, r *http.Request) {
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	var body struct {
 		Tokens  []string `json:"tokens"`
 		Preset  string   `json:"preset"`
@@ -539,6 +541,8 @@ func (s *Server) handleTranscodeCandidates(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleTranscodeRestore(w http.ResponseWriter, r *http.Request) {
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	id := strings.TrimSpace(r.PathValue("id"))
 	j, ok, err := s.st.MediaJob(id)
 	if err != nil || !ok || j.State != "done" || j.BackupPath == "" {
@@ -592,6 +596,8 @@ func (s *Server) handleTranscodeRestore(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleTranscodePurge(w http.ResponseWriter, r *http.Request) {
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	id := strings.TrimSpace(r.PathValue("id"))
 	j, ok, err := s.st.MediaJob(id)
 	if err != nil || !ok {
@@ -608,6 +614,8 @@ func (s *Server) handleTranscodePurge(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTranscodeCleanup(w http.ResponseWriter, r *http.Request) {
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	jobs, _ := s.st.ListMediaJobs(500)
 	cutoff := time.Now().AddDate(0, 0, -7)
 	removed := 0

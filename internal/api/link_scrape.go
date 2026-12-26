@@ -187,7 +187,7 @@ func (s *Server) resolveLinkTargets(urls []string, explicit string, allowWeb boo
 }
 
 // runScrapeURLs 处理「链接抓取」：逐个链接抓取，最后一次性入库。
-func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []linkTarget, skipDeleted bool) {
+func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []linkTarget, skipDeleted, download bool) {
 	runID := time.Now().Format("20060102-150405") + "-" + sanitizeName(j.Source) + "-url"
 	j.logf("run=%s source=%s urls=%d", runID, j.Source, len(targets))
 
@@ -250,7 +250,7 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 		return
 	}
 	// 保留实际解析器给出的 source/engine；不要再把所有网页兜底改写成 other。
-	staged, skipped, mergeErr := s.stageRows(rows, "url", runID, "", "", "")
+	items, skipped, mergeErr := s.stageInboxItems(rows, "url", runID, "", "", "")
 	if mergeErr != nil {
 		_ = s.st.SetLinkCandidateStatusByURLs(append(append([]string{}, okURLs...), failedURLs...), "failed")
 		j.logf("写入待入库失败: %v", mergeErr)
@@ -258,18 +258,31 @@ func (s *Server) runScrapeURLs(ctx context.Context, j *scrapeJob, targets []link
 		j.finish(mergeErr)
 		return
 	}
+	applied, queued, downloadFailed := 0, 0, 0
+	if download && len(items) > 0 {
+		var appliedTokens []string
+		var applyErr error
+		applied, _, _, _, appliedTokens, applyErr = s.applyInboxItems(items)
+		if applyErr != nil {
+			j.logf("入库失败: %v", applyErr)
+		} else if len(appliedTokens) > 0 {
+			res := s.enqueueDownloadTokens(appliedTokens, "", "", nil)
+			queued, downloadFailed = res.Started, len(res.Errors)
+		}
+	}
 	_ = s.st.SetLinkCandidateStatusByURLs(okURLs, "pending")
 	_ = s.st.SetLinkCandidateStatusByURLs(failedURLs, "failed")
 	_ = playlists
+	staged := len(items)
 	j.mu.Lock()
-	j.Added, j.Updated, j.Staged, j.Skipped = 0, 0, staged, skipped
-	j.Failed = failures
+	j.Added, j.Updated, j.Staged, j.Skipped = applied, 0, staged, skipped
+	j.Failed = failures + downloadFailed
 	j.Total, j.Done = len(targets), len(targets)
 	j.mu.Unlock()
-	j.logf("完成: 链接 %d，待入库 %d，跳过 %d，失败 %d", len(targets), staged, skipped, failures)
-	s.writeScrapeDiag(runID, j, rows, "ok", "", 0, 0, skipped)
+	j.logf("完成: 链接 %d，待入库 %d，入库 %d，入队 %d，跳过 %d，失败 %d", len(targets), staged, applied, queued, skipped, failures+downloadFailed)
+	s.writeScrapeDiag(runID, j, rows, "ok", "", applied, 0, skipped)
 	j.finish(nil)
-	s.logbuf.Add("scrape", fmt.Sprintf("链接抓取完成：%d 条链接，待入库 %d", len(targets), staged))
+	s.logbuf.Add("scrape", fmt.Sprintf("链接抓取完成：%d 条链接，待入库 %d，入库 %d，入队 %d", len(targets), staged, applied, queued))
 }
 
 // handleRefreshURL 重新解析选中条目的播放地址（签名过期时用）。

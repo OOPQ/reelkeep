@@ -59,7 +59,8 @@ export function ChartInboxDialog({
   const invalidate = async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ['chart-inbox', chartId] }),
-      qc.invalidateQueries({ queryKey: ['chart-status', chartId] }),
+      qc.invalidateQueries({ queryKey: ['chart-latest', chartId] }),
+      qc.invalidateQueries({ queryKey: ['chart-latest-all', chartId] }),
       qc.invalidateQueries({ queryKey: ['inbox'] }),
       qc.invalidateQueries({ queryKey: ['inbox-counts'] }),
       qc.invalidateQueries({ queryKey: ['charts'] }),

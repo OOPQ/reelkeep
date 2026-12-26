@@ -71,7 +71,7 @@ pektino@12345
 
 - `engine`：`ytdlp` / `rule` / `web` / `local` / `torrent`
 - `origin`：`provider` / `imported` / `builtin` / `legacy`
-- 新下载路径：`media/<engine>/<provider>/<uid>.mp4`
+- 新下载路径：媒体根下的扁平 `<provider>@<展示名>.mp4`（展示名默认是稳定 UID）；`engine` 只影响获取方式、不进入路径。下载中的文件在 `media/.work/<uid>.mp4(.part)`，完成后才发布
 - token 仍是 `provider@nativeID`，不把 engine 写进 token；UI 可拼接显示 `ytdlp / youtube@...`
 
 ## 后续阶段

@@ -22,6 +22,7 @@ import (
 
 	"github.com/OOPQ/reelkeep/internal/cover"
 	"github.com/OOPQ/reelkeep/internal/jsonx"
+	"github.com/OOPQ/reelkeep/internal/medialayout"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/netproxy"
 	"github.com/OOPQ/reelkeep/internal/proc"
@@ -42,6 +43,8 @@ func (s *Server) handleProjectOpen(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleProjectImport(w http.ResponseWriter, r *http.Request) {
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	added, skipped, err := s.importProjectFiles()
 	if err != nil {
 		bad(w, err.Error())
@@ -185,8 +188,20 @@ func (s *Server) importProjectFiles() (int, int, error) {
 		if stem == "" {
 			continue
 		}
-		key := strings.ToLower(stem)
-		if known[key] {
+		full := strings.ToLower(stem)
+		display := stem
+		source := ""
+		native := stem
+		token := stem
+		if src, rest, ok := medialayout.ParseFlat(stem); ok && s.knownSourceTag(src) {
+			source, display, native = src, rest, rest
+			if src == "local" {
+				token = rest
+			} else {
+				token = src + "@" + rest
+			}
+		}
+		if known[full] || (source != "" && known[strings.ToLower(display)]) {
 			skipped++
 			continue
 		}
@@ -194,17 +209,19 @@ func (s *Server) importProjectFiles() (int, int, error) {
 		if err != nil {
 			continue
 		}
-		srcKey, native := s.tokenSource(stem)
+		if source == "" {
+			source, native = s.tokenSource(stem)
+		}
 		addedRows = append(addedRows, model.Row{
-			Token: stem, Status: "done", Source: srcKey, SourceID: native,
-			Site: "local", Title: stem, Note: "scan:init",
+			Token: token, Status: "done", Source: source, SourceID: native,
+			Site: "local", Title: display, Note: "scan:init",
 			FileName: filepath.Base(f), FilePath: f,
 			FileSize:    strconv.FormatInt(st.Size(), 10),
 			FileDate:    st.ModTime().Format("2006-01-02 15:04:05"),
 			FileAddedAt: now,
 			FirstSeen:   now, LastSeen: now, DownloadKind: "http",
 		})
-		known[key] = true
+		known[strings.ToLower(token)] = true
 	}
 	if len(addedRows) == 0 {
 		return 0, skipped, nil
@@ -235,6 +252,30 @@ func (s *Server) tokenSource(token string) (string, string) {
 	return "local", token
 }
 
+// knownSourceTag 判断扁平文件名里的来源标签是否是可识别的已知来源。
+// 标签只用于导入时恢复归类，不作为媒体身份；未知标签按 local 处理。
+func (s *Server) knownSourceTag(tag string) bool {
+	switch strings.ToLower(strings.TrimSpace(tag)) {
+	case "local", "web", "other":
+		return true
+	}
+	if s.reg == nil {
+		return false
+	}
+	_, ok := s.reg.Manifest(strings.ToLower(strings.TrimSpace(tag)))
+	return ok
+}
+
+// flatImportName 计算外部导入文件在媒体根的扁平落点名。
+func (s *Server) flatImportName(base string) (fileName, source string) {
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	stem = dupSuffix.ReplaceAllString(stem, "")
+	if src, rest, ok := medialayout.ParseFlat(stem); ok && s.knownSourceTag(src) {
+		return medialayout.FileName(src, rest), src
+	}
+	return medialayout.FileName("local", stem), "local"
+}
+
 func walkMP4(root string, maxDepth int) []string {
 	var out []string
 	if root == "" {
@@ -249,6 +290,9 @@ func walkMP4(root string, maxDepth int) []string {
 			return nil
 		}
 		if d.IsDir() {
+			if rel != "." && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
 			if rel != "." && strings.Count(rel, string(os.PathSeparator)) >= maxDepth {
 				return filepath.SkipDir
 			}
@@ -263,6 +307,8 @@ func walkMP4(root string, maxDepth int) []string {
 }
 
 func (s *Server) handleImportLocal(w http.ResponseWriter, r *http.Request) {
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	var body struct {
 		Path string `json:"path"`
 	}
@@ -295,21 +341,30 @@ func (s *Server) handleImportLocal(w http.ResponseWriter, r *http.Request) {
 		bad(w, "该文件夹里没有 mp4: "+abs)
 		return
 	}
-	dest := filepath.Join(s.paths.Content, "local")
+	dest := s.paths.Content
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		bad(w, err.Error())
 		return
 	}
 	moved, skipped, failed := 0, 0, 0
 	for _, f := range files {
-		target := filepath.Join(dest, filepath.Base(f))
-		if old, err := os.Stat(target); err == nil {
-			if fi, err := os.Stat(f); err == nil && fi.Size() == old.Size() {
-				_ = os.Remove(f)
-				moved++
-			} else {
-				skipped++
+		name, _ := s.flatImportName(filepath.Base(f))
+		target := filepath.Join(dest, name)
+		legacy := filepath.Join(dest, "local", filepath.Base(f))
+		dup := false
+		for _, existing := range []string{target, legacy} {
+			if old, err := os.Stat(existing); err == nil && !old.IsDir() {
+				dup = true
+				if fi, err := os.Stat(f); err == nil && fi.Size() == old.Size() {
+					_ = os.Remove(f)
+					moved++
+				} else {
+					skipped++
+				}
+				break
 			}
+		}
+		if dup {
 			continue
 		}
 		if err := moveFile(f, target); err != nil {

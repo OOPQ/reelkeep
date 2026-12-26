@@ -60,12 +60,36 @@ func (m *Manager) StreamSource(token string) (StreamSource, error) {
 	state := t.M.State
 	total := t.M.Total
 	mode := t.M.Mode
-	done := state == "done"
 	copyTask := &Task{M: t.M}
 	m.mu.Unlock()
 	final, part := m.pathsFor(copyTask)
 	path := part
-	if st, err := os.Stat(final); err == nil && st.Size() > 0 {
+	done := false
+	if state == "done" && m.st != nil {
+		// 完成后工作文件已发布到 media/<source>@<展示名>.mp4，台账里是它的实际位置。
+		if row, ok, _ := m.st.GetRow(t.M.Token); ok && strings.TrimSpace(row.FilePath) != "" {
+			if st, err := os.Stat(row.FilePath); err == nil && !st.IsDir() {
+				path = row.FilePath
+				done = true
+				if total <= 0 {
+					total = st.Size()
+				}
+			}
+		}
+	}
+	if !done {
+		// 下载刚完成、状态或台账尚未回写时，成品可能已经发布到正式路径。
+		if publish := m.publishPath(copyTask); publish != path {
+			if st, err := os.Stat(publish); err == nil && !st.IsDir() && st.Size() > 0 {
+				path = publish
+				done = true
+				if total <= 0 {
+					total = st.Size()
+				}
+			}
+		}
+	}
+	if st, err := os.Stat(final); err == nil && st.Size() > 0 && !done {
 		path = final
 		done = true
 		if total <= 0 {
@@ -91,24 +115,36 @@ func (m *Manager) OpenStream(ctx context.Context, token string) (*StreamReader, 
 		return nil, 0, false, err
 	}
 	if _, err := os.Stat(src.Path); err != nil {
-		if err := m.waitForStreamFile(ctx, token, src.Path, 30*time.Second); err != nil {
-			return nil, 0, false, err
+		resolved, werr := m.waitForStreamFile(ctx, token, src.Path, 30*time.Second)
+		if werr != nil {
+			return nil, 0, false, werr
 		}
-		if _, err := os.Stat(src.Path); err != nil {
-			final := strings.TrimSuffix(src.Path, ".part")
-			if st, serr := os.Stat(final); serr == nil && !st.IsDir() {
-				src.Path = final
-				src.Done = true
-				src.Total = st.Size()
+		// 等待期间任务可能已完成并发布到正式路径，重新解析一次台账位置。
+		if s, serr := m.StreamSource(token); serr == nil {
+			src = s
+		} else {
+			src.Path = resolved
+		}
+	}
+	// 发布重命名与路径解析之间可能还有毫秒级窗口，短暂重试几次。
+	var f *os.File
+	var openErr error
+	for attempt := 0; ; attempt++ {
+		if _, statErr := os.Stat(src.Path); statErr == nil {
+			f, openErr = openSharedRead(src.Path)
+			if openErr == nil {
+				break
 			}
+		} else {
+			openErr = statErr
 		}
-	}
-	if _, err := os.Stat(src.Path); err != nil {
-		return nil, 0, false, err
-	}
-	f, err := openSharedRead(src.Path)
-	if err != nil {
-		return nil, 0, false, err
+		if attempt >= 25 {
+			return nil, 0, false, openErr
+		}
+		time.Sleep(20 * time.Millisecond)
+		if s, serr := m.StreamSource(token); serr == nil {
+			src = s
+		}
 	}
 	known := src.Total > 0
 	if src.Done {
@@ -130,21 +166,27 @@ func (r *StreamReader) Close() error {
 	return nil
 }
 
-func (m *Manager) waitForStreamFile(ctx context.Context, token, path string, timeout time.Duration) error {
+func (m *Manager) waitForStreamFile(ctx context.Context, token, path string, timeout time.Duration) (string, error) {
 	deadline := time.Now().Add(timeout)
 	for {
 		if _, err := os.Stat(path); err == nil {
-			return nil
+			return path, nil
 		}
 		final := strings.TrimSuffix(path, ".part")
 		if final != path {
 			if _, err := os.Stat(final); err == nil {
-				return nil
+				return final, nil
+			}
+		}
+		// 完成后工作文件会发布到台账里的正式路径（media/<source>@<展示名>.mp4）。
+		if src, serr := m.StreamSource(token); serr == nil && src.Path != path {
+			if _, err := os.Stat(src.Path); err == nil {
+				return src.Path, nil
 			}
 		}
 		t := m.findTask(token)
 		if t == nil {
-			return ErrStreamNoTask
+			return "", ErrStreamNoTask
 		}
 		m.mu.Lock()
 		state := t.M.State
@@ -155,16 +197,16 @@ func (m *Manager) waitForStreamFile(ctx context.Context, token, path string, tim
 			if errText == "" {
 				errText = ErrStreamFailed.Error()
 			}
-			return errors.New(errText)
+			return "", errors.New(errText)
 		case "paused":
-			return ErrStreamPaused
+			return "", ErrStreamPaused
 		}
 		if time.Now().After(deadline) {
-			return errors.New("等待下载开始超时")
+			return "", errors.New("等待下载开始超时")
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return "", ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
 	}

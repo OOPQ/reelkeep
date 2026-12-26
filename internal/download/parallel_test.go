@@ -69,7 +69,8 @@ func TestHTTPParallelUsesMultipleConnections(t *testing.T) {
 	}
 	waitState(t, m, "p1", "done", 30*time.Second)
 
-	got, err := os.ReadFile(filepath.Join(paths.Content, "demo", "p1.mp4"))
+	_, _, final := workAndFinal(paths.Content, model.DownloadTask{Token: "p1", Source: "demo"})
+	got, err := os.ReadFile(final)
 	if err != nil || !bytes.Equal(got, content) {
 		t.Fatalf("内容不一致: err=%v len=%d", err, len(got))
 	}
@@ -106,7 +107,8 @@ func TestHTTPParallelFallsBackWhenRangeIgnored(t *testing.T) {
 	}
 	waitState(t, m, "p2", "done", 30*time.Second)
 
-	got, err := os.ReadFile(filepath.Join(paths.Content, "demo", "p2.mp4"))
+	_, _, final := workAndFinal(paths.Content, model.DownloadTask{Token: "p2", Source: "demo"})
+	got, err := os.ReadFile(final)
 	if err != nil || !bytes.Equal(got, content) {
 		t.Fatalf("回退单连接后内容不一致: err=%v len=%d", err, len(got))
 	}
@@ -130,7 +132,7 @@ func TestHTTPParallelResetsWhenPartMissing(t *testing.T) {
 	enableParallel(m, 4)
 
 	// sidecar 说分片 0 已完成，但 .part 实际不存在：不能跳过这段数据。
-	part := filepath.Join(paths.Content, "demo", "p4.mp4.part")
+	_, part, final := workAndFinal(paths.Content, model.DownloadTask{Token: "p4", Source: "demo"})
 	if err := os.MkdirAll(filepath.Dir(part), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +149,7 @@ func TestHTTPParallelResetsWhenPartMissing(t *testing.T) {
 	}
 	waitState(t, m, "p4", "done", 30*time.Second)
 
-	got, err := os.ReadFile(filepath.Join(paths.Content, "demo", "p4.mp4"))
+	got, err := os.ReadFile(final)
 	if err != nil || !bytes.Equal(got, content) {
 		t.Fatalf(".part 丢失后重建的文件不一致: err=%v len=%d", err, len(got))
 	}
@@ -170,7 +172,7 @@ func TestHTTPParallelResumeFromState(t *testing.T) {
 	enableParallel(m, 4)
 
 	// 模拟上次下载到一半：分片 0 完整、分片 1 一半，文件已预分配。
-	part := filepath.Join(paths.Content, "demo", "p3.mp4.part")
+	_, part, final := workAndFinal(paths.Content, model.DownloadTask{Token: "p3", Source: "demo"})
 	if err := os.MkdirAll(filepath.Dir(part), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +205,7 @@ func TestHTTPParallelResumeFromState(t *testing.T) {
 	}
 	waitState(t, m, "p3", "done", 30*time.Second)
 
-	got, err := os.ReadFile(filepath.Join(paths.Content, "demo", "p3.mp4"))
+	got, err := os.ReadFile(final)
 	if err != nil || !bytes.Equal(got, content) {
 		t.Fatalf("续传后内容不一致: err=%v len=%d", err, len(got))
 	}

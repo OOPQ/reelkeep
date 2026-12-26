@@ -22,7 +22,7 @@
 | 数据库 | `items` 34 列、`collections`、`deleted_tokens` 结构不变，只加列 |
 | 导出 | `ledger.csv` 表头、列顺序、UTF-8 BOM + CRLF |
 | 身份 | 默认源裸 token；其他源 `<source>@<id>`；大小写不敏感匹配文件名 |
-| 媒体 | `media/<source>/<token>.mp4`；递归 4 层；去掉 ` (1)` 后缀 |
+| 媒体 | 新布局 `media/<source>@<展示名>.mp4`（扁平）；旧布局 `<source>/…`、`<engine>/<source>/…` 仍可扫描，显式迁移；下载中文件在 `media/.work/` |
 | 删除 | 回收站记 `recycled_from`，恢复回原状态；彻底删除写 `deleted.json` + `deleted_tokens` |
 
 ## 关键取舍
@@ -194,7 +194,11 @@ type DownloadSpec struct {
 
 ## 媒体、封面与快照（P3）
 
-- 导入：`media/` 扫描补条目；外部文件夹移动到 `media/local`；同名同大小去重
+- 布局规则集中在 `internal/medialayout`：成品扁平化为 `<source>@<展示名>.mp4`，隐藏工作区 `media/.work/<uid>.mp4(.part)` 只放下载中的文件；展示名不参与身份判断。
+- 导入：`media/` 扫描补条目；外部文件夹移动到 `media/` 根下的扁平名称（`local@<名称>.mp4`）；同名同大小去重
+- 存量迁移：维护中心「文件布局」预演→备份数据库→逐项写日志（先移动文件再写台账）→可续跑/撤销；启动只续跑未完成的日志，不擅自搬动旧文件
+- 备份恢复：恢复旧数据库前保存 UID→当前实际位置对照表，恢复后按 UID 重新关联文件，不按备份里的旧路径删文件
+- 压缩/删除/播放/体检/查重都按台账 `file_path` 找文件；迁移同步改写 `media_jobs` 里的输入/输出路径
 - 封面：本地视频抽帧（ffmpeg，最多 3 个/请求）+ 远程按源解析并下载；`.missing` 标记失败
 - 缩略图：`internal/cover` 用 `golang.org/x/image` 生成 120px 图，不依赖 Windows Shell
 - 快照：ffmpeg 单帧异步任务，最多 2 个并发；`data/snapshots/<token>_<time>_<stamp>.jpg`

@@ -39,6 +39,7 @@ type CollectionView struct {
 	Count      int    `json:"count,omitempty"`
 	CreatedAt  string `json:"createdAt,omitempty"`
 	UpdatedAt  string `json:"updatedAt,omitempty"`
+	LastUsedAt string `json:"lastUsedAt,omitempty"`
 	Has        bool   `json:"has,omitempty"`
 }
 
@@ -57,14 +58,14 @@ func (s *Server) handleCollections(w http.ResponseWriter, r *http.Request) {
 		}
 		items := make([]CollectionView, 0, len(list))
 		for _, c := range list {
-			items = append(items, CollectionView{ID: c.ID, Name: c.Name, Color: c.Color, CoverToken: c.CoverToken, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Has: has[c.ID]})
+			items = append(items, CollectionView{ID: c.ID, Name: c.Name, Color: c.Color, CoverToken: c.CoverToken, Count: c.Count, LastUsedAt: c.LastUsedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Has: has[c.ID]})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 		return
 	}
 	items := make([]CollectionView, 0, len(list))
 	for _, c := range list {
-		items = append(items, CollectionView{ID: c.ID, Name: c.Name, Color: c.Color, CoverToken: c.CoverToken, Count: c.Count, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt})
+		items = append(items, CollectionView{ID: c.ID, Name: c.Name, Color: c.Color, CoverToken: c.CoverToken, Count: c.Count, LastUsedAt: c.LastUsedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -113,6 +114,16 @@ func (s *Server) handleCollectionsWrite(w http.ResponseWriter, r *http.Request) 
 		color := body.Color
 		if color == "" {
 			color = palette[len(list)%len(palette)]
+		}
+		if len(body.Tokens) > 0 {
+			id, existing, err := s.st.EnsureCollection(name, color, body.Tokens)
+			if err != nil {
+				bad(w, "保存合集失败："+err.Error())
+				return
+			}
+			s.Bump(true)
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "existing": existing})
+			return
 		}
 		id, err := s.st.CreateCollection(name, color)
 		if err != nil {

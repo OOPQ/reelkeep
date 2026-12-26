@@ -36,6 +36,11 @@ import { ChartList } from './chart-list'
 import { ChartMaintainDialog } from './chart-maintain-dialog'
 import { kindLabel, inferChartSource } from './chart-utils'
 import {
+  EMPTY_ENTRY_FILTERS,
+  entryQueryParams,
+  type ChartEntryFilters,
+} from './chart-entry-filters'
+import {
   EMPTY_CHART_FILTERS,
   chartFiltersFromParams,
   chartSourceID,
@@ -68,7 +73,17 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
   const fetchSpec = parseScrapeRange(fetchRange)
   const fetchRangeValid = Boolean(fetchSpec && (fetchSpec.skip + fetchSpec.limit) <= 500)
   const [page, setPage] = React.useState(0)
-  const [entryFilter, setEntryFilter] = React.useState('all')
+  const [entryFilters, setEntryFilters] = React.useState<ChartEntryFilters>(EMPTY_ENTRY_FILTERS)
+  const [appliedQuery, setAppliedQuery] = React.useState('')
+  // 输入框保留即时反馈，查询用 250ms 防抖后的关键词，避免每个按键都打服务端。
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setAppliedQuery(entryFilters.q.trim()), 250)
+    return () => window.clearTimeout(timer)
+  }, [entryFilters.q])
+  const entryQuerySpec = React.useMemo(
+    () => ({ ...entryFilters, q: appliedQuery }),
+    [entryFilters, appliedQuery],
+  )
   const [selected, setSelected] = React.useState(searchParams.get('chart') || '')
   const [busy, setBusy] = React.useState('')
   const [importing, setImporting] = React.useState(false)
@@ -172,12 +187,21 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
     const prefs = loadChartPrefs(activeId)
     if (prefs) {
       setFetchRange(prefs.range)
-      setEntryFilter(prefs.entryFilter)
+      setEntryFilters({
+        status: prefs.entryFilter,
+        q: prefs.entryQuery,
+        rankFrom: prefs.rankFrom,
+        rankTo: prefs.rankTo,
+        minScore: prefs.minScore,
+        maxScore: prefs.maxScore,
+      })
+      setAppliedQuery(prefs.entryQuery.trim())
       setPageSize(prefs.pageSize)
       setIncremental(prefs.incremental)
     } else {
       setFetchRange('50')
-      setEntryFilter('all')
+      setEntryFilters(EMPTY_ENTRY_FILTERS)
+      setAppliedQuery('')
       setPageSize(20)
       setIncremental(false)
     }
@@ -187,10 +211,20 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
   React.useEffect(() => {
     if (!activeId || prefsHydrated.current !== activeId) return
     const timer = setTimeout(() => {
-      saveChartPrefs(activeId, { range: fetchRange, entryFilter, pageSize, incremental })
+      saveChartPrefs(activeId, {
+        range: fetchRange,
+        entryFilter: entryFilters.status,
+        pageSize,
+        incremental,
+        entryQuery: entryFilters.q,
+        rankFrom: entryFilters.rankFrom,
+        rankTo: entryFilters.rankTo,
+        minScore: entryFilters.minScore,
+        maxScore: entryFilters.maxScore,
+      })
     }, 250)
     return () => clearTimeout(timer)
-  }, [activeId, fetchRange, entryFilter, pageSize, incremental])
+  }, [activeId, fetchRange, entryFilters, pageSize, incremental])
   const hasFilters = countActiveFilters(filters) > 0
   const advancedFilterCount = countActiveFilters({ ...filters, q: '', source: 'all' })
   const sourceOptions = React.useMemo(() => {
@@ -229,34 +263,28 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
       })
   }, [filteredCharts, sourceChoices])
 
-  const chartStatus = useQuery<{
-    ok: boolean
-    statuses: Record<string, string>
-    counts: Record<string, number>
-  }>({
-    queryKey: ['chart-status', activeId],
-    queryFn: () => fetchJSON(`/api/charts/${encodeURIComponent(activeId)}/inbox-status`),
-    enabled: !!activeId,
-    refetchInterval: 15000,
-  })
-  const entryStatus = chartStatus.data?.statuses || {}
-
   const latestQuery = useQuery<LatestResponse>({
-    queryKey: ['chart-latest', activeId, page, pageSize, entryFilter],
+    queryKey: ['chart-latest', activeId, page, pageSize, entryQuerySpec],
     queryFn: () =>
       fetchJSON(
-        `/api/charts/${encodeURIComponent(activeId)}/latest?offset=${page * pageSize}&limit=${pageSize}` +
-          (entryFilter === 'all' ? '' : `&status=${encodeURIComponent(entryFilter)}`),
+        `/api/charts/${encodeURIComponent(activeId)}/latest?${entryQueryParams(entryQuerySpec, page, pageSize)}`,
       ),
     enabled: !!activeId,
-    refetchInterval: q => (q.state.data?.snapshot?.entries || []).some(e => !e.coverUrl) ? 3000 : false,
+    // 快照、采集箱或下载状态变化都要尽快回显；没有进行中的条目时退到 15 秒。
+    refetchInterval: query => {
+      const data = query.state.data
+      const statuses = Object.values(data?.statuses || {})
+      if (statuses.some(status => ['pending', 'queued', 'downloading'].includes(status))) return 3000
+      if ((data?.snapshot?.entries || []).some(entry => !entry.coverUrl)) return 3000
+      return 15000
+    },
+    refetchOnWindowFocus: true,
   })
   const detailAllQuery = useQuery<LatestResponse>({
-    queryKey: ['chart-latest-all', activeId, entryFilter],
+    queryKey: ['chart-latest-all', activeId, entryQuerySpec],
     queryFn: () =>
       fetchJSON(
-        `/api/charts/${encodeURIComponent(activeId)}/latest?offset=0&limit=500` +
-          (entryFilter === 'all' ? '' : `&status=${encodeURIComponent(entryFilter)}`),
+        `/api/charts/${encodeURIComponent(activeId)}/latest?${entryQueryParams(entryQuerySpec, 0, 500)}`,
       ),
     enabled: !!activeId && !!detailEntry,
     staleTime: 15_000,
@@ -264,12 +292,19 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
   const snapshot = latestQuery.data?.snapshot
   const total = latestQuery.data?.total ?? snapshot?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / pageSize))
+  const facets = latestQuery.data?.facets
+  const entryStatus = latestQuery.data?.statuses || {}
   const detailEntries = detailAllQuery.data?.snapshot?.entries || snapshot?.entries || []
+  const detailStatus = detailAllQuery.data?.statuses || entryStatus
   const detailIndex = detailEntry ? detailEntries.findIndex(e => e.token === detailEntry.token) : -1
 
   React.useEffect(() => {
     setPage(0)
-  }, [activeId, pageSize, entryFilter])
+  }, [
+    activeId, pageSize, appliedQuery,
+    entryFilters.status, entryFilters.rankFrom, entryFilters.rankTo,
+    entryFilters.minScore, entryFilters.maxScore,
+  ])
 
   React.useEffect(() => {
     // 分页查询切换时 data 会短暂为空；此时 total=0 不能把用户强行拉回第一页。
@@ -315,6 +350,15 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
   const resetFilters = () => {
     setFilters(EMPTY_CHART_FILTERS)
     setPage(0)
+  }
+
+  const patchEntryFilters = (patch: Partial<ChartEntryFilters>) => {
+    setEntryFilters(prev => ({ ...prev, ...patch }))
+  }
+
+  const resetEntryFilters = () => {
+    setEntryFilters(EMPTY_ENTRY_FILTERS)
+    setAppliedQuery('')
   }
 
   const runFetch = async (id: string) => {
@@ -370,7 +414,8 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
       await qc.invalidateQueries({ queryKey: ['state'] })
       await qc.invalidateQueries({ queryKey: ['inbox-counts'] })
       await qc.invalidateQueries({ queryKey: ['chart-inbox', activeId] })
-      await qc.invalidateQueries({ queryKey: ['chart-status', activeId] })
+      await qc.invalidateQueries({ queryKey: ['chart-latest', activeId] })
+      await qc.invalidateQueries({ queryKey: ['chart-latest-all', activeId] })
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -395,7 +440,6 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
       await qc.invalidateQueries({ queryKey: ['state'] })
       await qc.invalidateQueries({ queryKey: ['inbox-counts'] })
       await qc.invalidateQueries({ queryKey: ['chart-inbox', activeId] })
-      await qc.invalidateQueries({ queryKey: ['chart-status', activeId] })
       await qc.invalidateQueries({ queryKey: ['chart-latest', activeId] })
       await qc.invalidateQueries({ queryKey: ['chart-latest-all', activeId] })
       return true
@@ -433,7 +477,8 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
       await qc.invalidateQueries({ queryKey: ['state'] })
       await qc.invalidateQueries({ queryKey: ['inbox-counts'] })
       await qc.invalidateQueries({ queryKey: ['chart-inbox', activeId] })
-      await qc.invalidateQueries({ queryKey: ['chart-status', activeId] })
+      await qc.invalidateQueries({ queryKey: ['chart-latest', activeId] })
+      await qc.invalidateQueries({ queryKey: ['chart-latest-all', activeId] })
       return true
     } catch (e) {
       toast.error((e as Error).message)
@@ -451,7 +496,6 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
       toast.success(r.ignored ? '已忽略，后续抓取会跳过' : '已取消忽略')
       await qc.invalidateQueries({ queryKey: ['inbox-counts'] })
       await qc.invalidateQueries({ queryKey: ['chart-inbox', activeId] })
-      await qc.invalidateQueries({ queryKey: ['chart-status', activeId] })
       await qc.invalidateQueries({ queryKey: ['chart-latest', activeId] })
       await qc.invalidateQueries({ queryKey: ['chart-latest-all', activeId] })
       return true
@@ -933,13 +977,14 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
                 pages={pages}
                 page={page}
                 pageSize={pageSize}
-                entryFilter={entryFilter}
+                filters={entryFilters}
+                facets={facets}
                 entryStatus={entryStatus}
-                statusCounts={chartStatus.data?.counts || {}}
                 columns={chartColumns}
                 onPage={setPage}
                 onPageSize={setPageSize}
-                onEntryFilter={setEntryFilter}
+                onFiltersChange={patchEntryFilters}
+                onResetFilters={resetEntryFilters}
                 onDetail={setDetailEntry}
                 onAddInbox={e => void addInbox(e)}
                 onIngest={e => void ingestChart(e.token)}
@@ -993,7 +1038,7 @@ export function ChartsPage({ embedded = false }: { embedded?: boolean }) {
         total={detailAllQuery.data?.total ?? total}
         index={detailIndex}
         chartName={chart?.name}
-        inboxStatus={entryStatus}
+        inboxStatus={detailStatus}
         onClose={() => setDetailEntry(null)}
         onIndexChange={next => setDetailEntry(detailEntries[next] || null)}
         onAddInbox={async entry => {

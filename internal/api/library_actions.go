@@ -176,6 +176,8 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	var body struct {
 		Tokens    []string `json:"tokens"`
 		Purge     bool     `json:"purge"`
@@ -306,6 +308,8 @@ func tokensOf(list []model.DeletedToken) []string {
 }
 
 func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	changed, err := s.Scan(true)
 	if err != nil {
 		bad(w, err.Error())

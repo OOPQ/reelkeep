@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Download, FileVideo, Link2, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
-import type { Row, SourceCatalogItem } from '@/types'
+import type { SourceCatalogItem } from '@/types'
 import { post } from '@/lib/api'
 import { cn, formatBytes, formatTime } from '@/lib/utils'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -16,6 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { parseScrapeRange } from './scrape-range'
 import { MAX_SCRAPE_LINKS, parseScrapeLinks } from './link-input'
+import { useAcquireLinkStore } from './acquire-store'
 
 export function ScrapeDialog({
   open,
@@ -203,30 +204,6 @@ export function ScrapeDialog({
   )
 }
 
-type LinkPreviewItem = {
-  url: string
-  ok: boolean
-  error?: string
-  hint?: { kind: string; text: string; actions?: string[] }
-  source: string
-  sourceLabel?: string
-  engine?: string
-  site?: string
-  row?: Row
-  playlist?: boolean
-  playlistCount?: number
-  duplicate: boolean
-  duplicateToken?: string
-  probed?: boolean
-  online?: boolean
-  size?: number
-  contentType?: string
-  mode?: string
-  range?: boolean
-  probeError?: string
-}
-
-
 export function LinkScrapeDialog({
   open,
   onOpenChange,
@@ -240,16 +217,22 @@ export function LinkScrapeDialog({
 }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const [url, setUrl] = React.useState('')
-  const [allowWeb, setAllowWeb] = React.useState(false)
+  const url = useAcquireLinkStore(state => state.url)
+  const allowWeb = useAcquireLinkStore(state => state.allowWeb)
+  const previewing = useAcquireLinkStore(state => state.previewing)
+  const previewItems = useAcquireLinkStore(state => state.items)
+  const previewSelected = useAcquireLinkStore(state => state.selected)
+  const setUrl = useAcquireLinkStore(state => state.setUrl)
+  const setAllowWeb = useAcquireLinkStore(state => state.setAllowWeb)
+  const setPreviewSelected = useAcquireLinkStore(state => state.setSelected)
+  const clearPreview = useAcquireLinkStore(state => state.clearPreview)
+  const runPreview = useAcquireLinkStore(state => state.preview)
+  const resetPreview = useAcquireLinkStore(state => state.reset)
   const links = React.useMemo(() => parseScrapeLinks(url), [url])
   const [busy, setBusy] = React.useState(false)
   const [step, setStep] = React.useState<'input' | 'files'>('input')
   const [files, setFiles] = React.useState<{ index: number; path: string; length: number }[]>([])
   const [selected, setSelected] = React.useState<number[]>([])
-  const [previewing, setPreviewing] = React.useState(false)
-  const [previewItems, setPreviewItems] = React.useState<LinkPreviewItem[]>([])
-  const [previewSelected, setPreviewSelected] = React.useState<Set<string>>(new Set())
   const [ytdlpVersion, setYtdlpVersion] = React.useState('')
   const [updatingYtdlp, setUpdatingYtdlp] = React.useState(false)
 
@@ -284,15 +267,11 @@ export function LinkScrapeDialog({
   }
 
   const reset = () => {
-    setUrl('')
-    setAllowWeb(false)
+    resetPreview()
     setBusy(false)
     setStep('input')
     setFiles([])
     setSelected([])
-    setPreviewing(false)
-    setPreviewItems([])
-    setPreviewSelected(new Set())
   }
   const close = () => { reset(); onOpenChange(false) }
 
@@ -309,24 +288,11 @@ export function LinkScrapeDialog({
       toast.error(err)
       return
     }
-    setPreviewing(true)
-    try {
-      const r = await post<{ ok: boolean; items?: LinkPreviewItem[]; error?: string }>('/api/linkgrabber/preview', {
-        urls: links,
-        allowWeb,
-      })
-      if (!r.ok || !r.items) throw new Error(r.error || '预览失败')
-      setPreviewItems(r.items)
-      setPreviewSelected(new Set(r.items.filter(item => item.ok && !item.duplicate).map(item => item.url)))
-      onSaved?.()
-    } catch (e) {
-      toast.error((e as Error).message)
-    } finally {
-      setPreviewing(false)
-    }
+    await runPreview(links, allowWeb)
+    onSaved?.()
   }
 
-  const start = async (urls: string[]) => {
+  const start = async (urls: string[], download = false) => {
     const err = validateLinks(urls)
     if (err) {
       toast.error(err)
@@ -337,15 +303,19 @@ export function LinkScrapeDialog({
       const r = await post<{ ok: boolean; error?: string }>('/api/scrape', {
         urls,
         allowWeb,
+        download,
       })
       if (!r.ok) throw new Error(r.error || '抓取失败')
-      toast.success(urls.length > 1 ? `已提交 ${urls.length} 个链接，完成后到采集箱确认` : '已开始抓取，完成后到采集箱确认')
+      toast.success(download
+        ? `已提交 ${urls.length} 个链接，入库后将自动加入下载队列`
+        : urls.length > 1 ? `已提交 ${urls.length} 个链接，完成后到采集箱确认` : '已开始抓取，完成后到采集箱确认')
       try { sessionStorage.setItem('pektino.scrapePending', '1'); sessionStorage.setItem('pektino.scrapePendingAt', String(Date.now())) } catch { }
       qc.invalidateQueries({ queryKey: ['state'] })
       qc.invalidateQueries({ queryKey: ['inbox'] })
       qc.invalidateQueries({ queryKey: ['inbox-counts'] })
       qc.invalidateQueries({ queryKey: ['chart-inbox'] })
-      close()
+      if (!inline) close()
+      else clearPreview()
     } catch (e) {
       toast.error((e as Error).message)
     } finally {
@@ -386,12 +356,15 @@ export function LinkScrapeDialog({
         </Button>
       ) : previewItems.length > 0 ? (
         <>
-          <Button size="sm" variant="ghost" onClick={() => { setPreviewItems([]); setPreviewSelected(new Set()) }} disabled={busy}>
+          <Button size="sm" variant="ghost" onClick={() => { clearPreview(); setPreviewSelected(new Set()) }} disabled={busy}>
             返回修改
           </Button>
           <Button size="sm" onClick={() => void start([...previewSelected])} disabled={busy || !previewSelected.size}>
             {busy ? <RefreshCw className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
             入库选中 {previewSelected.size} 条
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void start([...previewSelected], true)} disabled={busy || !previewSelected.size}>
+            <Download className="size-3.5" /> 入库并下载
           </Button>
         </>
       ) : (
@@ -445,12 +418,10 @@ export function LinkScrapeDialog({
                     checked={checked}
                     disabled={!item.ok}
                     onCheckedChange={v => {
-                      setPreviewSelected(prev => {
-                        const next = new Set(prev)
-                        if (v === true) next.add(item.url)
-                        else next.delete(item.url)
-                        return next
-                      })
+                      const next = new Set(previewSelected)
+                      if (v === true) next.add(item.url)
+                      else next.delete(item.url)
+                      setPreviewSelected(next)
                     }}
                   />
                   <div className="min-w-0 flex-1">
@@ -522,7 +493,7 @@ export function LinkScrapeDialog({
         <>
           <Textarea
             value={url}
-            onChange={e => { setUrl(e.target.value); setPreviewItems([]); setPreviewSelected(new Set()) }}
+            onChange={e => { setUrl(e.target.value); clearPreview() }}
             rows={5}
             placeholder={'每行一个链接，可一次粘贴多条\nhttps://example.com/v/1\nhttps://example.com/v/2'}
             autoFocus
@@ -536,8 +507,7 @@ export function LinkScrapeDialog({
               checked={allowWeb}
               onCheckedChange={v => {
                 setAllowWeb(v === true)
-                setPreviewItems([])
-                setPreviewSelected(new Set())
+                clearPreview()
               }}
             />
             <span>允许网页解析兜底（可能误识别广告，默认关闭）</span>

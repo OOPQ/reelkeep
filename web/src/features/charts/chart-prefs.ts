@@ -3,9 +3,18 @@ export type ChartPrefs = {
   entryFilter: string
   pageSize: number
   incremental: boolean
+  entryQuery: string
+  rankFrom: string
+  rankTo: string
+  minScore: string
+  maxScore: string
 }
 
 const STORAGE_KEY = 'pektino.chart.prefs.v1'
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
 
 export function loadChartPrefs(chartID: string): ChartPrefs | null {
   if (!chartID) return null
@@ -20,6 +29,11 @@ export function loadChartPrefs(chartID: string): ChartPrefs | null {
       entryFilter: typeof item.entryFilter === 'string' && item.entryFilter ? item.entryFilter : 'all',
       pageSize: [20, 50, 100].includes(Number(item.pageSize)) ? Number(item.pageSize) : 20,
       incremental: item.incremental === true,
+      entryQuery: text(item.entryQuery),
+      rankFrom: text(item.rankFrom),
+      rankTo: text(item.rankTo),
+      minScore: text(item.minScore),
+      maxScore: text(item.maxScore),
     }
   } catch {
     return null

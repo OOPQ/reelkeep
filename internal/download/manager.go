@@ -21,6 +21,7 @@ import (
 
 	"github.com/OOPQ/reelkeep/internal/config"
 	"github.com/OOPQ/reelkeep/internal/jsonx"
+	"github.com/OOPQ/reelkeep/internal/medialayout"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/netproxy"
 	"github.com/OOPQ/reelkeep/internal/proc"
@@ -375,6 +376,12 @@ func (m *Manager) run(ctx context.Context, t *Task) {
 }
 
 func (m *Manager) finish(t *Task, state string, err error) {
+	torrent := strings.HasPrefix(t.M.Token, "torrent@")
+	if state == "done" && !torrent {
+		// 先发布成品到正式路径并回填台账，再对外标记 done，
+		// 避免轮询方看到 done 后按台账路径还读不到文件。
+		m.updateLedger(t)
+	}
 	m.mu.Lock()
 	t.M.State = state
 	t.phase = ""
@@ -388,10 +395,8 @@ func (m *Manager) finish(t *Task, state string, err error) {
 	_ = m.st.SaveTask(t.M)
 	m.mu.Unlock()
 
-	if strings.HasPrefix(t.M.Token, "torrent@") {
+	if torrent {
 		m.st.UpdateJobState(strings.TrimPrefix(t.M.Token, "torrent@"), state)
-	} else if state == "done" {
-		m.updateLedger(t)
 	}
 	if m.onChange != nil {
 		m.onChange()
@@ -400,24 +405,85 @@ func (m *Manager) finish(t *Task, state string, err error) {
 
 // updateLedger 把完成文件写回台账。
 func (m *Manager) updateLedger(t *Task) {
-	final := m.finalPath(t)
-	st, err := os.Stat(final)
+	work := m.finalPath(t)
+	st, err := os.Stat(work)
 	if err != nil {
 		return
 	}
+	// 工作区里的成品在发布时才按 <source>@<展示名>.mp4 命名并落到媒体根；
+	// 这里绝不覆盖已经存在的其他文件。
+	target := m.publishPath(t)
+	if !strings.EqualFold(work, target) {
+		if existing, err := os.Stat(target); err == nil && !existing.IsDir() {
+			row, ok, _ := m.st.GetRow(t.M.Token)
+			if !ok || !strings.EqualFold(strings.TrimSpace(row.FilePath), target) {
+				m.logf("download", "目标文件已存在，保留工作文件不覆盖: "+target)
+				return
+			}
+			// 上一次已经发布过同一目标（例如台账写入后进程中断重试）：丢掉工作区副本即可。
+			_ = os.Remove(work)
+			st = existing
+		} else {
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				m.logf("download", "创建媒体目录失败: "+err.Error())
+				return
+			}
+			if err := os.Rename(work, target); err != nil {
+				m.logf("download", "发布媒体文件失败: "+err.Error())
+				return
+			}
+			m.movePublishedSubtitles(work, target)
+			st, err = os.Stat(target)
+			if err != nil {
+				return
+			}
+		}
+	}
 	title := ""
 	if t.M.Name != "" {
-		title = strings.TrimSuffix(filepath.Base(final), filepath.Ext(final))
+		title = medialayout.Display(t.M.Source, t.M.Name)
 	}
 	// 只写下载相关列：整行 upsert 会把同时发生的播放计数/评分覆盖回去。
-	if err := m.st.SetDownloadedFile(t.M.Token, filepath.Base(final), final,
+	if err := m.st.SetDownloadedFile(t.M.Token, filepath.Base(target), target,
 		fmt.Sprintf("%d", st.Size()), st.ModTime().Format("2006-01-02 15:04:05"), title, now()); err != nil {
+		// 台账没写成：把文件放回工作区，下次完成/恢复时再发布。
+		_ = os.Rename(target, work)
 		m.logf("download", "回填台账失败: "+err.Error())
 		return
 	}
-	m.autoCover(t.M.Token, t.M.UID, final)
+	m.autoCover(t.M.Token, t.M.UID, target)
 	if m.onRow != nil {
 		m.onRow(t.M.Token)
+	}
+}
+
+// movePublishedSubtitles 把与工作成品同名的字幕移到发布后的成品旁边。
+func (m *Manager) movePublishedSubtitles(work, target string) {
+	dir := filepath.Dir(work)
+	oldBase := strings.TrimSuffix(filepath.Base(work), filepath.Ext(work))
+	newBase := strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		ext := strings.ToLower(filepath.Ext(name))
+		if ext != ".srt" && ext != ".vtt" && ext != ".ass" {
+			continue
+		}
+		if !strings.HasPrefix(name, oldBase+".") {
+			continue
+		}
+		rest := strings.TrimPrefix(name, oldBase)
+		dest := filepath.Join(m.paths.Content, newBase+rest)
+		if _, err := os.Stat(dest); err == nil {
+			continue
+		}
+		_ = os.Rename(filepath.Join(dir, name), dest)
 	}
 }
 
@@ -885,6 +951,15 @@ func (m *Manager) finalPath(t *Task) string {
 	return final
 }
 
+// publishPath 是下载完成后真正进入媒体库的扁平路径。
+func (m *Manager) publishPath(t *Task) string {
+	display := strings.TrimSpace(t.M.Name)
+	if display == "" {
+		display = taskKey(t)
+	}
+	return filepath.Join(m.paths.Content, medialayout.FileName(t.M.Source, display))
+}
+
 func taskUID(t model.DownloadTask) string {
 	if t.UID != "" {
 		return t.UID
@@ -900,19 +975,26 @@ func taskKey(t *Task) string {
 }
 
 func (m *Manager) pathsFor(t *Task) (final, part string) {
-	// 新任务按 engine/provider 分层：media/ytdlp/youtube/<uid>.mp4。
-	// 旧任务 engine 为空时保持旧的 media/<source>/ 路径，避免升级后找不到文件。
-	dir := filepath.Join(m.paths.Content, sourceKey(t.M.Source))
-	if engine := strings.TrimSpace(t.M.Engine); engine != "" {
-		dir = filepath.Join(m.paths.Content, engine)
-		provider := sourceKey(t.M.Source)
+	// 下载中的文件全部落在 media/.work/<uid>.mp4(.part)：
+	// 与来源/引擎/标题都无关，暂停续传不会因为改标题而丢失进度；
+	// 完成后再由 updateLedger 发布到 <source>@<展示名>.mp4。
+	return medialayout.WorkPath(m.paths.Content, taskKey(t))
+}
+
+// LegacyPaths 复刻升级前的下载落点（media/<source>/ 或 media/<engine>/<source>/）。
+// 只用于布局迁移找出可续传的旧 .part / 分片状态文件，新下载不再使用。
+func LegacyPaths(content string, t model.DownloadTask) (final, part string) {
+	dir := filepath.Join(content, sourceKey(t.Source))
+	if engine := strings.TrimSpace(t.Engine); engine != "" {
+		dir = filepath.Join(content, engine)
+		provider := sourceKey(t.Source)
 		if provider != "" && !strings.EqualFold(provider, engine) {
 			dir = filepath.Join(dir, provider)
 		}
 	}
-	name := strings.TrimSpace(t.M.Name)
+	name := strings.TrimSpace(t.Name)
 	if name == "" {
-		name = model.MediaUID(t.M.Source, t.M.SourceID, t.M.Token) + ".mp4"
+		name = model.MediaUID(t.Source, t.SourceID, t.Token) + ".mp4"
 	}
 	name = safeMediaName(name)
 	final = filepath.Join(dir, name)

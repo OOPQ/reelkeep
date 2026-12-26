@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/OOPQ/reelkeep/internal/config"
+	"github.com/OOPQ/reelkeep/internal/medialayout"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/source"
 	"github.com/OOPQ/reelkeep/internal/store"
@@ -53,6 +54,18 @@ func newTestManager(t *testing.T, reg *source.Registry, rows ...model.Row) (*Man
 	return m, st, paths
 }
 
+// workAndFinal 返回测试任务的下载工作文件、.part 与发布后的成品路径。
+func workAndFinal(content string, t model.DownloadTask) (work, part, final string) {
+	uid := taskUID(t)
+	work, part = medialayout.WorkPath(content, uid)
+	display := t.Name
+	if display == "" {
+		display = uid
+	}
+	final = filepath.Join(content, medialayout.FileName(sourceKey(t.Source), display))
+	return work, part, final
+}
+
 func waitState(t *testing.T, m *Manager, token, want string, d time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(d)
@@ -80,7 +93,7 @@ func TestHTTPResume(t *testing.T) {
 	m, st, paths := newTestManager(t, source.EmptyRegistry(), row)
 
 	// 预置半个文件，验证续传
-	part := filepath.Join(paths.Content, "demo", "t1.mp4.part")
+	_, part, final := workAndFinal(paths.Content, model.DownloadTask{Token: "t1", Source: "demo"})
 	if err := os.MkdirAll(filepath.Dir(part), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +108,6 @@ func TestHTTPResume(t *testing.T) {
 	}
 	waitState(t, m, "t1", "done", 20*time.Second)
 
-	final := filepath.Join(paths.Content, "demo", "t1.mp4")
 	got, err := os.ReadFile(final)
 	if err != nil {
 		t.Fatalf("没有产出文件: %v", err)
@@ -169,7 +181,8 @@ func TestRefreshOn410(t *testing.T) {
 	if fs.refreshes == 0 {
 		t.Fatal("410 之后应调用源刷新")
 	}
-	got, err := os.ReadFile(filepath.Join(paths.Content, "fake", "t2.mp4"))
+	_, _, final := workAndFinal(paths.Content, model.DownloadTask{Token: "t2", Source: "fake"})
+	got, err := os.ReadFile(final)
 	if err != nil || !bytes.Equal(got, content) {
 		t.Fatalf("刷新后的文件不对: %v %q", err, got)
 	}
@@ -203,7 +216,8 @@ func TestRefreshOnNonMedia(t *testing.T) {
 	if fs.refreshes != 1 {
 		t.Fatalf("非媒体响应应刷新一次，实际 %d", fs.refreshes)
 	}
-	got, err := os.ReadFile(filepath.Join(paths.Content, "native", "fake", "t3.mp4"))
+	_, _, final := workAndFinal(paths.Content, model.DownloadTask{Token: "t3", Source: "fake"})
+	got, err := os.ReadFile(final)
 	if err != nil || !bytes.Equal(got, content) {
 		t.Fatalf("刷新后的文件不对: %v %q", err, got)
 	}
@@ -241,7 +255,7 @@ func TestCancelRemovesPart(t *testing.T) {
 			t.Fatal("取消后任务应从队列删除")
 		}
 	}
-	part := filepath.Join(paths.Content, "demo", "t3.mp4.part")
+	_, part, _ := workAndFinal(paths.Content, model.DownloadTask{Token: "t3", Source: "demo"})
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		if _, err := os.Stat(part); os.IsNotExist(err) {
@@ -305,7 +319,8 @@ func TestHTTPRejectsHTMLPage(t *testing.T) {
 	if !strings.Contains(msg, "网页") {
 		t.Fatalf("应提示返回的是网页而不是视频: %q", msg)
 	}
-	if _, err := os.Stat(filepath.Join(paths.Content, "demo", "html1.mp4")); !os.IsNotExist(err) {
+	_, _, final := workAndFinal(paths.Content, model.DownloadTask{Token: "html1", Source: "demo"})
+	if _, err := os.Stat(final); !os.IsNotExist(err) {
 		t.Fatal("网页内容不应被存成 mp4")
 	}
 }
@@ -352,7 +367,8 @@ func TestHTTPRejectsAdGif(t *testing.T) {
 	if !strings.Contains(msg, "GIF") {
 		t.Fatalf("应识别出广告 GIF: %q", msg)
 	}
-	if _, err := os.Stat(filepath.Join(paths.Content, "demo", "ad1.mp4")); !os.IsNotExist(err) {
+	_, _, final := workAndFinal(paths.Content, model.DownloadTask{Token: "ad1", Source: "demo"})
+	if _, err := os.Stat(final); !os.IsNotExist(err) {
 		t.Fatal("广告 GIF 不应被存成 mp4")
 	}
 }

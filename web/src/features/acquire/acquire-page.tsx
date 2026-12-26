@@ -45,15 +45,17 @@ export function AcquirePage() {
       </PageToolbar>
 
       <PageBody scroll={mode !== 'chart'} className={mode === 'chart' ? 'px-0 pb-0' : undefined}>
-        {mode === 'chart' ? (
+        <div className={mode === 'chart' ? 'h-full' : 'hidden'}>
           <React.Suspense fallback={null}>
             <ChartsPage embedded />
           </React.Suspense>
-        ) : mode === 'link' ? (
+        </div>
+        <div className={mode === 'link' ? 'block' : 'hidden'}>
           <LinkScrapeDialog inline open onOpenChange={() => {}} />
-        ) : (
+        </div>
+        <div className={mode === 'local' ? 'block' : 'hidden'}>
           <ScrapeDialog inline open onOpenChange={() => {}} initialMode="local" catalog={data?.sourceCatalog || []} />
-        )}
+        </div>
       </PageBody>
     </Page>
   )

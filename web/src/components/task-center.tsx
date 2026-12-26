@@ -20,6 +20,7 @@ import { confirmAction } from '@/store/confirm'
 import { cn, formatBytes } from '@/lib/utils'
 import type { Task, TaskAction } from '@/features/tasks/types'
 import { useTasks } from '@/features/tasks/use-tasks'
+import { useClientTasks } from '@/features/tasks/client-tasks'
 import { formatElapsed, phaseLabel, stateLabel, taskPercent, taskProgress } from '@/features/tasks/task-utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -138,6 +139,7 @@ function TaskCard({
 
 export function TaskCenter() {
   const { data } = useTasks()
+  const clientTasks = useClientTasks(state => state.tasks)
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [open, setOpen] = React.useState(false)
@@ -160,7 +162,7 @@ export function TaskCenter() {
     }
   }, [open])
 
-  const tasks = data?.tasks || []
+  const tasks = [...(data?.tasks || []), ...clientTasks]
   const downloads = tasks.filter(task => task.kind === 'download')
   const visibleDownloads = downloads.slice(0, 4)
   const primary = tasks.filter(task => task.kind !== 'download')

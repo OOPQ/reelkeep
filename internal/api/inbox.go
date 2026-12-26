@@ -68,24 +68,29 @@ func (s *Server) handleChartInboxStatus(w http.ResponseWriter, r *http.Request) 
 		bad(w, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "statuses": statuses, "counts": counts})
+	facets := chartEntryFacetsFor(entries, statuses, chartEntryFilter{})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "statuses": statuses, "counts": counts, "facets": facets,
+	})
 }
 
 // chartEntryStatuses combines inbox, library, recycle-bin and permanent-deletion
-// state for the tokens in one chart snapshot.
+// state for the tokens in one chart snapshot. Both the status map and the counts
+// are scoped to the snapshot entries: historical inbox rows for tokens that are
+// no longer ranked must not affect the numbers shown above the table.
 func (s *Server) chartEntryStatuses(chartID string, entries []model.RankEntry) (map[string]string, map[string]int, error) {
-	statuses, counts, err := s.st.InboxStatusByChart(chartID)
-	if err != nil {
-		return nil, nil, err
-	}
 	tokens := make([]string, 0, len(entries))
 	uids := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		tokens = append(tokens, entry.Token)
 		uids = append(uids, entry.UID)
 	}
+	statuses, err := s.st.InboxStatusForChartTokens(chartID, tokens)
+	if err != nil {
+		return nil, nil, err
+	}
 	if len(tokens) == 0 {
-		return statuses, counts, nil
+		return statuses, chartEntryCounts(entries, statuses), nil
 	}
 	if present, err := s.st.ExistingTokens(tokens); err == nil {
 		for token := range present {
@@ -118,11 +123,23 @@ func (s *Server) chartEntryStatuses(chartID string, entries []model.RankEntry) (
 			}
 		}
 	}
-	counts = map[string]int{}
-	for _, status := range statuses {
+	// Recompute after the library/lifecycle overlays so counts always match the
+	// final per-entry status used by the list.
+	counts := chartEntryCounts(entries, statuses)
+	return statuses, counts, nil
+}
+
+// chartEntryCounts counts resolved statuses over the snapshot entries only.
+func chartEntryCounts(entries []model.RankEntry, statuses map[string]string) map[string]int {
+	counts := map[string]int{}
+	for _, entry := range entries {
+		status := statuses[entry.Token]
+		if status == "" {
+			status = "new"
+		}
 		counts[status]++
 	}
-	return statuses, counts, nil
+	return counts
 }
 
 func (s *Server) handleInboxChartCounts(w http.ResponseWriter, r *http.Request) {

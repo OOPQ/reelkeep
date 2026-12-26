@@ -96,6 +96,10 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | GET | `/api/diagnostics` | 系统/数据库/指标/日志诊断快照 |
 | GET | `/api/diagnostics/export` | 下载诊断 JSON |
 | GET | `/api/maintenance/overview` | 存储治理概览 |
+| GET | `/api/maintenance/layout` | 文件布局现状、迁移计划与迁移日志摘要（只读） |
+| POST | `/api/maintenance/layout/preview` | 同 GET，重新计算布局计划 |
+| POST | `/api/maintenance/layout/apply` | 执行/继续显式布局迁移：先备份数据库，再逐项移动并写回台账 |
+| POST | `/api/maintenance/layout/rollback` | 撤销最近一次仍保持迁移时状态的文件（被修改/占用/已有冲突的跳过并给出原因） |
 | GET | `/api/update/status` | 更新签名/回滚状态 |
 | POST | `/api/update/rollback` | Windows 桌面版回滚上一版 |
 | GET | `/api/logo` | SVG 图标 |
@@ -116,8 +120,8 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | POST | `/api/watched` | 已看/待看 |
 | POST | `/api/delete` | 移入回收站/删除 |
 | POST | `/api/restore` | 从回收站恢复 |
-| GET/POST | `/api/collections` | 合集；`GET` 返回 `count/coverToken/createdAt/updatedAt`，`POST` 支持 create/rename/color/merge/delete/cover/add/remove |
-| GET/POST | `/api/tags` | 标签；`GET` 返回 `count/createdAt/updatedAt`，`POST` 支持 create/rename/color/merge/delete/add/remove |
+| GET/POST | `/api/collections` | 合集；`GET` 返回 `count/coverToken/createdAt/updatedAt/lastUsedAt`（`count` 只统计有效条目，排除回收站/孤儿关联；带 `token` 时同时返回 `has/count`），`POST` 支持 create/rename/color/merge/delete/cover/add/remove；create 带 `tokens` 时事务内创建并关联，同名（大小写不敏感）复用并返回 `existing` |
+| GET/POST | `/api/tags` | 标签；`GET` 返回 `count/createdAt/updatedAt/lastUsedAt`（`count` 口径同上，带 `token` 时同时返回 `has`），`POST` 支持 create/rename/color/merge/delete/add/remove；create 带 `tokens` 时同名复用并返回 `existing` |
 | POST | `/api/config` | 代理（`proxyMode=system/none/manual` + `proxy`）/并发（1–16）/ffmpeg/yt-dlp/cookies.txt 路径/JS runtime/画质/字幕 |
 | POST | `/api/project/import` | 扫描 `media/` 补条目 |
 | POST | `/api/project/open` | 打开项目目录（拉起资源管理器） |
@@ -177,7 +181,8 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | POST | `/api/charts/{id}/restore` | 从“已删除”恢复榜单；恢复后保持停用 |
 | DELETE | `/api/charts/{id}` | 软删除：移到“已删除”，保留历史快照 |
 | DELETE | `/api/charts/{id}?purge=1` | 彻底删除榜单定义、快照和条目，不可恢复 |
-| GET | `/api/charts/{id}/latest?offset=&limit=&status=` | 最近一次快照的分页条目；`status` 可筛选 `new/pending/queued/added/recycled/deleted/ignored/failed`；默认隐藏已忽略；单次最多 500 条 |
+| GET | `/api/charts/{id}/latest?offset=&limit=&status=&q=&rankFrom=&rankTo=&minScore=&maxScore=` | 最近一次快照的分页条目；`status` 可筛选 `new/pending/queued/added/downloading/downloaded/download_failed/failed/ignored/recycled/deleted`，默认隐藏已忽略；`q` 匹配标题/token/页面链接；排名和热度含端点。响应新增 `statuses`（当前页 token 的状态）和 `facets {total,matched,visible,counts}`：`counts` 只统计最新快照且合计等于 `matched`，`visible = matched - ignored`；单次最多 500 条 |
+| GET | `/api/charts/{id}/inbox-status` | 最新快照的状态 map、`counts` 和 `facets`；状态只覆盖当前快照 token，历史采集箱 token 不计入 |
 | GET | `/api/charts/{id}/snapshots` | 历史快照摘要 |
 | GET | `/api/charts/{id}/diff` | 两次快照的涨跌/新上榜/掉榜 |
 | POST | `/api/charts/{id}/stage` | 把最新快照中尚未处理的新条目加入待入库 |
@@ -190,7 +195,7 @@ ok, api, rowsRev, rows?, stats, log, job, download, project, settings, sources, 
 | GET/POST | `/api/sources/auth*` | 手动 Cookie / 状态 / 测试 |
 | GET | `/api/ytdlp` | 本机 yt-dlp 是否可用、路径、版本、检测到的 JS runtime、`qualities`、字幕能力 |
 | POST | `/api/ytdlp/install` | 下载并校验 yt-dlp 到工具目录 |
-| POST | `/api/scrape` | 榜单抓取；`{url}` / `{urls}` 为链接抓取（批量，自动选择内置源/yt-dlp；`allowWeb=true` 才允许网页兜底）；`source` 仅兼容显式指定；`listSource` 走 v2 列表源 + Provider 详情；可选 `detailWorkers`（1–16）、`incrementalDays`（0–30） |
+| POST | `/api/scrape` | 榜单抓取；`{url}` / `{urls}` 为链接抓取（批量，自动选择内置源/yt-dlp；`allowWeb=true` 才允许网页兜底；`download=true` 时抓取后直接入库并加入下载队列）；`source` 仅兼容显式指定；`listSource` 走 v2 列表源 + Provider 详情；可选 `detailWorkers`（1–16）、`incrementalDays`（0–30） |
 | POST | `/api/linkgrabber/preview` | 链接预览；自动解析并返回 `source/sourceLabel/engine/site` 与自动选中的播放地址，不写台账；默认不使用网页兜底 |
 | POST | `/api/refresh-url` | 重新解析播放地址（≤20 条） |
 | GET | `/api/diagnostics/scrape` | 抓取诊断列表 |

@@ -865,13 +865,16 @@ func SaveDeletedJSON(dataDir string, m map[string]model.DeletedToken) error {
 
 // ---------- 合集 ----------
 
-// Collections 返回全部合集（带条目数）。
+// Collections 返回全部合集（带有效条目数和最近使用时间）。
 func (s *Store) Collections() ([]model.Collection, error) {
 	rows, err := s.db.Query(`
 		SELECT c.id, COALESCE(c.name,''), COALESCE(c.color,''),
 		       COALESCE(NULLIF(c.cover_token,''), (SELECT COALESCE(NULLIF((SELECT token FROM items WHERE uid = ci.item_uid), ''), ci.token) FROM collection_items ci WHERE ci.collection_id = c.id ORDER BY ci.added_at ASC, ci.rowid ASC LIMIT 1), ''),
-		       (SELECT COUNT(*) FROM collection_items ci WHERE ci.collection_id = c.id),
-		       COALESCE(c.created_at,''), COALESCE(c.updated_at,'')
+		       (SELECT COUNT(DISTINCT i.token) FROM collection_items ci
+			JOIN items i ON i.uid = ci.item_uid OR i.token = ci.token
+			WHERE ci.collection_id = c.id AND i.status <> 'recycled'),
+		       COALESCE(c.created_at,''), COALESCE(c.updated_at,''),
+		       COALESCE((SELECT MAX(ci.added_at) FROM collection_items ci WHERE ci.collection_id = c.id), '')
 		FROM collections c ORDER BY c.id`)
 	if err != nil {
 		return nil, err
@@ -880,7 +883,7 @@ func (s *Store) Collections() ([]model.Collection, error) {
 	var out []model.Collection
 	for rows.Next() {
 		var c model.Collection
-		if err := rows.Scan(&c.ID, &c.Name, &c.Color, &c.CoverToken, &c.Count, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Color, &c.CoverToken, &c.Count, &c.CreatedAt, &c.UpdatedAt, &c.LastUsedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -934,6 +937,57 @@ func (s *Store) CreateCollection(name, color string) (int64, error) {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// EnsureCollection 按名称取回已有合集，不存在时创建，并把 tokens 加入合集。
+// 名称比较不区分大小写和首尾空格。
+func (s *Store) EnsureCollection(name, color string, tokens []string) (int64, bool, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return 0, false, fmt.Errorf("合集名不能为空")
+	}
+	tokens = s.ResolveTokens(tokens)
+	now := time.Now().Format("2006-01-02 15:04:05")
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Rollback()
+
+	var id int64
+	existing := false
+	if err := tx.QueryRow("SELECT id FROM collections WHERE name = ? COLLATE NOCASE LIMIT 1", name).Scan(&id); err == nil {
+		existing = true
+	} else if err != sql.ErrNoRows {
+		return 0, false, err
+	}
+	if !existing {
+		res, err := tx.Exec("INSERT INTO collections (name, color, created_at, updated_at) VALUES (?,?,?,?)",
+			name, color, now, now)
+		if err != nil {
+			if lookupErr := tx.QueryRow("SELECT id FROM collections WHERE name = ? COLLATE NOCASE LIMIT 1", name).Scan(&id); lookupErr != nil {
+				return 0, false, err
+			}
+			existing = true
+		} else if id, err = res.LastInsertId(); err != nil {
+			return 0, false, err
+		}
+	}
+	for _, token := range tokens {
+		if _, err := tx.Exec(
+			"INSERT INTO collection_items (collection_id, token, item_uid, added_at) "+
+				"VALUES (?,?,COALESCE((SELECT uid FROM items WHERE token = ?),''),?) "+
+				"ON CONFLICT DO NOTHING", id, token, token, now); err != nil {
+			return 0, false, err
+		}
+	}
+	if _, err := tx.Exec("UPDATE collections SET updated_at = ? WHERE id = ?", now, id); err != nil {
+		return 0, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, false, err
+	}
+	return id, existing, nil
 }
 
 // SetCollectionCover 设置合集封面 token；空值恢复默认（第一条）。

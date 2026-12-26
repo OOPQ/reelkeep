@@ -143,6 +143,7 @@ func (s *Server) collectTasks() []taskpkg.Task {
 	tasks = append(tasks, s.chartTask()...)
 	tasks = append(tasks, s.dedupeTask()...)
 	tasks = append(tasks, s.transcodeTask()...)
+	tasks = append(tasks, s.layoutTask()...)
 	tasks = append(tasks, s.downloadTasks()...)
 	tasks = append(tasks, s.toolsTask()...)
 	return tasks
@@ -294,6 +295,54 @@ func (s *Server) transcodeTask() []taskpkg.Task {
 		t.Actions = []taskpkg.Action{{ID: "cancel", Label: "取消压缩", Method: "POST", Endpoint: "/api/maintenance/transcode/cancel", Danger: true}}
 	}
 	t.Subtitle = joinSubtitle(transcodePresetLabel(j.Preset), progressLabel(j.Done, j.Total))
+	return []taskpkg.Task{t}
+}
+
+// layoutTask 把媒体布局迁移日志投影为任务中心条目；状态只读日志，不另存一份。
+func (s *Server) layoutTask() []taskpkg.Task {
+	j, err := s.loadMediaLayoutJournal()
+	if err != nil || j == nil || j.State == "rolled_back" {
+		return nil
+	}
+	total := len(j.Items) + len(j.Parts)
+	done := 0
+	for _, it := range j.Items {
+		if it.State == "committed" || it.State == "skipped" || it.State == "rolled_back" {
+			done++
+		}
+	}
+	for _, p := range j.Parts {
+		if p.State == "moved" || p.State == "skipped" || p.State == "rolled_back" {
+			done++
+		}
+	}
+	state := taskpkg.StateSucceeded
+	phase := "已完成"
+	errText := ""
+	switch j.State {
+	case "running":
+		state, phase = taskpkg.StateRunning, "迁移中"
+	case "failed":
+		state, phase = taskpkg.StateFailed, "有阻断项"
+		errText = "部分文件未迁移或需要处理，可在「维护中心 → 检查与清理 → 文件布局」查看并继续"
+	default:
+		phase = "已完成"
+	}
+	progress := taskpkg.Progress{Done: done, Total: total}
+	if total > 0 {
+		progress.Percent = taskpkg.Percent(done, total)
+	}
+	t := taskpkg.Task{
+		ID: "layout:current", Kind: "layout", Title: "媒体文件布局迁移", Phase: phase, State: state,
+		Progress: progress, Error: errText,
+		StartedAt: j.StartedAt, FinishedAt: j.FinishedAt,
+		ElapsedSeconds: elapsedSeconds(j.StartedAt, j.FinishedAt),
+		Href:           "/maintenance?tab=health",
+		Subtitle:       progressLabel(done, total),
+	}
+	if j.State == "failed" {
+		t.Actions = []taskpkg.Action{{ID: "retry", Label: "继续迁移", Method: "POST", Endpoint: "/api/maintenance/layout/apply"}}
+	}
 	return []taskpkg.Task{t}
 }
 

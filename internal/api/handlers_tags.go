@@ -7,13 +7,14 @@ import (
 )
 
 type TagView struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	Color     string `json:"color"`
-	Count     int    `json:"count,omitempty"`
-	Has       bool   `json:"has,omitempty"`
-	CreatedAt string `json:"createdAt,omitempty"`
-	UpdatedAt string `json:"updatedAt,omitempty"`
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Color      string `json:"color"`
+	Count      int    `json:"count,omitempty"`
+	Has        bool   `json:"has,omitempty"`
+	CreatedAt  string `json:"createdAt,omitempty"`
+	UpdatedAt  string `json:"updatedAt,omitempty"`
+	LastUsedAt string `json:"lastUsedAt,omitempty"`
 }
 
 func (s *Server) handleTags(w http.ResponseWriter, r *http.Request) {
@@ -31,14 +32,14 @@ func (s *Server) handleTags(w http.ResponseWriter, r *http.Request) {
 		}
 		items := make([]TagView, 0, len(list))
 		for _, c := range list {
-			items = append(items, TagView{ID: c.ID, Name: c.Name, Color: c.Color, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Has: has[c.ID]})
+			items = append(items, TagView{ID: c.ID, Name: c.Name, Color: c.Color, Count: c.Count, LastUsedAt: c.LastUsedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt, Has: has[c.ID]})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 		return
 	}
 	items := make([]TagView, 0, len(list))
 	for _, c := range list {
-		items = append(items, TagView{ID: c.ID, Name: c.Name, Color: c.Color, Count: c.Count, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt})
+		items = append(items, TagView{ID: c.ID, Name: c.Name, Color: c.Color, Count: c.Count, LastUsedAt: c.LastUsedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -84,6 +85,16 @@ func (s *Server) handleTagsWrite(w http.ResponseWriter, r *http.Request) {
 		color := body.Color
 		if color == "" {
 			color = palette[len(list)%len(palette)]
+		}
+		if len(body.Tokens) > 0 {
+			id, existing, err := s.st.EnsureTag(name, color, body.Tokens)
+			if err != nil {
+				bad(w, "保存标签失败："+err.Error())
+				return
+			}
+			s.Bump(true)
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "existing": existing})
+			return
 		}
 		id, err := s.st.CreateTag(name, color)
 		if err != nil {

@@ -1,70 +1,97 @@
-import { Copy, ExternalLink, FileDown, Pencil, Star } from 'lucide-react'
+import { Copy, ExternalLink, FileDown, Star, X } from 'lucide-react'
 import type { Row } from '@/types'
 import { cn, formatCount, formatDate, rowTitle } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { RatingInput } from '@/components/rating-input'
 import { StatusBadge } from '@/components/status-badge'
+import { TaxonomyPicker } from '@/features/taxonomy/taxonomy-picker'
+import type { TaxonomyChoice } from '@/features/taxonomy/taxonomy-utils'
 
-type Membership = { id: number; name: string; color: string; has: boolean }
-
-function MembershipChip({
-  item,
-  editing,
-  onToggle,
-}: {
-  item: Membership
-  editing: boolean
-  onToggle: () => void
-}) {
-  return (
-    <button
-      type="button"
-      disabled={!editing}
-      onClick={onToggle}
-      className={cn(
-        'inline-flex max-w-[140px] items-center gap-1 rounded-md border px-1.5 py-1 text-meta transition-colors',
-        editing ? 'cursor-pointer' : 'cursor-default',
-        item.has
-          ? 'border-primary-soft-border bg-primary-soft text-primary'
-          : 'border-border bg-surface-2 text-muted',
-        editing && !item.has && 'hover:border-border-strong',
-      )}
-    >
-      <span className="size-1.5 shrink-0 rounded-full" style={{ background: item.color }} />
-      <span className="truncate">{item.name}</span>
-    </button>
-  )
-}
+type Membership = TaxonomyChoice & { has: boolean }
 
 function MembershipGroup({
   label,
+  kind,
   items,
-  editing,
-  onEditing,
   onToggle,
+  onCreate,
+  busyId,
+  creating,
+  resetKey,
 }: {
   label: string
+  kind: 'tag' | 'collection'
   items: Membership[]
-  editing: boolean
-  onEditing: (value: boolean) => void
   onToggle: (item: Membership) => void
+  onCreate: (name: string) => Promise<void> | void
+  busyId?: number | null
+  creating?: boolean
+  resetKey?: string | number
 }) {
   const active = items.filter(item => item.has)
+  const shown = active.slice(0, 8)
+  const hidden = active.length - shown.length
   return (
-    <div className="mt-2">
+    <div className="mt-3">
       <div className="flex items-center gap-2">
         <span className="ui-field-label">{label}</span>
         <span className="text-meta text-subtle">{active.length} 个</span>
-        <Button size="sm" variant="ghost" className="ml-auto h-6 px-1.5" onClick={() => onEditing(!editing)}>
-          <Pencil className="size-3" /> {editing ? '完成' : '编辑'}
-        </Button>
+        <div className="ml-auto">
+          <TaxonomyPicker
+            kind={kind}
+            items={items}
+            onToggle={onToggle}
+            onCreate={onCreate}
+            busyId={busyId}
+            creating={creating}
+            resetKey={resetKey}
+          />
+        </div>
       </div>
       <div className="mt-1 flex flex-wrap gap-1">
-        {(editing ? items : active).map(item => (
-          <MembershipChip key={item.id} item={item} editing={editing} onToggle={() => onToggle(item)} />
+        {shown.map(item => (
+          <span
+            key={item.id}
+            title={`已加入「${item.name}」`}
+            className="inline-flex max-w-[140px] items-center gap-1 rounded-md border border-primary-soft-border bg-primary-soft px-1.5 py-1 text-meta text-primary"
+          >
+            <span className="size-1.5 shrink-0 rounded-full" style={{ background: item.color }} />
+            <span className="truncate">{item.name}</span>
+            <button
+              type="button"
+              disabled={busyId === item.id}
+              onClick={() => onToggle(item)}
+              title={`移出「${item.name}」`}
+              aria-label={`移出「${item.name}」`}
+              className="grid size-3.5 shrink-0 place-items-center rounded-sm opacity-60 transition-colors hover:bg-danger-soft hover:text-danger disabled:opacity-40"
+            >
+              <X className="size-2.5" />
+            </button>
+          </span>
         ))}
-        {!items.length ? <span className="text-meta text-subtle">还没有{label}</span> : null}
-        {!editing && items.length && !active.length ? <span className="text-meta text-subtle">未添加{label}</span> : null}
+        {hidden > 0 ? (
+          <TaxonomyPicker
+            kind={kind}
+            items={items}
+            onToggle={onToggle}
+            onCreate={onCreate}
+            busyId={busyId}
+            creating={creating}
+            resetKey={resetKey}
+            trigger={
+              <button
+                type="button"
+                className="inline-flex items-center rounded-md border border-border bg-surface-2 px-1.5 py-1 text-meta text-muted hover:border-border-strong"
+                aria-label={`还有 ${hidden} 个${label}`}
+              >
+                +{hidden}
+              </button>
+            }
+          />
+        ) : null}
+        {!active.length ? (
+          <span className="text-meta text-subtle">{items.length ? `未添加${label}` : `还没有${label}，点 + 新建`}</span>
+        ) : null}
       </div>
     </div>
   )
@@ -86,13 +113,15 @@ export function PreviewInfoPanel({
   sourceLabel,
   collectionMemberships,
   memberships,
-  collectionEditing,
-  tagsEditing,
   copied,
-  onCollectionEditing,
-  onTagsEditing,
+  collectionBusyId,
+  tagBusyId,
+  collectionCreating,
+  tagCreating,
   onToggleCollection,
   onToggleTag,
+  onCreateCollection,
+  onCreateTag,
   onRating,
   onFav,
   onCopy,
@@ -104,13 +133,15 @@ export function PreviewInfoPanel({
   sourceLabel: string
   collectionMemberships: Membership[]
   memberships: Membership[]
-  collectionEditing: boolean
-  tagsEditing: boolean
   copied: 'page' | 'download' | null
-  onCollectionEditing: (value: boolean) => void
-  onTagsEditing: (value: boolean) => void
+  collectionBusyId?: number | null
+  tagBusyId?: number | null
+  collectionCreating?: boolean
+  tagCreating?: boolean
   onToggleCollection: (col: Membership) => void
   onToggleTag: (col: Membership) => void
+  onCreateCollection: (name: string) => Promise<void> | void
+  onCreateTag: (name: string) => Promise<void> | void
   onRating: (value: number) => void
   onFav: () => void
   onCopy: (kind: 'page' | 'download') => void
@@ -131,17 +162,23 @@ export function PreviewInfoPanel({
 
       <MembershipGroup
         label="合集"
+        kind="collection"
         items={collectionMemberships}
-        editing={collectionEditing}
-        onEditing={onCollectionEditing}
         onToggle={onToggleCollection}
+        onCreate={onCreateCollection}
+        busyId={collectionBusyId}
+        creating={collectionCreating}
+        resetKey={row.token}
       />
       <MembershipGroup
         label="标签"
+        kind="tag"
         items={memberships}
-        editing={tagsEditing}
-        onEditing={onTagsEditing}
         onToggle={onToggleTag}
+        onCreate={onCreateTag}
+        busyId={tagBusyId}
+        creating={tagCreating}
+        resetKey={row.token}
       />
 
       <div className="mt-4 grid grid-cols-2 gap-2">

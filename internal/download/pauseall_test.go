@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -53,7 +52,7 @@ func TestPauseAllResumeAll(t *testing.T) {
 	if _, err := m.Enqueue(model.DownloadTask{Token: "pauseall", Source: "demo", URL: row.URL, Mode: "http", State: "queued"}); err != nil {
 		t.Fatal(err)
 	}
-	part := filepath.Join(paths.Content, "demo", "pauseall.mp4.part")
+	_, part, final := workAndFinal(paths.Content, model.DownloadTask{Token: "pauseall", Source: "demo"})
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if st, err := os.Stat(part); err == nil && st.Size() > 64*1024 {
@@ -69,7 +68,7 @@ func TestPauseAllResumeAll(t *testing.T) {
 		t.Fatalf("resume all n=%d", n)
 	}
 	waitState(t, m, "pauseall", "done", 20*time.Second)
-	got, err := os.ReadFile(filepath.Join(paths.Content, "demo", "pauseall.mp4"))
+	got, err := os.ReadFile(final)
 	if err != nil || len(got) != len(body) {
 		t.Fatalf("最终文件不完整: %v %d", err, len(got))
 	}

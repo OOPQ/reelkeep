@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OOPQ/reelkeep/internal/medialayout"
 	"github.com/OOPQ/reelkeep/internal/model"
 )
 
@@ -81,6 +82,10 @@ func Build(dir string) Index {
 		}
 		if d.IsDir() {
 			if rel, e := filepath.Rel(dir, path); e == nil && rel != "." {
+				// 隐藏目录（.work 下载工作区等）不放成品，不参与扫描。
+				if strings.HasPrefix(d.Name(), ".") {
+					return filepath.SkipDir
+				}
 				// PS -Depth 4：目录层级超过 4 不再深入
 				if strings.Count(rel, string(os.PathSeparator)) >= 4 {
 					return filepath.SkipDir
@@ -110,6 +115,8 @@ func Build(dir string) Index {
 			parts := strings.Split(rel, string(os.PathSeparator))
 			if len(parts) > 1 {
 				hint = strings.ToLower(parts[0]) // media/<source>/...，用目录名辅助识别来源
+			} else if src, _, ok := medialayout.ParseFlat(plain); ok {
+				hint = src // 扁平布局的 source@ 标签只作为消歧提示
 			}
 		}
 		key := strings.ToLower(plain)
@@ -211,6 +218,9 @@ func SourceKeys(r model.Row) []string {
 	add(model.MediaUID(r.Source, r.SourceID, r.Token))
 	add(r.SourceID)
 	add(urlStem(r.URL))
+	uid := model.MediaUID(r.Source, r.SourceID, r.Token)
+	add(medialayout.Stem(r.Source, uid))
+	add(medialayout.Stem(r.Source, r.Token))
 	return out
 }
 
@@ -269,8 +279,22 @@ func (idx Index) Apply(rows []model.Row, keepStatus bool) (dirty []model.Row, fo
 			}
 		}
 		if !ok {
-			if f, ok = idx.Files[uidKey]; !ok {
-				f, ok = idx.Files[tokenKey]
+			candidates := []string{
+				uidKey, tokenKey,
+				strings.ToLower(medialayout.Stem(r.Source, uidKey)),
+				strings.ToLower(medialayout.Stem(r.Source, tokenKey)),
+			}
+			if sid := strings.TrimSpace(r.SourceID); sid != "" {
+				candidates = append(candidates, strings.ToLower(medialayout.Stem(r.Source, sid)))
+			}
+			for _, k := range candidates {
+				if k == "" {
+					continue
+				}
+				if e, exists := idx.Files[k]; exists {
+					f, ok = e, true
+					break
+				}
 			}
 		}
 		// 迅雷等外部工具常把文件存成 source_id 或链接文件名，不带 source@ 前缀。

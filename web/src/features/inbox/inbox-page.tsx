@@ -136,7 +136,8 @@ export function InboxPage() {
   const reload = () => Promise.all([
     qc.invalidateQueries({ queryKey: ['inbox'] }),
     qc.invalidateQueries({ queryKey: ['chart-inbox'] }),
-    qc.invalidateQueries({ queryKey: ['chart-status'] }),
+    qc.invalidateQueries({ queryKey: ['chart-latest'] }),
+    qc.invalidateQueries({ queryKey: ['chart-latest-all'] }),
     qc.invalidateQueries({ queryKey: ['inbox-counts'] }),
     qc.invalidateQueries({ queryKey: ['charts'] }),
     qc.invalidateQueries({ queryKey: ['state'] }),

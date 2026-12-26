@@ -147,7 +147,9 @@ type Server struct {
 	mediaPort       int
 	coverPort       int
 
-	scanMu   sync.Mutex
+	scanMu sync.Mutex
+	// mediaMu 串行化会搬动/删除成品文件的维护操作（布局迁移、压缩、导入、删除）。
+	mediaMu  sync.Mutex
 	cfgMu    sync.Mutex // 串行化设置保存，避免两次保存互相覆盖
 	logbuf   *Log
 	metrics  *Metrics
@@ -313,8 +315,13 @@ func (s *Server) Boot() error {
 
 	s.loadDedupeState()
 
-	if n := s.migrateMediaFiles(); n > 0 {
-		s.logbuf.Add("repair", "migrated media files to stable ids: "+itoa(n))
+	// 文件布局迁移必须在维护中心显式触发（可预演、可撤销）；启动时只续跑
+	// 已开始但未完成的迁移日志，不主动搬动旧布局文件。
+	if n := s.resumeMediaLayout(); n > 0 {
+		s.logbuf.Add("repair", "continued media layout migration: "+itoa(n))
+	}
+	if n := s.relinkMediaLocations(); n > 0 {
+		s.logbuf.Add("repair", "relinked media files after database restore: "+itoa(n))
 	}
 	if _, err := s.Scan(false); err != nil {
 		return err
@@ -856,6 +863,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/maintenance/audit", s.handleMaintenanceAudit)
 	mux.HandleFunc("GET /api/maintenance/overview", s.handleMaintenanceOverview)
 	mux.HandleFunc("POST /api/maintenance/probe-media", s.handleMaintenanceProbeMedia)
+	mux.HandleFunc("GET /api/maintenance/layout", s.handleMediaLayoutStatus)
+	mux.HandleFunc("POST /api/maintenance/layout/preview", s.handleMediaLayoutPreview)
+	mux.HandleFunc("POST /api/maintenance/layout/apply", s.handleMediaLayoutApply)
+	mux.HandleFunc("POST /api/maintenance/layout/rollback", s.handleMediaLayoutRollback)
 	mux.HandleFunc("GET /api/logs", s.handleLogs)
 	mux.HandleFunc("GET /api/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("GET /api/diagnostics/export", s.handleDiagnosticsExport)

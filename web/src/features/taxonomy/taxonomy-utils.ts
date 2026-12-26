@@ -10,6 +10,38 @@ export type TaxonomyItem = {
   coverToken?: string
   createdAt?: string
   updatedAt?: string
+  lastUsedAt?: string
+}
+
+export type TaxonomyChoice = {
+  id: number
+  name: string
+  color: string
+  count?: number
+  lastUsedAt?: string
+  updatedAt?: string
+  has?: boolean
+}
+
+/** 浮窗/选择器里的分类排序：已选 > 使用次数 > 最近使用 > 名称。 */
+export function rankTaxonomyChoices<T extends TaxonomyChoice>(items: T[], query: string): T[] {
+  const needle = query.trim().toLowerCase()
+  return items
+    .filter(item => !needle || item.name.toLowerCase().includes(needle))
+    .sort((a, b) => {
+      if (!!a.has !== !!b.has) return a.has ? -1 : 1
+      const byCount = (Number(b.count) || 0) - (Number(a.count) || 0)
+      if (byCount) return byCount
+      const byUsed = (b.lastUsedAt || b.updatedAt || '').localeCompare(a.lastUsedAt || a.updatedAt || '')
+      if (byUsed) return byUsed
+      return a.name.localeCompare(b.name, 'zh-CN')
+    })
+}
+
+export function exactTaxonomyName<T extends TaxonomyChoice>(items: T[], name: string): T | undefined {
+  const needle = name.trim().toLowerCase()
+  if (!needle) return undefined
+  return items.find(item => item.name.trim().toLowerCase() === needle)
 }
 
 export type TaxonomyView = {

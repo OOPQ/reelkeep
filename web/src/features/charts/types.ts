@@ -50,7 +50,21 @@ export type Snapshot = {
 
 export type ChartInfo = { chart: Chart; latest?: Snapshot; providers?: string[]; sourceLabel?: string; pageUrl?: string }
 
-export type LatestResponse = { ok: boolean; snapshot: Snapshot | null; total?: number; snapshotTotal?: number }
+export type ChartEntryFacets = {
+  total: number
+  matched: number
+  visible: number
+  counts: Record<string, number>
+}
+
+export type LatestResponse = {
+  ok: boolean
+  snapshot: Snapshot | null
+  total?: number
+  snapshotTotal?: number
+  statuses?: Record<string, string>
+  facets?: ChartEntryFacets
+}
 
 export type PlatformInfo = {
   id: string

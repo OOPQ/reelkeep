@@ -132,6 +132,20 @@ func Start(ctx context.Context, opt Options) (*Instance, error) {
 		}
 	}()
 
+	if _, pending := backup.PendingRestore(paths); pending {
+		// 数据库备份可能早于文件布局迁移或下载：恢复前先把当前 UID→实际文件位置
+		// 存下来，恢复后由 Server.Boot 按 UID 重新关联，绝不拿旧路径删文件。
+		if current, err := store.Open(paths.Database); err != nil {
+			logf("恢复备份前读取当前媒体位置失败: %v", err)
+		} else {
+			if rows, err := current.LoadRows(); err != nil {
+				logf("恢复备份前读取台账失败: %v", err)
+			} else if err := backup.SaveMediaLocations(paths, backup.LocationsFromRows(rows)); err != nil {
+				logf("保存媒体位置对照表失败: %v", err)
+			}
+			_ = current.Close()
+		}
+	}
 	if p, err := backup.ApplyPending(paths); err != nil {
 		logf("恢复数据库备份失败: %v", err)
 	} else if p.Name != "" {

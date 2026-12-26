@@ -14,6 +14,7 @@ import { SegmentedControl } from '@/components/layout/toolbar'
 import { InfoTile, StatGrid, StatTile } from '@/components/layout/panel'
 import { TranscodePanel } from './transcode-panel'
 import { CleanupPanel } from './cleanup-panel'
+import { LayoutPanel } from './layout-panel'
 
 type StorageOverview = {
   generatedAt: string
@@ -144,6 +145,7 @@ export function MaintenancePage() {
         {tab === 'dedupe' ? <DedupePage /> : null}
         {tab === 'health' ? (
           <div className="space-y-3">
+            <LayoutPanel />
             <CleanupPanel />
             <HealthPage />
           </div>

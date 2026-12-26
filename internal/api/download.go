@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/OOPQ/reelkeep/internal/download"
+	"github.com/OOPQ/reelkeep/internal/medialayout"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/proc"
 	"github.com/OOPQ/reelkeep/internal/source"
@@ -62,6 +63,8 @@ func (s *Server) ReloadRow(token string) {
 
 // handleDownloadAdd 把选中条目加入下载队列。
 func (s *Server) handleDownloadAdd(w http.ResponseWriter, r *http.Request) {
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	if s.dl == nil {
 		bad(w, "下载器未启用")
 		return
@@ -281,6 +284,8 @@ func (s *Server) handleDownloadReset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDownloadRepair(w http.ResponseWriter, r *http.Request) {
+	s.mediaMu.Lock()
+	defer s.mediaMu.Unlock()
 	renamed, deleted, skipped := 0, 0, 0
 	probe := s.ffprobePath()
 	ffmpeg := s.ffmpegPath()
@@ -293,7 +298,17 @@ func (s *Server) handleDownloadRepair(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_ = filepath.WalkDir(s.paths.Content, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			// 下载工作区的 .part 由下载器管理，不能在这里直接改名成成品。
+			if path != s.paths.Content && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if medialayout.IsWorkPath(s.paths.Content, path) {
 			return nil
 		}
 		if !strings.HasSuffix(strings.ToLower(path), ".mp4.part") {

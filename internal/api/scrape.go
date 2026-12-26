@@ -27,6 +27,7 @@ func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 		IncrementalDays int      `json:"incrementalDays"`
 		SkipDeleted     *bool    `json:"skipDeleted"`
 		Incremental     *bool    `json:"incremental"`
+		Download        bool     `json:"download"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		badJSON(w)
@@ -70,7 +71,7 @@ func (s *Server) handleScrape(w http.ResponseWriter, r *http.Request) {
 		}
 		s.job = j
 		s.jobMu.Unlock()
-		go s.runScrapeURLs(ctx, j, targets, skipDeleted)
+		go s.runScrapeURLs(ctx, j, targets, skipDeleted, body.Download)
 		s.logbuf.Add("scrape", fmt.Sprintf("开始链接抓取 %d 条", len(urls)))
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": j.info()})
 		return

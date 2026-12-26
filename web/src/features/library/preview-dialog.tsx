@@ -57,8 +57,10 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
   const [busySnap, setBusySnap] = React.useState(false)
   const [pendingSnap, setPendingSnap] = React.useState<{ id: string; name: string } | null>(null)
   const [downloading, setDownloading] = React.useState(false)
-  const [collectionEditing, setCollectionEditing] = React.useState(false)
-  const [tagsEditing, setTagsEditing] = React.useState(false)
+  const [collectionBusyId, setCollectionBusyId] = React.useState<number | null>(null)
+  const [tagBusyId, setTagBusyId] = React.useState<number | null>(null)
+  const [collectionCreating, setCollectionCreating] = React.useState(false)
+  const [tagCreating, setTagCreating] = React.useState(false)
   const [hoverSnap, setHoverSnap] = React.useState<Snapshot | null>(null)
   const [timelineOpen, setTimelineOpen] = React.useState(false)
   const [volumeHint, setVolumeHint] = React.useState('')
@@ -227,7 +229,7 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
       setAccelerating(false)
     }
   }, [snapshotJobsQuery.data, pendingSnap, qc, token])
-  const collectionsQuery = useQuery<{ items: Array<{ id: number; name: string; color: string; has: boolean }> }>({
+  const collectionsQuery = useQuery<{ items: Array<{ id: number; name: string; color: string; has: boolean; count?: number; lastUsedAt?: string }> }>({
     queryKey: ['collections', token],
     queryFn: async () => {
       const res = await fetch(`/api/collections?token=${encodeURIComponent(token || '')}`, { cache: 'no-store' })
@@ -237,7 +239,7 @@ export function PreviewDialog({ rows, token, autoplay = false, media, onClose, o
     enabled: !!token,
     staleTime: 3_000,
   })
-  const tagsQuery = useQuery<{ items: Array<{ id: number; name: string; color: string; has: boolean }> }>({
+  const tagsQuery = useQuery<{ items: Array<{ id: number; name: string; color: string; has: boolean; count?: number; lastUsedAt?: string }> }>({
     queryKey: ['tags', token],
     queryFn: async () => {
       const res = await fetch(`/api/tags?token=${encodeURIComponent(token || '')}`, { cache: 'no-store' })
@@ -642,33 +644,72 @@ if (e.key === 'f' || e.key === 'F') { e.preventDefault(); e.stopImmediatePropaga
     }
   }
 
-  const toggleCollection = async (col: { id: number; name: string; has: boolean }) => {
-    const r = await post<{ ok: boolean; error?: string }>('/api/collections', {
-      action: col.has ? 'remove' : 'add',
-      id: col.id,
-      tokens: [row?.token].filter(Boolean),
-    })
-    if (r.ok) {
-      qc.invalidateQueries({ queryKey: ['collections'] })
-      qc.invalidateQueries({ queryKey: ['state'] })
-    qc.invalidateQueries({ queryKey: ['library-rows'] })
-    }
+  const taxonomyEndpoint = (kind: 'collection' | 'tag') => kind === 'tag' ? '/api/tags' : '/api/collections'
+  const taxonomyQueryKey = (kind: 'collection' | 'tag') => kind === 'tag' ? 'tags' : 'collections'
+
+  const invalidateTaxonomy = (kind: 'collection' | 'tag') => {
+    const key = taxonomyQueryKey(kind)
+    void qc.invalidateQueries({ queryKey: [key] })
+    void qc.invalidateQueries({ queryKey: [key, token] })
+    void qc.invalidateQueries({ queryKey: ['state'] })
+    void qc.invalidateQueries({ queryKey: ['library-rows'] })
   }
 
-  const toggleTag = async (col: { id: number; name: string; has: boolean }) => {
+  const patchMembership = (kind: 'collection' | 'tag', id: number, has: boolean) => {
+    const key = taxonomyQueryKey(kind)
+    qc.setQueryData<{ items: Array<{ id: number; name: string; color: string; has: boolean; count?: number; lastUsedAt?: string }> }>(
+      [key, token],
+      previous => previous
+        ? { ...previous, items: previous.items.map(item => item.id === id ? { ...item, has } : item) }
+        : previous,
+    )
+  }
+
+  const setTaxonomyBusy = (kind: 'collection' | 'tag', id: number | null) => {
+    if (kind === 'tag') setTagBusyId(id)
+    else setCollectionBusyId(id)
+  }
+
+  const toggleTaxonomy = async (kind: 'collection' | 'tag', item: { id: number; name: string; has: boolean }) => {
+    if (!row) return
+    const next = !item.has
+    setTaxonomyBusy(kind, item.id)
+    patchMembership(kind, item.id, next)
     try {
-      const r = await post<{ ok: boolean; error?: string }>('/api/tags', {
-        action: col.has ? 'remove' : 'add',
-        id: col.id,
+      const r = await post<{ ok: boolean; error?: string }>(taxonomyEndpoint(kind), {
+        action: next ? 'add' : 'remove',
+        id: item.id,
         tokens: [row.token],
       })
       if (!r.ok) throw new Error(r.error || '操作失败')
-      toast.success(col.has ? `已移出「${col.name}」` : `已加入「${col.name}」`)
-      qc.invalidateQueries({ queryKey: ['tags'] })
-      qc.invalidateQueries({ queryKey: ['state'] })
-    qc.invalidateQueries({ queryKey: ['library-rows'] })
+      invalidateTaxonomy(kind)
+    } catch (e) {
+      patchMembership(kind, item.id, item.has)
+      toast.error((e as Error).message)
+    } finally {
+      setTaxonomyBusy(kind, null)
+    }
+  }
+
+  const createTaxonomy = async (kind: 'collection' | 'tag', name: string) => {
+    if (!row) return
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const setCreating = kind === 'tag' ? setTagCreating : setCollectionCreating
+    setCreating(true)
+    try {
+      const r = await post<{ ok: boolean; id?: number; existing?: boolean; error?: string }>(taxonomyEndpoint(kind), {
+        action: 'create',
+        name: trimmed,
+        tokens: [row.token],
+      })
+      if (!r.ok || !r.id) throw new Error(r.error || '新建失败')
+      toast.success(r.existing ? `已加入「${trimmed}」` : `已新建并加入「${trimmed}」`)
+      invalidateTaxonomy(kind)
     } catch (e) {
       toast.error((e as Error).message)
+    } finally {
+      setCreating(false)
     }
   }
 
@@ -1109,15 +1150,17 @@ onPlay={e => {
             index={index}
             total={rows.length}
             sourceLabel={source.label}
-            collectionMemberships={collectionMemberships}
-            memberships={memberships}
-            collectionEditing={collectionEditing}
-            tagsEditing={tagsEditing}
+            collectionMemberships={collectionMemberships as Array<{ id: number; name: string; color: string; has: boolean }>}
+            memberships={memberships as Array<{ id: number; name: string; color: string; has: boolean }>}
             copied={copied}
-            onCollectionEditing={setCollectionEditing}
-            onTagsEditing={setTagsEditing}
-            onToggleCollection={col => void toggleCollection(col)}
-            onToggleTag={col => void toggleTag(col)}
+            collectionBusyId={collectionBusyId}
+            tagBusyId={tagBusyId}
+            collectionCreating={collectionCreating}
+            tagCreating={tagCreating}
+            onToggleCollection={col => void toggleTaxonomy('collection', col)}
+            onToggleTag={col => void toggleTaxonomy('tag', col)}
+            onCreateCollection={name => createTaxonomy('collection', name)}
+            onCreateTag={name => createTaxonomy('tag', name)}
             onRating={setRating}
             onFav={() => onFav(row)}
             onCopy={kind => void copy(kind)}

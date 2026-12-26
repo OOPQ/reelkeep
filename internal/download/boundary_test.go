@@ -59,7 +59,7 @@ func TestContentRangeMismatchRestarts(t *testing.T) {
 
 	row := model.Row{Token: "range", Status: "new", Source: "demo", URL: srv.URL + "/a.mp4"}
 	m, _, paths := newTestManager(t, source.EmptyRegistry(), row)
-	part := filepath.Join(paths.Content, "demo", "range.mp4.part")
+	_, part, final := workAndFinal(paths.Content, model.DownloadTask{Token: "range", Source: "demo"})
 	if err := os.MkdirAll(filepath.Dir(part), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestContentRangeMismatchRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitState(t, m, "range", "done", 10*time.Second)
-	got, err := os.ReadFile(filepath.Join(paths.Content, "demo", "range.mp4"))
+	got, err := os.ReadFile(final)
 	if err != nil || !bytes.Equal(got, content) {
 		t.Fatalf("内容不对: %v len=%d", err, len(got))
 	}

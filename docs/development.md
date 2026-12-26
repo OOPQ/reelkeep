@@ -32,6 +32,7 @@
 - **源不按站点分支**：下载器、API、前端不写 `if source == "qise"`；差异封装在 `Source` 能力接口/解析器定义里。
 - **外部源层已移除（1.4.1）**：站点解析器只来自 `internal/builtinsources` 的 Go 定义，不再支持 JSON 导入、在线索引、`.rkx` 或 `reelkeep source` CLI。非明确要求不要重新引入。
 - **边下边播关闭**：`internal/api/media.go` 的 `streamPlayEnabled = false`；下载完成后才播放。
+- **媒体布局唯一规则**：成品扁平存放在 `media/<source>@<展示名>.mp4`（如 `pektino@aaaa.mp4`），下载中的 `.part`/分片状态在隐藏的 `media/.work/<uid>.mp4(.part)`。命名/落点统一走 `internal/medialayout`；存量迁移只在维护中心「文件布局」显式触发（自动备份数据库、日志可续跑/撤销），启动只续跑未完成日志，不自动搬动旧布局。
 - **`api = 4` 暂时冻结**：前端与后端同包发布；删除端点属于破坏性变更，需在 CHANGELOG/API 文档标注。
 
 ## 3. 目录地图

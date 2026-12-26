@@ -216,6 +216,56 @@ func (s *Store) InboxStatusByChart(chartID string) (map[string]string, map[strin
 	return statuses, counts, nil
 }
 
+// InboxStatusForChartTokens returns the latest meaningful inbox status for the
+// given tokens only. Callers pass the current snapshot's tokens so historical
+// inbox rows can never leak into chart facet counts.
+func (s *Store) InboxStatusForChartTokens(chartID string, tokens []string) (map[string]string, error) {
+	statuses := map[string]string{}
+	unique := make([]string, 0, len(tokens))
+	seen := make(map[string]bool, len(tokens))
+	for _, token := range tokens {
+		token = strings.TrimSpace(token)
+		if token == "" || seen[token] {
+			continue
+		}
+		seen[token] = true
+		unique = append(unique, token)
+	}
+	for start := 0; start < len(unique); start += 400 {
+		end := start + 400
+		if end > len(unique) {
+			end = len(unique)
+		}
+		chunk := unique[start:end]
+		marks := make([]string, len(chunk))
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, strings.TrimSpace(chartID))
+		for i, token := range chunk {
+			marks[i] = "?"
+			args = append(args, token)
+		}
+		rows, err := s.db.Query(`SELECT token,status FROM inbox_items
+			WHERE chart_id=? AND token IN (`+strings.Join(marks, ",")+`) ORDER BY id`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var token, status string
+			if err := rows.Scan(&token, &status); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			statuses[token] = strongerInboxStatus(statuses[token], status)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+	return statuses, nil
+}
+
 func strongerInboxStatus(a, b string) string {
 	rank := func(s string) int {
 		switch s {

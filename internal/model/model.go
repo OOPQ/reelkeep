@@ -206,6 +206,7 @@ type Collection struct {
 	Count      int    `json:"count"`
 	CreatedAt  string `json:"createdAt,omitempty"`
 	UpdatedAt  string `json:"updatedAt,omitempty"`
+	LastUsedAt string `json:"lastUsedAt,omitempty"`
 }
 
 // LinkCandidate 是链接收件箱里的一条候选；确认后才进入台账/下载。

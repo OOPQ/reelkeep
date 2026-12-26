@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { filterTaxonomy, mergeSourceIDs, taxonomyLibraryPath, taxonomyStats, type TaxonomyItem } from './taxonomy-utils'
+import {
+  exactTaxonomyName,
+  filterTaxonomy,
+  mergeSourceIDs,
+  rankTaxonomyChoices,
+  taxonomyLibraryPath,
+  taxonomyStats,
+  type TaxonomyItem,
+} from './taxonomy-utils'
 
 const items: TaxonomyItem[] = [
   { id: 1, name: 'Alpha', color: '#111', count: 3, updatedAt: '2026-12-01 10:00:00' },
@@ -34,5 +42,17 @@ describe('taxonomy utils', () => {
     const sparse = [{ id: 4, name: 'sparse', color: '#000', count: undefined as unknown as number }]
     expect(taxonomyStats(sparse)).toEqual({ total: 1, used: 0, empty: 1, entries: 0 })
     expect(filterTaxonomy(sparse, { query: '', filter: 'empty', sort: 'updated' })).toHaveLength(1)
+  })
+
+  it('ranks choices by has, usage and recent use', () => {
+    const choices = [
+      { id: 1, name: '常用', color: '#111', count: 9, lastUsedAt: '2026-12-01 10:00:00', has: false },
+      { id: 2, name: '最近', color: '#222', count: 1, lastUsedAt: '2026-12-05 10:00:00', has: true },
+      { id: 3, name: '偶用', color: '#333', count: 2, lastUsedAt: '2026-12-04 10:00:00', has: false },
+    ]
+    expect(rankTaxonomyChoices(choices, '').map(item => item.id)).toEqual([2, 1, 3])
+    expect(rankTaxonomyChoices(choices, '常').map(item => item.id)).toEqual([1])
+    expect(exactTaxonomyName(choices, '  最近 ')?.id).toBe(2)
+    expect(exactTaxonomyName(choices, '不存在')).toBeUndefined()
   })
 })

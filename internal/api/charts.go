@@ -426,52 +426,11 @@ func (s *Server) handleChartLatest(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if status := strings.TrimSpace(r.URL.Query().Get("status")); status != "" && status != "all" {
-		snap, ok, err := s.rank.Latest(id)
-		if err != nil {
-			bad(w, err.Error())
-			return
-		}
-		if !ok {
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "snapshot": nil, "total": 0})
-			return
-		}
-		statuses, _, err := s.chartEntryStatuses(id, snap.Entries)
-		if err != nil {
-			bad(w, err.Error())
-			return
-		}
-		filtered := make([]model.RankEntry, 0, len(snap.Entries))
-		for _, entry := range snap.Entries {
-			current := statuses[entry.Token]
-			if current == "" {
-				current = "new"
-			}
-			if current == status {
-				filtered = append(filtered, entry)
-			}
-		}
-		total := len(filtered)
-		snapshotTotal := snap.Total
-		if limit <= 0 || limit > 500 {
-			limit = 20
-		}
-		if offset < 0 {
-			offset = 0
-		}
-		if offset > total {
-			offset = total
-		}
-		end := offset + limit
-		if end > total {
-			end = total
-		}
-		snap.Entries = filtered[offset:end]
-		snap.Total = total
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "snapshot": snap, "total": total, "snapshotTotal": snapshotTotal, "offset": offset, "limit": limit,
-		})
-		return
+	if limit <= 0 || limit > 500 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	snap, ok, err := s.rank.Latest(id)
 	if err != nil {
@@ -479,7 +438,10 @@ func (s *Server) handleChartLatest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "snapshot": nil, "total": 0})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": true, "snapshot": nil, "total": 0, "snapshotTotal": 0,
+			"statuses": map[string]string{}, "facets": chartEntryFacets{Counts: map[string]int{}},
+		})
 		return
 	}
 	statuses, _, err := s.chartEntryStatuses(id, snap.Entries)
@@ -487,21 +449,11 @@ func (s *Server) handleChartLatest(w http.ResponseWriter, r *http.Request) {
 		bad(w, err.Error())
 		return
 	}
-	visible := make([]model.RankEntry, 0, len(snap.Entries))
-	for _, entry := range snap.Entries {
-		// “全部”默认隐藏已忽略条目；要看忽略项用 status=ignored。
-		if statuses[entry.Token] != "ignored" {
-			visible = append(visible, entry)
-		}
-	}
+	filter := parseChartEntryFilter(r)
+	facets := chartEntryFacetsFor(snap.Entries, statuses, filter)
+	filtered := filterChartEntries(snap.Entries, statuses, filter)
 	snapshotTotal := len(snap.Entries)
-	total := len(visible)
-	if limit <= 0 || limit > 500 {
-		limit = 20
-	}
-	if offset < 0 {
-		offset = 0
-	}
+	total := len(filtered)
 	if offset > total {
 		offset = total
 	}
@@ -509,10 +461,14 @@ func (s *Server) handleChartLatest(w http.ResponseWriter, r *http.Request) {
 	if end > total {
 		end = total
 	}
-	snap.Entries = visible[offset:end]
+	page := filtered[offset:end]
+	snap.Entries = page
 	snap.Total = total
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "snapshot": snap, "total": total, "snapshotTotal": snapshotTotal, "offset": offset, "limit": limit,
+		"ok": true, "snapshot": snap, "total": total, "snapshotTotal": snapshotTotal,
+		"offset": offset, "limit": limit,
+		"statuses": statusesForTokenList(page, statuses),
+		"facets":   facets,
 	})
 }
 

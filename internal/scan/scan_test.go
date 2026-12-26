@@ -139,7 +139,7 @@ func TestApplySourceHintDisambiguates(t *testing.T) {
 
 func TestSourceKeys(t *testing.T) {
 	keys := SourceKeys(model.Row{Token: "demo@42", Source: "demo", SourceID: "42", URL: "https://cdn.example.com/v/xyz.mp4?tag=1"})
-	want := []string{"demo@42", model.MediaUID("demo", "42", "demo@42"), "42", "xyz"}
+	want := []string{"demo@42", model.MediaUID("demo", "42", "demo@42"), "42", "xyz", "demo@" + model.MediaUID("demo", "42", "demo@42")}
 	if len(keys) != len(want) {
 		t.Fatalf("keys=%v，期望 %v", keys, want)
 	}

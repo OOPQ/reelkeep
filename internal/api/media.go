@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/OOPQ/reelkeep/internal/download"
+	"github.com/OOPQ/reelkeep/internal/medialayout"
 	"github.com/OOPQ/reelkeep/internal/model"
 	"github.com/OOPQ/reelkeep/internal/scan"
 )
@@ -200,13 +201,28 @@ func resolveFileIn(rows []model.Row, idx scan.Index, contentDir, token string) (
 			}
 		}
 	}
+	if row, ok := findRow(rows, token); ok {
+		uid := model.MediaUID(row.Source, row.SourceID, row.Token)
+		keys := []string{
+			strings.ToLower(token),
+			strings.ToLower(uid),
+			strings.ToLower(medialayout.Stem(row.Source, uid)),
+			strings.ToLower(medialayout.Stem(row.Source, row.Token)),
+		}
+		if sid := strings.TrimSpace(row.SourceID); sid != "" {
+			keys = append(keys, strings.ToLower(medialayout.Stem(row.Source, sid)))
+		}
+		for _, k := range keys {
+			if k == "" {
+				continue
+			}
+			if e, ok := idx.Files[k]; ok {
+				return e.File, true
+			}
+		}
+	}
 	if e, ok := idx.Files[strings.ToLower(token)]; ok {
 		return e.File, true
-	}
-	if row, ok := findRow(rows, token); ok {
-		if e, ok := idx.Files[strings.ToLower(model.MediaUID(row.Source, row.SourceID, row.Token))]; ok {
-			return e.File, true
-		}
 	}
 	return "", false
 }

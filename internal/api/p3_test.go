@@ -223,8 +223,8 @@ func TestImportLocalMovesFiles(t *testing.T) {
 	if int(out["moved"].(float64)) != 1 || int(out["added"].(float64)) != 1 {
 		t.Fatalf("计数不对: %v", out)
 	}
-	if _, err := os.Stat(filepath.Join(s.paths.Content, "local", "b.mp4")); err != nil {
-		t.Fatalf("文件没有移动到 media/local: %v", err)
+	if _, err := os.Stat(filepath.Join(s.paths.Content, "local@b.mp4")); err != nil {
+		t.Fatalf("文件没有移动到 media/local@b.mp4: %v", err)
 	}
 	row, ok, err := s.st.GetRow("b")
 	if err != nil || !ok || row.FileSize != "10" || row.FileAddedAt == "" {

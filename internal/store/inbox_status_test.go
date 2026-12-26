@@ -28,6 +28,42 @@ func TestExistingTokensForLibraryStatus(t *testing.T) {
 	}
 }
 
+func TestInboxStatusForChartTokensScopesHistory(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	items, err := st.UpsertInboxItems([]model.InboxItem{
+		{URL: "https://example.com/a", ChartID: "chart-a", Token: "demo@a", Status: "pending"},
+		{URL: "https://example.com/b", ChartID: "chart-a", Token: "demo@b", Status: "pending"},
+		{URL: "https://example.com/old", ChartID: "chart-a", Token: "demo@old", Status: "ignored"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetInboxStatus([]int64{items[0].ID}, "added"); err != nil {
+		t.Fatal(err)
+	}
+
+	statuses, err := st.InboxStatusForChartTokens("chart-a", []string{"demo@a", "demo@b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if statuses["demo@a"] != "added" || statuses["demo@b"] != "pending" {
+		t.Fatalf("statuses = %#v", statuses)
+	}
+	if _, ok := statuses["demo@old"]; ok {
+		t.Fatalf("tokens outside the snapshot must not leak: %#v", statuses)
+	}
+
+	empty, err := st.InboxStatusForChartTokens("chart-a", nil)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty tokens = %#v err=%v", empty, err)
+	}
+}
+
 func TestInboxStatusByChart(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "data.db"))
 	if err != nil {

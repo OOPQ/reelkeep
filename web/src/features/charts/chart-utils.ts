@@ -8,7 +8,7 @@ export const ENTRY_STATUS_LABEL: Record<string, string> = {
   pending: '待确认',
   queued: '解析中',
   ignored: '已忽略',
-  failed: '失败',
+  failed: '上次失败',
   recycled: '回收站',
   deleted: '已删除',
 }
